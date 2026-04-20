@@ -1,0 +1,133 @@
+export type Primitive = string | null;
+
+export type CardNode = {
+  id: string;
+  title: string;
+  fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
+};
+
+export type PhaseHistory = {
+  phase: { name: string | null };
+  firstTimeIn: string | null;
+  lastTimeOut?: string | null;
+  duration: number | null;
+};
+
+export type ChildCard = {
+  id: string;
+  pipe: { id: string };
+  current_phase: { name: string | null } | null;
+  fields: Array<{ field: { id: string; label: string }; report_value: Primitive }>;
+};
+
+export type CardDetails = {
+  id: string;
+  title: string;
+  fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
+  phases_history: PhaseHistory[];
+  child_relations: { cards: ChildCard[] } | null;
+};
+
+export type StepStatus = "concluido" | "em_andamento" | "gargalo" | "pendente";
+export type StepColor = "verde" | "amarelo" | "vermelho" | "cinza";
+
+export type StepperStage = {
+  key: "kickoff" | "visita" | "pesquisa" | "laudo" | "pgr";
+  label: string;
+  status: StepStatus;
+  semaforo: StepColor;
+};
+
+export type OperationalStatus = {
+  statusSaude:
+    | "Aguardando Agendamento"
+    | "Gargalo de Pesquisa"
+    | "Aguardando Aprovação Cliente"
+    | "No Prazo";
+  situacao: "SAUDAVEL" | "TRAVADO";
+  stepper: StepperStage[];
+  etapaAtualIndex: number | null;
+};
+
+export type HistoryAuditItem = {
+  phaseName: string;
+  days: number;
+  isCurrent: boolean;
+  risk: "ok" | "warning" | "critical";
+  note: string;
+  firstTimeIn: string | null;
+};
+
+export type LeadAreas = {
+  Comercial: number;
+  Seguranca: number;
+  Saude: number;
+};
+
+export type AuditData = {
+  items: HistoryAuditItem[];
+  leadTimeTotalDays: number;
+  totalDaysFromStart: number;
+  schedulePlanningDays: number | null;
+  waitUntilVisitDays: number | null;
+  areas: LeadAreas;
+  hasHistoricalBottleneck: boolean;
+  urgentTechnicalDelay: boolean;
+};
+
+export type DashboardRow = {
+  id: string;
+  empresa: string;
+  tier: string | null;
+  squad: string | null;
+  etiqueta: string | null;
+  faseAtual: string | null;
+  agingDias: number | null;
+  entregaPrevistaAep: string | null;
+  aepAtrasado: boolean;
+  statusCopsoq: string | null;
+  quorumAtingido: boolean | null;
+  relatorioAep: string | null;
+  quadroAtivosNr1: string | null;
+  dataSolicitacao: string | null;
+  diaVisitaPlanejada: string | null;
+  visitaTecnica: string | null;
+  gestorConta: string;
+  responsavelElaboracao: string | null;
+  ativosAdm: string | null;
+  ativosOp: string | null;
+  operational: OperationalStatus;
+  hasHistoricalBottleneck: boolean;
+  leadTimeTotalDays: number;
+  esperaAteVisitaDias: number | null;
+  tempoParaAgendarVisitaDias: number | null;
+  tempoEntreAgendamentoEVisitaDias: number | null;
+  tempoKickoffDias: number | null;
+  tmElaboracaoLaudoDias: number | null;
+  tmElaboracaoAetAepDias: number | null;
+  tmElaboracaoRelatorioVisitaDias: number | null;
+  cicloAepFinalizadoDias: number | null;
+  cicloAetFinalizadoDias: number | null;
+  tipoAnalise: string | null;
+  tipoDemanda: "AEP" | "AET" | "RDT" | "MAPEAMENTO PSIC." | "OUTROS";
+  debugFields: Array<{
+    metric: string;
+    source: string;
+    fieldId?: string;
+    fieldLabel?: string;
+    value: string;
+  }>;
+};
+
+export type TraceNode = {
+  id: string;
+  parentId?: string;
+  level: 0 | 1 | 2 | 3;
+  label: string;
+  value: string;
+  formula: string;
+  status: "ok" | "warning" | "critical" | "neutral";
+};
+
+export type ConnectionStatus = "idle" | "connected" | "degraded" | "error";
+
