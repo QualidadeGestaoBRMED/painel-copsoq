@@ -4,6 +4,7 @@ export type CardNode = {
   id: string;
   title: string;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
+  parent_relations?: { cards: Array<{ id: string }> } | null;
 };
 
 export type PhaseHistory = {
@@ -78,6 +79,7 @@ export type AuditData = {
 export type DashboardRow = {
   id: string;
   empresa: string;
+  grupoEmpresa: string | null;
   tier: string | null;
   squad: string | null;
   etiqueta: string | null;
@@ -90,8 +92,10 @@ export type DashboardRow = {
   relatorioAep: string | null;
   quadroAtivosNr1: string | null;
   dataSolicitacao: string | null;
+  dataInicioFluxo: string | null;
   diaVisitaPlanejada: string | null;
   visitaTecnica: string | null;
+  dataFinalizacaoCliente: string | null;
   gestorConta: string;
   responsavelElaboracao: string | null;
   ativosAdm: string | null;
@@ -130,4 +134,3 @@ export type TraceNode = {
 };
 
 export type ConnectionStatus = "idle" | "connected" | "degraded" | "error";
-

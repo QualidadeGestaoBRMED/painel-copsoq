@@ -11,12 +11,20 @@ export const FIELD_IDS = {
     "informar_o_tier_que_pertence_o_cliente",
   ],
   squad: ["informar_o_seu_squad"],
+  grupoEmpresa: ["new_informar_a_empresa_br_net"],
   prazoAep: ["prazo_de_entrega_do_relat_rio"],
   relatorioAep: ["anexar_relat_rio_elaborado"],
   etiqueta: ["etiqueta_st"],
   quadroAtivosNr1: ["quadro_de_ativos_nr1"],
-  quorum: ["quorum_atingido"],
-  gestorConta: ["gestor_da_conta", "gestor_conta", "gestor_do_cliente", "account_manager"],
+  quorum: ["quorum_atingido", "qu_rum_atingido_checklist", "qu_rum_atingido_aet"],
+  gestorConta: [
+    "informar_o_respons_vel_pela_sua_conta_na_br_med_restored",
+    "informar_o_respons_vel_pela_sua_conta_na_br_med",
+    "gestor_da_conta",
+    "gestor_conta",
+    "gestor_do_cliente",
+    "account_manager",
+  ],
   dataSolicitacao: ["informar_data_e_hora_de_solicita_o_do_cliente_e_mail"],
   diaVisitaPlanejada: [
     "informar_data_da_visita",
@@ -31,16 +39,29 @@ export const FIELD_IDS = {
     "data_da_realizacao_da_visita",
   ],
   responsavelElaboracao: [
+    "respons_vel_pela_elabora_o_do_documento_st",
+    "respons_vel_pela_execu_o_do_servi_o_st",
+    "respons_vel_pelo_controle_de_qualidade",
     "responsavel_pela_elaboracao",
     "respons_vel_pela_elabora_o",
     "responsavel_elaboracao",
     "responsavel_tecnico",
   ],
-  pgrAprovado: ["documento_aprovado"],
-  ativosAdm: ["quantidade_de_ativos_adm", "quantidade_de_ativos_administrativos"],
-  ativosOp: ["quantidade_de_ativos_op", "quantidade_de_ativos_operacionais"],
-  tipoAnalise: ["tipo_de_analise", "tipo_analise", "tipo_de_an_lise"],
-  tipoDemanda: ["tipo_de_tipo", "tipo_de_demanda", "tipo", "tipo_de_documento_secundario"],
+  pgrAprovado: ["documento_aprovado_st_2", "documento_aprovado"],
+  ativosAdm: ["n_de_fun_es_administrativas", "quantidade_de_ativos_adm", "quantidade_de_ativos_administrativos"],
+  ativosOp: ["n_de_fun_es_operacionais", "quantidade_de_ativos_op", "quantidade_de_ativos_operacionais"],
+  tipoAnalise: ["objetivo_da_an_lise", "tipo_de_analise", "tipo_analise", "tipo_de_an_lise"],
+  tipoDemanda: [
+    "servi_o_solicitado_aet_aep",
+    "servi_o_solicitado_rdt",
+    "servi_o_solicitado_mapeamento_psicossocial_nr1",
+    "servi_o_solicitado_pgr",
+    "servi_o_que_ser_executado",
+    "tipo_de_tipo",
+    "tipo_de_demanda",
+    "tipo",
+    "tipo_de_documento_secundario",
+  ],
 } as const;
 
 export const QUERY_DISCOVERY = `
@@ -52,6 +73,9 @@ query getCardsByPhase($phaseId: ID!, $after: String) {
         node {
           id
           title
+          parent_relations {
+            cards { id }
+          }
           fields {
             field { id label }
             report_value
@@ -113,3 +137,14 @@ query getCardHistory($id: ID!) {
 }
 `;
 
+export const QUERY_PIPE_PHASES = `
+query getPipePhases($pipeId: ID!) {
+  pipe(id: $pipeId) {
+    id
+    phases {
+      id
+      name
+    }
+  }
+}
+`;

@@ -74,6 +74,37 @@ function parseFields(fields: Array<{ field: { id: string; label?: string | null 
   return out;
 }
 
+function extractGroupName(raw: string | null, companyTitle: string | null): string | null {
+  const clean = (value: string | null | undefined) => {
+    const v = String(value ?? "").trim();
+    return v.length > 0 ? v : null;
+  };
+
+  const fromParen = (value: string | null | undefined) => {
+    const match = String(value ?? "").match(/\(([^()]+)\)\s*$/);
+    return clean(match?.[1] ?? null);
+  };
+
+  const rawClean = clean(raw);
+  if (rawClean) {
+    try {
+      const parsed = JSON.parse(rawClean) as Record<string, unknown>;
+      const jsonGroup = clean(String(parsed.group_name ?? parsed.group ?? ""));
+      if (jsonGroup) return jsonGroup;
+    } catch {
+      // noop: value is not JSON
+    }
+
+    const kvMatch = rawClean.match(/group_name\s*[:=]\s*["']?([^\n,"'}\]]+)/i);
+    if (kvMatch?.[1]) return clean(kvMatch[1]) ?? null;
+
+    const rawParen = fromParen(rawClean);
+    if (rawParen) return rawParen;
+  }
+
+  return fromParen(companyTitle);
+}
+
 function pickField(map: Record<string, Primitive>, possibleIds: readonly string[]) {
   for (const id of possibleIds) {
     const value = map[id];
@@ -375,13 +406,34 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
   const parentEntries = parseFieldEntries(parentRawFields);
   const parentMap = parseFields(parentRawFields);
   const childCards = details?.child_relations?.cards ?? [];
-  const copsoqCard = childCards.find((c) => String(c?.pipe?.id ?? "") === COPSOQ_PIPE_ID);
+  const copsoqCard =
+    childCards.find((c) => String(c?.pipe?.id ?? "") === COPSOQ_PIPE_ID) ??
+    childCards.find((c) => {
+      const childMap = parseFields(c?.fields ?? []);
+      const hasQuorumField = Object.keys(childMap).some((id) => (FIELD_IDS.quorum as readonly string[]).includes(id));
+      const phaseName = normalizeText(c?.current_phase?.name);
+      return (
+        hasQuorumField ||
+        phaseName.includes("copsoq") ||
+        phaseName.includes("pesquisa") ||
+        phaseName.includes("checklist") ||
+        phaseName.includes("quorum")
+      );
+    });
+  const copsoqEntries = parseFieldEntries(copsoqCard?.fields ?? []);
   const copsoqMap = parseFields(copsoqCard?.fields ?? []);
 
   const { faseAtual, agingDias } = calcCurrentPhase(details?.phases_history ?? []);
 
   const tier = pickField(parentMap, FIELD_IDS.tier);
   const squad = pickField(parentMap, FIELD_IDS.squad);
+  const grupoEmpresaResolved = resolveField(parentEntries, FIELD_IDS.grupoEmpresa, [
+    "empresa (br net)",
+    "group_name",
+    "grupo",
+  ]);
+  const grupoEmpresaRaw = grupoEmpresaResolved?.value ?? pickField(parentMap, FIELD_IDS.grupoEmpresa);
+  const grupoEmpresa = extractGroupName(grupoEmpresaRaw, details?.title || card.title);
   const etiqueta = pickField(parentMap, FIELD_IDS.etiqueta);
   const entregaPrevistaAep = pickField(parentMap, FIELD_IDS.prazoAep);
   const relatorioAep = pickField(parentMap, FIELD_IDS.relatorioAep);
@@ -401,6 +453,8 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
   ]);
   const responsavelElaboracaoResolved = resolveField(parentEntries, FIELD_IDS.responsavelElaboracao, [
     "responsavel pela elaboracao",
+    "responsavel pela execucao",
+    "responsavel pelo controle de qualidade",
     "responsavel tecnico",
   ]);
   const gestorContaResolved = resolveField(parentEntries, FIELD_IDS.gestorConta, [
@@ -418,16 +472,18 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
   const dataSolicitacao = dataSolicitacaoResolved?.value ?? null;
   const diaVisitaPlanejada = diaVisitaPlanejadaResolved?.value ?? null;
   const visitaTecnica = visitaTecnicaResolved?.value ?? null;
-  const responsavelElaboracao = responsavelElaboracaoResolved?.value ?? "Segurança";
+  const responsavelElaboracao = responsavelElaboracaoResolved?.value ?? null;
   const gestorContaFromField = gestorContaResolved?.value ?? null;
   const pgrAprovado = pickField(parentMap, FIELD_IDS.pgrAprovado);
   const ativosAdm = pickField(parentMap, FIELD_IDS.ativosAdm);
   const ativosOp = pickField(parentMap, FIELD_IDS.ativosOp);
   const tipoAnalise = tipoAnaliseResolved?.value ?? null;
 
-  const quorumRaw = pickField(copsoqMap, FIELD_IDS.quorum);
+  const quorumResolved = resolveField(copsoqEntries, FIELD_IDS.quorum, ["quorum"]);
+  const quorumRaw =
+    quorumResolved?.value ?? pickField(copsoqMap, FIELD_IDS.quorum) ?? pickField(parentMap, FIELD_IDS.quorum);
   const quorumAtingido = toBoolLike(quorumRaw);
-  const statusCopsoq = copsoqCard?.current_phase?.name ?? null;
+  const statusCopsoq = copsoqCard?.current_phase?.name ?? (quorumRaw ? "Pesquisa (campo no card pai)" : null);
 
   const dueDate = parseDate(entregaPrevistaAep);
   const aepAtrasado = Boolean(dueDate) && !isFilled(relatorioAep) && (dueDate?.getTime() ?? 0) < Date.now();
@@ -544,12 +600,29 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
   const cicloAetFinalizadoDias =
     firstAetStart && finalClienteStart ? diffDaysBetween(firstAetStart, finalClienteStart) : null;
 
-  const tipoSource = normalizeText(tipoDemandaResolved?.value ?? etiqueta ?? card.title);
+  const tipoCandidates = [
+    tipoDemandaResolved?.value,
+    pickField(parentMap, ["servi_o_solicitado_aet_aep"]),
+    pickField(parentMap, ["servi_o_solicitado_rdt"]),
+    pickField(parentMap, ["servi_o_solicitado_mapeamento_psicossocial_nr1"]),
+    pickField(parentMap, ["servi_o_solicitado_pgr"]),
+    pickField(parentMap, ["etiqueta_de_servi_o"]),
+    pickField(parentMap, ["etiqueta_de_checklist"]),
+    etiqueta,
+    details?.title,
+    card.title,
+  ]
+    .filter((value): value is string => Boolean(value && value.trim()))
+    .map((value) => normalizeText(value))
+    .join(" | ");
+  const tipoSource = tipoCandidates;
   let tipoDemanda: DashboardRow["tipoDemanda"] = "OUTROS";
-  if (tipoSource.includes("aep")) tipoDemanda = "AEP";
-  else if (tipoSource.includes("aet") || tipoSource.includes("ats")) tipoDemanda = "AET";
-  else if (tipoSource.includes("rdt")) tipoDemanda = "RDT";
-  else if (tipoSource.includes("mapeamento") || tipoSource.includes("psic")) tipoDemanda = "MAPEAMENTO PSIC.";
+  if (/(^|\W)aep($|\W)/.test(tipoSource)) tipoDemanda = "AEP";
+  else if (/(^|\W)aet($|\W)|(^|\W)ats($|\W)/.test(tipoSource)) tipoDemanda = "AET";
+  else if (/(^|\W)rdt($|\W)|(^|\W)erd($|\W)/.test(tipoSource)) tipoDemanda = "RDT";
+  else if (tipoSource.includes("mapeamento") || tipoSource.includes("psicossocial") || tipoSource.includes("copsoq")) {
+    tipoDemanda = "MAPEAMENTO PSIC.";
+  }
 
   const debugFields: DashboardRow["debugFields"] = [
     {
@@ -564,13 +637,63 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
       source: responsavelElaboracaoResolved?.source ?? "default",
       fieldId: responsavelElaboracaoResolved?.fieldId,
       fieldLabel: responsavelElaboracaoResolved?.fieldLabel,
-      value: responsavelElaboracao,
+      value: responsavelElaboracao || "-",
+    },
+    {
+      metric: "Data Solicitação",
+      source: dataSolicitacaoResolved?.source ?? "default",
+      fieldId: dataSolicitacaoResolved?.fieldId,
+      fieldLabel: dataSolicitacaoResolved?.fieldLabel,
+      value: dataSolicitacao || "-",
+    },
+    {
+      metric: "Dia Visita Planejada",
+      source: diaVisitaPlanejadaResolved?.source ?? "default",
+      fieldId: diaVisitaPlanejadaResolved?.fieldId,
+      fieldLabel: diaVisitaPlanejadaResolved?.fieldLabel,
+      value: diaVisitaPlanejada || "-",
+    },
+    {
+      metric: "Visita Técnica",
+      source: visitaTecnicaResolved?.source ?? "default",
+      fieldId: visitaTecnicaResolved?.fieldId,
+      fieldLabel: visitaTecnicaResolved?.fieldLabel,
+      value: visitaTecnica || "-",
+    },
+    {
+      metric: "Tipo Análise",
+      source: tipoAnaliseResolved?.source ?? "default",
+      fieldId: tipoAnaliseResolved?.fieldId,
+      fieldLabel: tipoAnaliseResolved?.fieldLabel,
+      value: tipoAnalise || "-",
+    },
+    {
+      metric: "Tipo Demanda",
+      source: tipoDemandaResolved?.source ?? "heuristica",
+      fieldId: tipoDemandaResolved?.fieldId,
+      fieldLabel: tipoDemandaResolved?.fieldLabel,
+      value: tipoDemandaResolved?.value ?? tipoSource,
+    },
+    {
+      metric: "Grupo Empresa",
+      source: grupoEmpresaResolved?.source ?? (grupoEmpresa ? "fallback-titulo" : "default"),
+      fieldId: grupoEmpresaResolved?.fieldId,
+      fieldLabel: grupoEmpresaResolved?.fieldLabel || "Empresa (BR NET)",
+      value: grupoEmpresa || grupoEmpresaRaw || "-",
+    },
+    {
+      metric: "Quórum",
+      source: quorumResolved?.source ?? "default",
+      fieldId: quorumResolved?.fieldId,
+      fieldLabel: quorumResolved?.fieldLabel,
+      value: quorumRaw || "-",
     },
   ];
 
   return {
     id: card.id,
     empresa: details?.title || card.title,
+    grupoEmpresa,
     tier,
     squad,
     etiqueta,
@@ -583,8 +706,10 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
     relatorioAep,
     quadroAtivosNr1,
     dataSolicitacao,
+    dataInicioFluxo: primeiroMovimento ?? null,
     diaVisitaPlanejada,
     visitaTecnica,
+    dataFinalizacaoCliente: finalClienteStart ?? null,
     gestorConta: gestorContaFromField || DEFAULT_GESTOR_CONTA,
     responsavelElaboracao,
     ativosAdm,
@@ -630,4 +755,3 @@ export function riskClasses(risk: HistoryAuditItem["risk"]) {
   if (risk === "warning") return "bg-secondary";
   return "bg-primary";
 }
-

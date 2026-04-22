@@ -1,0 +1,466 @@
+[
+  {
+    "Campos Únicos - Roadmap NR1": "Tipo de Documento",
+    "Field  ID": "tipo_de_documento"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Informar o seu Squad",
+    "Field  ID": "informar_o_seu_squad"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Informar data e hora de Solicitação do Cliente [E-mail]",
+    "Field  ID": "informar_data_e_hora_de_solicita_o_do_cliente_e_mail"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Informar o Tier que pertence o cliente (Formulário Inicial)",
+    "Field  ID": "informar_o_tier_que_pertence_o_cliente_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Informar o Responsável pela sua conta na BR MED",
+    "Field  ID": "informar_o_respons_vel_pela_sua_conta_na_br_med_restored"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "[New] Informar a empresa (BR NET)",
+    "Field  ID": "new_informar_a_empresa_br_net"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Nome do solicitante",
+    "Field  ID": "nome_do_solicitante"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Email do Solicitante",
+    "Field  ID": "email_do_solicitante"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Demais emails em cópia",
+    "Field  ID": "demais_emails_em_c_pia"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Existe PCD?",
+    "Field  ID": "4_existe_pcd"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "N° de funções Administrativas",
+    "Field  ID": "n_de_fun_es_administrativas"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Quadro de Ativos (NR1)",
+    "Field  ID": "quadro_de_ativos_nr1"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "N° de funções Operacionais",
+    "Field  ID": "n_de_fun_es_operacionais"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Endereço do serviço e ponto focal com telefone (informar um ponto referência)",
+    "Field  ID": "endere_o_do_servi_o_e_ponto_focal_com_telefone_informar_um_ponto_refer_ncia"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Informar forma de contato pelo cliente: (Formulário Inicial)",
+    "Field  ID": "informar_forma_de_contato_pelo_cliente_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Cliente necessita aprovar o documento?",
+    "Field  ID": "cliente_necessita_aprovar_o_documento_1"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Esta demanda pertence ao GPS Engenharia? (Formulário Inicial)",
+    "Field  ID": "esta_demanda_pertence_ao_gps_engenharia_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "O cliente contratou serviço de esocial com a BR MED? (Formulário Inicial)",
+    "Field  ID": "o_cliente_contratou_servi_o_de_esocial_com_a_br_med_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "O cliente contratou serviço de esocial com a BR MED (Novo Doc. e AG)? (Formulário Inicial)",
+    "Field  ID": "o_cliente_contratou_servi_o_de_esocial_com_a_br_med_novo_doc_e_ag_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "O solicitante está como detrator no NPS? (Formulário Inicial)",
+    "Field  ID": "o_solicitante_est_como_detrator_no_nps_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Foi realizada antecipação de função via pipefy? (Formulário Inicial)",
+    "Field  ID": "foi_realizada_antecipa_o_de_fun_o_via_pipefy_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Emissão de Proposta? (Formulário Inicial)",
+    "Field  ID": "emiss_o_de_proposta_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "É necessária emissão de proposta para mobilização? (Formulário Inicial)",
+    "Field  ID": "necess_ria_emiss_o_de_proposta_para_mobiliza_o_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Prazo de retorno do valor de mobilização (Formulário Inicial)",
+    "Field  ID": "prazo_de_retorno_do_valor_de_mobiliza_o_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Será necessário realização de consolidado? (Formulário Inicial)",
+    "Field  ID": "ser_necess_rio_realiza_o_de_consolidado_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Prazo de retorno consolidado de agentes ambientais (Formulário Inicial)",
+    "Field  ID": "prazo_de_retorno_consolidado_de_agentes_ambientais_formul_rio_inicial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Serviço que será executado",
+    "Field  ID": "servi_o_que_ser_executado"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Etiqueta (ST)",
+    "Field  ID": "etiqueta_st"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Criar Cards Filhos - NR1",
+    "Field  ID": "criar_cards_filhos_nr1_oficial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Confirmar Criação de Card RDT",
+    "Field  ID": "confirmar_cria_o_de_card_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Confirmar Criação de Card AEP",
+    "Field  ID": "confirmar_cria_o_de_card_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Confirmar Criação de Card AET",
+    "Field  ID": "confirmar_cria_o_de_card_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Confirmar Criação de Card Ajuste de PGR (Alteração)",
+    "Field  ID": "confirmar_cria_o_de_card_ajuste_de_pgr_altera_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Serviço Solicitado – RDT",
+    "Field  ID": "servi_o_solicitado_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Card Filho",
+    "Field  ID": "card_filho_ocutlo"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Prazo Segurança do Trabalho",
+    "Field  ID": "prazo_seguran_a_do_trabalho"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso ao solicitar os Documentos - RDT - 1° Tentativa?",
+    "Field  ID": "obteve_sucesso_ao_solicitar_os_documentos_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso ao solicitar os Documentos - RDT - 2° Tentativa?",
+    "Field  ID": "obteve_sucesso_ao_solicitar_os_documentos_rdt_2_tentativa"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso ao solicitar os Documentos - RDT - 3° Tentativa?",
+    "Field  ID": "obteve_sucesso_ao_solicitar_os_documentos_rdt_3_tentativa"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Data limite para entrega de documentos - RDT",
+    "Field  ID": "data_limite_para_entrega_de_documentos_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Responsável pela elaboração do documento (ST)",
+    "Field  ID": "respons_vel_pela_elabora_o_do_documento_st"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Responsável pela execução do Serviço (ST)",
+    "Field  ID": "respons_vel_pela_execu_o_do_servi_o_st"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Documento Segurança (PDF)",
+    "Field  ID": "documento_seguran_a_pdf"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Responsável pelo controle de qualidade",
+    "Field  ID": "respons_vel_pelo_controle_de_qualidade"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Documento Aprovado? - ST (Controle de Qualidade)",
+    "Field  ID": "documento_aprovado_st_2"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Ajustes realizados?",
+    "Field  ID": "finalizado"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 1° tentativa de agendar a apresentação - RDT?",
+    "Field  ID": "obteve_sucesso_na_1_tentativa_de_agendar_a_apresenta_o_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 2° tentativa de agendar a apresentação - RDT?",
+    "Field  ID": "obteve_sucesso_na_2_tentativa_de_agendar_a_apresenta_o_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 3° tentativa de agendar a apresentação - RDT?",
+    "Field  ID": "obteve_sucesso_na_3_tentativa_de_agendar_a_apresenta_o_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Data da Apresentação – RDT",
+    "Field  ID": "data_da_apresenta_o_rdt"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Serviço Solicitado – AEP/AET",
+    "Field  ID": "servi_o_solicitado_aet_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Objetivo da Análise",
+    "Field  ID": "objetivo_da_an_lise"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Prazo de entrega do Relatório",
+    "Field  ID": "prazo_de_entrega_do_relat_rio"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 1° tentativa de realizar a visita técnica - AEP?",
+    "Field  ID": "obteve_sucesso_na_1_tentativa_de_realizar_a_visita_t_cnica_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 2° tentativa de realizar a visita técnica - AEP?",
+    "Field  ID": "obteve_sucesso_na_2_tentativa_de_realizar_a_visita_t_cnica_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 3° tentativa de realizar a visita técnica - AEP?",
+    "Field  ID": "obteve_sucesso_na_3_tentativa_de_realizar_a_visita_t_cnica_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Informar data inicial da realização da visita",
+    "Field  ID": "informar_data_da_realiza_o_da_visita"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Anexar relatório elaborado",
+    "Field  ID": "anexar_relat_rio_elaborado"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Prazo de entrega documento final",
+    "Field  ID": "prazo_de_entrega_p_s_visita"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Laudo - COPSOQ – AEP",
+    "Field  ID": "laudo_copsoq_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 1° tentativa de agendar a apresentação - AEP?",
+    "Field  ID": "obteve_sucesso_na_1_tentativa_de_agendar_a_apresenta_o_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 2° tentativa de agendar a apresentação - AEP?",
+    "Field  ID": "obteve_sucesso_na_2_tentativa_de_agendar_a_apresenta_o_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 3° tentativa de agendar a apresentação - AEP?",
+    "Field  ID": "obteve_sucesso_na_3_tentativa_de_agendar_a_apresenta_o_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Data da Apresentação – AEP",
+    "Field  ID": "data_da_apresenta_o_aep"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 1° tentativa de realizar a visita técnica - AET?",
+    "Field  ID": "obteve_sucesso_na_1_tentativa_de_realizar_a_visita_t_cnica_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 2° tentativa de realizar a visita técnica – AET?",
+    "Field  ID": "obteve_sucesso_na_2_tentativa_de_realizar_a_visita_t_cnica_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 3° tentativa de realizar a visita técnica - AET?",
+    "Field  ID": "obteve_sucesso_na_3_tentativa_de_realizar_a_visita_t_cnica_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Laudo - COPSOQ – AET",
+    "Field  ID": "laudo_copsoq_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 1° tentativa de agendar a apresentação - AET?",
+    "Field  ID": "obteve_sucesso_na_1_tentativa_de_agendar_a_apresenta_o_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 2° tentativa de agendar a apresentação - AET?",
+    "Field  ID": "obteve_sucesso_na_2_tentativa_de_agendar_a_apresenta_o_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 3° tentativa de agendar a apresentação - AET?",
+    "Field  ID": "obteve_sucesso_na_3_tentativa_de_agendar_a_apresenta_o_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Data da Apresentação – AET",
+    "Field  ID": "data_da_apresenta_o_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Serviço Solicitado – PGR/PCMSO",
+    "Field  ID": "servi_o_solicitado_pgr"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "A Solicitação tem relação com o PGR?",
+    "Field  ID": "a_solicita_o_tem_rela_o_com_o_pgr"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "O Ajuste é uma correção? (ST)",
+    "Field  ID": "uma_corre_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "O Cliente está adicionando novas informações? (ST)",
+    "Field  ID": "foi_adicionado_novas_informa_es"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "O Ajuste é uma correção? (SO)",
+    "Field  ID": "o_ajuste_uma_corre_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "O Cliente está adicionando novas informações? (SO)",
+    "Field  ID": "o_cliente_est_adicionando_novas_informa_es"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 1° tentativa de agendar a apresentação – Ajuste de PGR (Alteração)?",
+    "Field  ID": "obteve_sucesso_na_1_tentativa_de_agendar_a_apresenta_o_pgr_altera_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 2° tentativa de agendar a apresentação – Ajuste de PGR (Alteração)?",
+    "Field  ID": "obteve_sucesso_na_2_tentativa_de_agendar_a_apresenta_o_pgr_altera_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Obteve sucesso na 3° tentativa de agendar a apresentação – Ajuste de PGR (Alteração)?",
+    "Field  ID": "obteve_sucesso_na_3_tentativa_de_agendar_a_apresenta_o_pgr_altera_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Data da Apresentação – Ajuste de PGR (Alteração)",
+    "Field  ID": "data_da_apresenta_o_ajuste_de_pgr_altera_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Serviço Solicitado - Mapeamento Psicossocial",
+    "Field  ID": "servi_o_solicitado_mapeamento_psicossocial_nr1"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "É Roadmap Completo?",
+    "Field  ID": "aep_do_roadmap_completo"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Somente Mapeamento Psicossocial?",
+    "Field  ID": "somente_mapeamento_psicossocial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Criar Cards Filhos - Solução Direcionada (AET)",
+    "Field  ID": "criar_cards_filhos_solu_o_direcionada_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Criar Card Filho Pesquisa COPSOQ - Mapeamento Psicossocial",
+    "Field  ID": "criar_card_filho_mapeamento_psicossocial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Criar Card Filho Pesquisa COPSOQ - AEP Avulsa",
+    "Field  ID": "criar_card_filho_aep_avullsa"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Será realizada visita externa? (NR1)",
+    "Field  ID": "ser_realizada_visita_externa_nr1"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Laudo - COPSOQ - Mapeamento Psicossocial",
+    "Field  ID": "laudo_copsoq_mapeamento_psicossocial"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Quadro de ativos",
+    "Field  ID": "quadro_de_ativos"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Etiqueta de Serviço",
+    "Field  ID": "etiqueta_de_servi_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "RELATÓRIO COPSOQ – PDF",
+    "Field  ID": "relat_rio_copsoq_pdf"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "RELATÓRIO COPSOQ – EXCEL",
+    "Field  ID": "relat_rio_copsoq_excel"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Quórum Atingido?",
+    "Field  ID": "quorum_atingido"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "[Auxiliar] Enviar Lembrete - Copsoq - Quórum Não Atingido",
+    "Field  ID": "auxiliar_enviar_lembrete_copsoq_qu_rum_n_o_atingido"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Confirmar Envio da Pesquisa COPSOQ aos Colaboradores?",
+    "Field  ID": "confirmar_envio_da_pesquisa_copsoq_aos_colaboradores"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "RELATÓRIO CHECKLIST – PDF",
+    "Field  ID": "relat_rio_checklist_pdf"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "RELATÓRIO CHECKLIST – EXCEL",
+    "Field  ID": "relat_rio_checklist_excel"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Quórum Atingido - Checklist?",
+    "Field  ID": "qu_rum_atingido_checklist"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "[Auxiliar] Enviar Lembrete - Copsoq - Quórum Não Atingido – Checklist",
+    "Field  ID": "auxiliar_enviar_lembrete_copsoq_qu_rum_n_o_atingido_checklist"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Etiqueta De Checklist",
+    "Field  ID": "etiqueta_de_checklist"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Prazo Para conclusão",
+    "Field  ID": "prazo_para_conclus_o"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Anexar – Laudo",
+    "Field  ID": "anexar_laudo"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Objetivo da análise",
+    "Field  ID": "objetivo_da_an_lise"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "RELATÓRIO COPSOQ - PDF - (AET)",
+    "Field  ID": "relat_rio_copsoq_pdf_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "RELATÓRIO COPSOQ - EXCEL - (AET)",
+    "Field  ID": "relat_rio_copsoq_excel_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Quórum atingido? - (AET)",
+    "Field  ID": "qu_rum_atingido_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "[Auxiliar] Enviar lembrete - COPSOQ - Quórum Não Atingido - AET",
+    "Field  ID": "auxiliar_enviar_lembrete_copsoq_qu_rum_n_o_atingido_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Confirmar Envio da Pesquisa COPSOQ aos Colaboradores? (AET)",
+    "Field  ID": "confirmar_envio_da_pesquisa_copsoq_aos_colaboradores_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Anexar – Laudo – (AET)",
+    "Field  ID": "anexar_laudo_aet"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "[New] Informar a empresa (BR NET)",
+    "Field  ID": "new_informar_a_empresa_br_net"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Nome do solicitante",
+    "Field  ID": "nome_do_solicitante"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Email do Solicitante",
+    "Field  ID": "email_do_solicitante"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Informar o Responsável pela sua conta na BR MED",
+    "Field  ID": "informar_o_respons_vel_pela_sua_conta_na_br_med"
+  },
+  {
+    "Campos Únicos - Roadmap NR1": "Demais emails em cópia",
+    "Field  ID": "demais_emails_em_c_pia"
+  }
+]

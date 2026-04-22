@@ -1,8 +1,10 @@
 import {
+  COPSOQ_PIPE_ID,
   QUERY_CARD_HISTORY,
   QUERY_DETAILS,
   QUERY_DISCOVERY,
   QUERY_HEALTH,
+  QUERY_PIPE_PHASES,
 } from "@/src/core/constants/pipefy.constants";
 import type { CardDetails, CardNode, PhaseHistory } from "@/src/types/dashboard";
 
@@ -110,3 +112,30 @@ export async function fetchCardHistory(cardId: string) {
   return data.card;
 }
 
+export async function fetchPipePhases(pipeId: string) {
+  const data = await gqlRequest<{
+    pipe: { id: string; phases: Array<{ id: string; name: string | null }> } | null;
+  }>({
+    query: QUERY_PIPE_PHASES,
+    variables: { pipeId },
+  });
+  return data.pipe?.phases ?? [];
+}
+
+export async function fetchCopsoqActiveCards() {
+  const phases = await fetchPipePhases(COPSOQ_PIPE_ID);
+  const activePhases = phases.filter((phase) => {
+    const name = String(phase.name ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    return name.includes("em pesquisa") || name.includes("checklist");
+  });
+
+  const batches = await Promise.all(activePhases.map((phase) => fetchAllCardsByPhase(phase.id)));
+  const dedup = new Map<string, CardNode>();
+  batches.flat().forEach((card) => {
+    if (!dedup.has(card.id)) dedup.set(card.id, card);
+  });
+  return Array.from(dedup.values());
+}

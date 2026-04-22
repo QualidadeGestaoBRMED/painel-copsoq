@@ -7,6 +7,9 @@ import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-deta
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
 import { DashboardTable } from "@/src/components/dashboard/dashboard-table";
+import { Card, CardContent, CardHeader, CardTitle } from "@/src/components/ui/card";
+import campos from "@/campos.json";
+import { FIELD_IDS } from "@/src/core/constants/pipefy.constants";
 import { fetchCardDetails as fetchCardDetailsRepo, fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import {
@@ -33,6 +36,9 @@ export default function Home() {
 
   const [squadFilter, setSquadFilter] = useState("todos");
   const [tierFilter, setTierFilter] = useState("todos");
+  const [grupoEmpresaFilter, setGrupoEmpresaFilter] = useState("todos");
+  const [responsavelFilter, setResponsavelFilter] = useState("todos");
+  const [gestorFilter, setGestorFilter] = useState("todos");
   const [companySearch, setCompanySearch] = useState("");
 
   const [selected, setSelected] = useState<DashboardRow | null>(null);
@@ -41,6 +47,9 @@ export default function Home() {
   const [auditByCard, setAuditByCard] = useState<Record<string, AuditData>>({});
   const [auditLoadingCardId, setAuditLoadingCardId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const [pesquisaSnapshot, setPesquisaSnapshot] = useState<{
+    items: Array<{ id: string; parentIds: string[]; tipo: "AEP" | "AET" | "PSICOSSOCIAL" }>;
+  } | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setInitialBootLoading(false), 4000);
@@ -57,6 +66,21 @@ export default function Home() {
     return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
   }, [rows]);
 
+  const gruposEmpresa = useMemo(() => {
+    const uniq = new Set(rows.map((r) => r.grupoEmpresa).filter(Boolean) as string[]);
+    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
+  }, [rows]);
+
+  const responsaveis = useMemo(() => {
+    const uniq = new Set(rows.map((r) => r.responsavelElaboracao).filter(Boolean) as string[]);
+    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
+  }, [rows]);
+
+  const gestores = useMemo(() => {
+    const uniq = new Set(rows.map((r) => r.gestorConta).filter(Boolean) as string[]);
+    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
+  }, [rows]);
+
   const filteredRows = useMemo(() => {
     return rows
       .filter((r) =>
@@ -64,10 +88,173 @@ export default function Home() {
       )
       .filter((r) => (squadFilter === "todos" ? true : r.squad === squadFilter))
       .filter((r) => (tierFilter === "todos" ? true : r.tier === tierFilter))
+      .filter((r) => (grupoEmpresaFilter === "todos" ? true : (r.grupoEmpresa ?? "").trim() === grupoEmpresaFilter))
+      .filter((r) =>
+        responsavelFilter === "todos" ? true : (r.responsavelElaboracao ?? "").trim() === responsavelFilter,
+      )
+      .filter((r) => (gestorFilter === "todos" ? true : (r.gestorConta ?? "").trim() === gestorFilter))
       .sort((a, b) => b.leadTimeTotalDays - a.leadTimeTotalDays);
-  }, [rows, companySearch, squadFilter, tierFilter]);
+  }, [rows, companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
 
-  const bigNumbers = useMemo(() => calculateBigNumbers(rows), [rows]);
+  const pesquisaSnapshotFiltrado = useMemo(() => {
+    if (!pesquisaSnapshot) return null;
+    const filteredParentIds = new Set(filteredRows.map((row) => row.id));
+    const items = pesquisaSnapshot.items.filter((item) =>
+      item.parentIds.length > 0 ? item.parentIds.some((id) => filteredParentIds.has(id)) : false,
+    );
+    return {
+      total: items.length,
+      porTipo: {
+        AEP: items.filter((item) => item.tipo === "AEP").length,
+        AET: items.filter((item) => item.tipo === "AET").length,
+        PSICOSSOCIAL: items.filter((item) => item.tipo === "PSICOSSOCIAL").length,
+      },
+    };
+  }, [pesquisaSnapshot, filteredRows]);
+
+  const bigNumbers = useMemo(
+    () => calculateBigNumbers(filteredRows, pesquisaSnapshotFiltrado),
+    [filteredRows, pesquisaSnapshotFiltrado],
+  );
+
+  const fieldLabelById = useMemo(() => {
+    const out: Record<string, string> = {};
+    (campos as Array<Record<string, string>>).forEach((item) => {
+      const id = item["Field  ID"];
+      const label = item["Campos Únicos - Roadmap NR1"];
+      if (id) out[id] = label || id;
+    });
+    return out;
+  }, []);
+
+  const configuredDebugFields = useMemo(() => {
+    return Object.entries(FIELD_IDS).map(([metric, ids]) => ({
+      metric,
+      ids: [...ids],
+    }));
+  }, []);
+
+  const resolvedDebugFields = useMemo(() => {
+    const byMetric: Record<string, Record<string, number>> = {};
+    filteredRows.forEach((row) => {
+      row.debugFields.forEach((entry) => {
+        const metric = entry.metric;
+        const fieldId = entry.fieldId || "__sem_field_id__";
+        if (!byMetric[metric]) byMetric[metric] = {};
+        byMetric[metric][fieldId] = (byMetric[metric][fieldId] ?? 0) + 1;
+      });
+    });
+    return Object.entries(byMetric).map(([metric, fields]) => ({
+      metric,
+      fields: Object.entries(fields).sort((a, b) => b[1] - a[1]),
+    }));
+  }, [filteredRows, pesquisaSnapshotFiltrado]);
+
+  const chartAudit = useMemo(() => {
+    const total = filteredRows.length;
+    const getDebugEntry = (row: DashboardRow, metric: string) => row.debugFields.find((entry) => entry.metric === metric);
+
+    const pesquisasAtivas = filteredRows.filter((row) => {
+      const statusFilho = normalizeText(row.statusCopsoq);
+      if (statusFilho.includes("em pesquisa") || statusFilho.includes("checklist")) return true;
+      const statusCard = normalizeText(row.faseAtual);
+      return statusCard.includes("em pesquisa") || statusCard.includes("checklist");
+    });
+    const quorumFieldResolved = filteredRows.filter((row) => Boolean(getDebugEntry(row, "Quórum")?.fieldId)).length;
+    const quorumMissing = filteredRows.filter((row) => !getDebugEntry(row, "Quórum")?.fieldId).length;
+    const semQuorumAtivo = pesquisasAtivas.filter((row) => row.quorumAtingido !== true).length;
+    const pesquisasAtivasPorTipo = {
+      AEP: pesquisasAtivas.filter((row) => row.tipoDemanda === "AEP").length,
+      AET: pesquisasAtivas.filter((row) => row.tipoDemanda === "AET").length,
+      PSICOSSOCIAL: pesquisasAtivas.filter((row) => row.tipoDemanda === "MAPEAMENTO PSIC.").length,
+    };
+
+    const comVisitaField = filteredRows.filter((row) => Boolean(getDebugEntry(row, "Visita Técnica")?.fieldId)).length;
+    const semVisitaField = total - comVisitaField;
+
+    const comDataSolicField = filteredRows.filter((row) => Boolean(getDebugEntry(row, "Data Solicitação")?.fieldId)).length;
+    const comInicioFallback = filteredRows.filter(
+      (row) => !getDebugEntry(row, "Data Solicitação")?.fieldId && Boolean(row.dataInicioFluxo),
+    ).length;
+    const semInicio = filteredRows.filter(
+      (row) => !getDebugEntry(row, "Data Solicitação")?.fieldId && !row.dataInicioFluxo,
+    ).length;
+    const comFinalizacao = filteredRows.filter((row) => Boolean(row.dataFinalizacaoCliente)).length;
+    const semFinalizacao = total - comFinalizacao;
+
+    const tipoDemandaEntries = filteredRows.map((row) => getDebugEntry(row, "Tipo Demanda"));
+    const tipoViaFieldId = tipoDemandaEntries.filter((entry) => Boolean(entry?.fieldId)).length;
+    const tipoViaHeuristica = tipoDemandaEntries.filter((entry) => !entry?.fieldId).length;
+    const tipoOutros = filteredRows.filter((row) => row.tipoDemanda === "OUTROS").length;
+
+    return [
+      {
+        chart: "KPI: Pesquisas ativas",
+        used: [
+          pesquisaSnapshotFiltrado
+            ? `consulta direta no pipe de pesquisa (fases: Em Pesquisa/Checklist)`
+            : `statusCopsoq/faseAtual (Em Pesquisa/Checklist)`,
+          `FIELD_IDS.quorum: ${FIELD_IDS.quorum.join(", ")}`,
+        ],
+        stats: [
+          `cards filtrados: ${total}`,
+          `pesquisas ativas: ${pesquisaSnapshotFiltrado?.total ?? pesquisasAtivas.length}`,
+          `AEP: ${pesquisaSnapshotFiltrado?.porTipo.AEP ?? pesquisasAtivasPorTipo.AEP} | AET: ${pesquisaSnapshotFiltrado?.porTipo.AET ?? pesquisasAtivasPorTipo.AET} | PSICOSSOCIAL: ${pesquisaSnapshotFiltrado?.porTipo.PSICOSSOCIAL ?? pesquisasAtivasPorTipo.PSICOSSOCIAL}`,
+          `sem quórum dentro das ativas: ${semQuorumAtivo}`,
+          `quórum com field_id resolvido: ${quorumFieldResolved}`,
+          `quórum sem field_id: ${quorumMissing}`,
+        ],
+      },
+      {
+        chart: "KPI: % Quórum em pesquisa ativa",
+        used: [
+          `statusCopsoq (mesma regra: Em Pesquisa/Checklist)`,
+          `fallback: faseAtual do card (Em Pesquisa/Checklist)`,
+          `FIELD_IDS.quorum: ${FIELD_IDS.quorum.join(", ")}`,
+        ],
+        stats: [
+          `total em pesquisa ativa: ${pesquisasAtivas.length}`,
+          `com quórum atingido: ${pesquisasAtivas.filter((row) => row.quorumAtingido === true).length}`,
+        ],
+      },
+      {
+        chart: "KPI: Cards aguardando visita externa",
+        used: [
+          `faseAtual (histórico de fases)`,
+          `FIELD_IDS.visitaTecnica: ${FIELD_IDS.visitaTecnica.join(", ")}`,
+        ],
+        stats: [
+          `visita técnica com field_id: ${comVisitaField}`,
+          `visita técnica sem field_id: ${semVisitaField}`,
+        ],
+      },
+      {
+        chart: "Gráfico: Iniciados x Completos",
+        used: [
+          `início principal: dataInicioFluxo (primeiro firstTimeIn)`,
+          `FIELD_IDS.dataSolicitacao: ${FIELD_IDS.dataSolicitacao.join(", ")}`,
+          `fallback de início: dataSolicitacao`,
+          `completos: dataFinalizacaoCliente (histórico de fases)`,
+        ],
+        stats: [
+          `início via field_id: ${comDataSolicField}`,
+          `início via fallback histórico: ${comInicioFallback}`,
+          `sem data de início: ${semInicio}`,
+          `com data de finalização: ${comFinalizacao}`,
+          `sem data de finalização: ${semFinalizacao}`,
+        ],
+      },
+      {
+        chart: "Gráfico: Volume por Tipo de Demanda",
+        used: [`FIELD_IDS.tipoDemanda: ${FIELD_IDS.tipoDemanda.join(", ")}`, `fallback: heurística por etiqueta/título`],
+        stats: [
+          `classificado via field_id: ${tipoViaFieldId}`,
+          `classificado via heurística: ${tipoViaHeuristica}`,
+          `classificado como OUTROS: ${tipoOutros}`,
+        ],
+      },
+    ];
+  }, [filteredRows]);
 
   const loadCardAudit = useCallback(
     async (cardId: string, diaVisitaPlanejada?: string | null) => {
@@ -103,6 +290,7 @@ export default function Home() {
     setRows([]);
     setCardErrors({});
     setAuditByCard({});
+    setPesquisaSnapshot(null);
     setTotals({ scanned: 0, filtered: 0, detailed: 0 });
     setLoading(true);
 
@@ -124,6 +312,10 @@ export default function Home() {
         onCardError: (cardId, message) => {
           if (runRef.current !== runId) return;
           setCardErrors((prev) => ({ ...prev, [cardId]: message }));
+        },
+        onPesquisaSnapshot: (snapshot) => {
+          if (runRef.current !== runId) return;
+          setPesquisaSnapshot(snapshot);
         },
       });
     } catch (error) {
@@ -285,18 +477,81 @@ export default function Home() {
         <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-4">
           <DashboardHeader connection={connection} loading={loading} syncLabel={syncLabel} onSync={loadDashboard} />
 
-          <DashboardBigNumbers metrics={bigNumbers} />
-
           <DashboardFilters
             companySearch={companySearch}
             onCompanySearch={setCompanySearch}
+            grupoEmpresaFilter={grupoEmpresaFilter}
+            onGrupoEmpresaFilter={setGrupoEmpresaFilter}
+            gruposEmpresa={gruposEmpresa}
             squadFilter={squadFilter}
             onSquadFilter={setSquadFilter}
             squads={squads}
+            responsavelFilter={responsavelFilter}
+            onResponsavelFilter={setResponsavelFilter}
+            responsaveis={responsaveis}
+            gestorFilter={gestorFilter}
+            onGestorFilter={setGestorFilter}
+            gestores={gestores}
             tierFilter={tierFilter}
             onTierFilter={setTierFilter}
             tiers={tiers}
           />
+
+          <DashboardBigNumbers metrics={bigNumbers} />
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Debug de Field IDs (campos.json)</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4 text-xs">
+              <div>
+                <p className="mb-2 font-medium text-foreground">Auditoria por KPI/Gráfico</p>
+                <div className="space-y-3">
+                  {chartAudit.map((item) => (
+                    <div key={item.chart} className="rounded-md border border-border bg-muted/20 p-3">
+                      <p className="font-medium text-foreground">{item.chart}</p>
+                      <p className="mt-1 text-muted-foreground">Usa: {item.used.join(" | ")}</p>
+                      <p className="mt-1 text-muted-foreground">Cobertura: {item.stats.join(" | ")}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 font-medium text-foreground">IDs configurados por métrica</p>
+                <div className="space-y-2">
+                  {configuredDebugFields.map((item) => (
+                    <div key={item.metric}>
+                      <p className="font-medium text-foreground">{item.metric}</p>
+                      <p className="text-muted-foreground">
+                        {item.ids
+                          .map((id) => `${id}${fieldLabelById[id] ? ` (${fieldLabelById[id]})` : ""}`)
+                          .join(" | ")}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <p className="mb-2 font-medium text-foreground">IDs realmente resolvidos nos cards filtrados</p>
+                <div className="space-y-2">
+                  {resolvedDebugFields.map((item) => (
+                    <div key={item.metric}>
+                      <p className="font-medium text-foreground">{item.metric}</p>
+                      <p className="text-muted-foreground">
+                        {item.fields
+                          .map(([id, qty]) =>
+                            id === "__sem_field_id__"
+                              ? `sem_field_id (${qty})`
+                              : `${id}${fieldLabelById[id] ? ` (${fieldLabelById[id]})` : ""} (${qty})`,
+                          )
+                          .join(" | ")}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
 
           <DashboardTable
             rows={filteredRows}
