@@ -2,8 +2,13 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SST Roadmap Dashboard",
+  title: "Painel NR-01",
   description: "Painel operacional NR-01 com rastreabilidade e auditoria",
+  icons: {
+    icon: "/logo_metadado.png",
+    shortcut: "/logo_metadado.png",
+    apple: "/logo_metadado.png",
+  },
 };
 
 export default function RootLayout({

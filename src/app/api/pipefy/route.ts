@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { auth } from "@/auth";
 import { runPipefyQuery } from "@/src/data/pipefy.data";
 
 type PipefyBody = {
@@ -7,6 +8,11 @@ type PipefyBody = {
 };
 
 export async function POST(req: Request) {
+  const session = await auth();
+  if (!session?.user?.email) {
+    return NextResponse.json({ errors: [{ message: "Não autenticado." }] }, { status: 401 });
+  }
+
   let body: PipefyBody;
   try {
     body = (await req.json()) as PipefyBody;

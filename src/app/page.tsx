@@ -11,6 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/src/components/ui/ca
 import campos from "@/campos.json";
 import { FIELD_IDS } from "@/src/core/constants/pipefy.constants";
 import { fetchCardDetails as fetchCardDetailsRepo, fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
+import { useDashboardCache } from "@/src/core/hooks/use-dashboard-cache";
+import type { PesquisaSnapshot } from "@/src/core/hooks/use-dashboard-cache";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import {
   buildAudit as buildAuditService,
@@ -25,6 +27,7 @@ import type { AuditData, ConnectionStatus, DashboardRow, TraceNode } from "@/src
 
 export default function Home() {
   const runRef = useRef(0);
+  const { getFreshCache, saveCache } = useDashboardCache();
 
   const [rows, setRows] = useState<DashboardRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,9 +50,7 @@ export default function Home() {
   const [auditByCard, setAuditByCard] = useState<Record<string, AuditData>>({});
   const [auditLoadingCardId, setAuditLoadingCardId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
-  const [pesquisaSnapshot, setPesquisaSnapshot] = useState<{
-    items: Array<{ id: string; parentIds: string[]; tipo: "AEP" | "AET" | "PSICOSSOCIAL" }>;
-  } | null>(null);
+  const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setInitialBootLoading(false), 4000);
@@ -283,9 +284,32 @@ export default function Home() {
     [loadCardAudit],
   );
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (options?: { force?: boolean }) => {
+    const forceSync = options?.force === true;
+
+    if (!forceSync) {
+      const cached = getFreshCache();
+      if (cached) {
+        setRows(cached.rows);
+        setPesquisaSnapshot(cached.pesquisaSnapshot);
+        setTotals(cached.totals);
+        setCardErrors({});
+        setAuditByCard({});
+        setConnection({
+          status: "connected",
+          message: `Dados em cache local (${cached.ageLabel}). Clique em Sincronizar para atualizar.`,
+        });
+        setLoading(false);
+        return;
+      }
+    }
+
     const runId = runRef.current + 1;
     runRef.current = runId;
+    const collectedRows: DashboardRow[] = [];
+    let collectedTotals = { scanned: 0, filtered: 0, detailed: 0 };
+    let collectedPesquisaSnapshot: PesquisaSnapshot | null = null;
+    let syncSucceeded = false;
 
     setRows([]);
     setCardErrors({});
@@ -303,10 +327,12 @@ export default function Home() {
         },
         onTotals: (nextTotals) => {
           if (runRef.current !== runId) return;
+          collectedTotals = nextTotals;
           setTotals(nextTotals);
         },
         onRow: (row) => {
           if (runRef.current !== runId) return;
+          collectedRows.push(row);
           setRows((prev) => [...prev, row]);
         },
         onCardError: (cardId, message) => {
@@ -315,9 +341,11 @@ export default function Home() {
         },
         onPesquisaSnapshot: (snapshot) => {
           if (runRef.current !== runId) return;
+          collectedPesquisaSnapshot = snapshot;
           setPesquisaSnapshot(snapshot);
         },
       });
+      syncSucceeded = true;
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Falha de conexão com a API do Pipefy. Tente novamente.";
@@ -328,9 +356,16 @@ export default function Home() {
     } finally {
       if (runRef.current === runId) {
         setLoading(false);
+        if (syncSucceeded) {
+          saveCache({
+            rows: collectedRows,
+            totals: collectedTotals,
+            pesquisaSnapshot: collectedPesquisaSnapshot,
+          });
+        }
       }
     }
-  }, []);
+  }, [getFreshCache, saveCache]);
 
   const reloadOneCard = useCallback(async (row: DashboardRow) => {
     try {
@@ -475,7 +510,14 @@ export default function Home() {
 
       <div className="container py-6 sm:py-8">
         <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-4">
-          <DashboardHeader connection={connection} loading={loading} syncLabel={syncLabel} onSync={loadDashboard} />
+          <DashboardHeader
+            connection={connection}
+            loading={loading}
+            syncLabel={syncLabel}
+            onSync={() => {
+              void loadDashboard({ force: true });
+            }}
+          />
 
           <DashboardFilters
             companySearch={companySearch}

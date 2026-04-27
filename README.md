@@ -8,3 +8,19 @@ npm run dev
 ```
 
 Abra `http://localhost:3000` no navegador.
+
+### Login Google (sem banco)
+
+Este projeto usa `next-auth` com sessão JWT (sem adapter de banco) e login Google.
+
+Configure no `.env`:
+
+```bash
+AUTH_SECRET=gere_um_secret_forte
+AUTH_GOOGLE_ID=seu_google_client_id
+AUTH_GOOGLE_SECRET=seu_google_client_secret
+```
+
+Compatibilidade (`next-auth` v4): você também pode usar `NEXTAUTH_SECRET` no lugar de `AUTH_SECRET`.
+
+O acesso é permitido apenas para contas com domínio `@grupobrmed.com.br`.
