@@ -18,9 +18,18 @@ import type { DashboardBigNumbers } from "@/src/core/services/dashboard-metrics.
 
 type Props = {
   metrics: DashboardBigNumbers;
+  loading?: boolean;
 };
 
-export function DashboardBigNumbers({ metrics }: Props) {
+function ChartSkeleton({ className }: { className: string }) {
+  return (
+    <div className={className}>
+      <div className="h-full w-full animate-pulse rounded-md bg-muted [animation-duration:1.8s] [animation-timing-function:ease-in-out]" />
+    </div>
+  );
+}
+
+export function DashboardBigNumbers({ metrics, loading = false }: Props) {
   const normalizeDemandKey = (value: string) => value.toLowerCase().replace(/\W+/g, "_");
   const pesquisaUnavailable = metrics.pesquisaSourceStatus !== "ready";
   const quorumUnavailable = metrics.pesquisaSourceStatus !== "ready";
@@ -84,6 +93,47 @@ export function DashboardBigNumbers({ metrics }: Props) {
     outros: "Outros",
   };
 
+  if (loading) {
+    return (
+      <section className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 8 }).map((_, index) => (
+            <MetricCard key={`metric-skeleton-${index}`}>
+              <div className="space-y-3">
+                <div className="h-4 w-3/4 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
+                <div className="h-8 w-24 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
+                <div className="h-3 w-1/2 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
+                <ChartSkeleton className="h-20 w-full" />
+              </div>
+            </MetricCard>
+          ))}
+        </div>
+
+        <div className="grid gap-3 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <div className="h-5 w-1/2 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
+              <div className="h-4 w-1/3 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
+            </CardHeader>
+            <CardContent>
+              <ChartSkeleton className="h-64 w-full" />
+            </CardContent>
+          </Card>
+
+          <Card className="flex flex-col">
+            <CardHeader className="items-center pb-0">
+              <div className="h-5 w-1/2 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
+              <div className="h-4 w-2/3 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
+            </CardHeader>
+            <CardContent className="flex-1 pb-0">
+              <ChartSkeleton className="mx-auto aspect-square max-h-[300px] w-full pb-0" />
+            </CardContent>
+          </Card>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -102,26 +152,34 @@ export function DashboardBigNumbers({ metrics }: Props) {
           {pesquisaUnavailable ? (
             <MetricCard.Meta>{KPI_DEFINITIONS.pesquisasAtivas.emptyState}</MetricCard.Meta>
           ) : null}
-          <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-3 h-24 w-full">
-            <BarChart accessibilityLayer data={pesquisasAtivasTipoData} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={26} />
-              <ChartTooltip
-                cursor={false}
-                content={
-                  <ChartTooltipContent
-                    labelFormatter={() => "COPSOQ ativo"}
-                    formatter={(value, _name, item) => [
-                      `${value.toLocaleString("pt-BR")} cards`,
-                      String(item.payload?.tipo ?? "Tipo"),
-                    ]}
-                  />
-                }
-              />
-              <Bar dataKey="qtd" fill="var(--color-qtd)" radius={6} />
-            </BarChart>
-          </ChartContainer>
+          {loading ? (
+            <ChartSkeleton className="mt-3 h-24 w-full" />
+          ) : (
+            <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-3 h-24 w-full">
+              <BarChart
+                accessibilityLayer
+                data={pesquisasAtivasTipoData}
+                margin={{ top: 6, right: 4, left: 4, bottom: 0 }}
+              >
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
+                <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={26} />
+                <ChartTooltip
+                  cursor={false}
+                  content={
+                    <ChartTooltipContent
+                      labelFormatter={() => "COPSOQ ativo"}
+                      formatter={(value, _name, item) => [
+                        `${value.toLocaleString("pt-BR")} cards`,
+                        String(item.payload?.tipo ?? "Tipo"),
+                      ]}
+                    />
+                  }
+                />
+                <Bar dataKey="qtd" fill="var(--color-qtd)" radius={6} />
+              </BarChart>
+            </ChartContainer>
+          )}
         </MetricCard>
         <MetricCard>
           <MetricCard.Title className="inline-flex items-center gap-2">
@@ -242,26 +300,30 @@ export function DashboardBigNumbers({ metrics }: Props) {
           {quorumUnavailable ? (
             <MetricCard.Meta>{KPI_DEFINITIONS.quorumPesquisa.emptyState}</MetricCard.Meta>
           ) : null}
-          <ChartContainer config={quorumConfig} className="mt-3 h-28 w-full">
-            <BarChart accessibilityLayer data={quorumData} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
-              <CartesianGrid vertical={false} />
-              <XAxis dataKey="name" tickLine={false} axisLine={false} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={30} />
-              <ChartTooltip
-                cursor={false}
-                content={
-                  <ChartTooltipContent
-                    labelFormatter={() => "Quórum sobre total COPSOQ"}
-                    formatter={(value, _name, item) => [
-                      `${value.toLocaleString("pt-BR")} cards`,
-                      String(item.payload?.name ?? "Quantidade"),
-                    ]}
-                  />
-                }
-              />
-              <Bar dataKey="qtd" fill="var(--color-qtd)" radius={6} />
-            </BarChart>
-          </ChartContainer>
+          {loading ? (
+            <ChartSkeleton className="mt-3 h-28 w-full" />
+          ) : (
+            <ChartContainer config={quorumConfig} className="mt-3 h-28 w-full">
+              <BarChart accessibilityLayer data={quorumData} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="name" tickLine={false} axisLine={false} />
+                <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={30} />
+                <ChartTooltip
+                  cursor={false}
+                  content={
+                    <ChartTooltipContent
+                      labelFormatter={() => "Quórum sobre total COPSOQ"}
+                      formatter={(value, _name, item) => [
+                        `${value.toLocaleString("pt-BR")} cards`,
+                        String(item.payload?.name ?? "Quantidade"),
+                      ]}
+                    />
+                  }
+                />
+                <Bar dataKey="qtd" fill="var(--color-qtd)" radius={6} />
+              </BarChart>
+            </ChartContainer>
+          )}
         </MetricCard>
       </div>
 
@@ -281,56 +343,60 @@ export function DashboardBigNumbers({ metrics }: Props) {
             <CardDescription>Últimos 6 meses</CardDescription>
           </CardHeader>
           <CardContent>
-            <ChartContainer config={monthlyConfig} className="h-64 w-full">
-              <BarChart accessibilityLayer data={metrics.fluxoMensal}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  tickLine={false}
-                  tickMargin={10}
-                  axisLine={false}
-                  tickFormatter={(value) => String(value).slice(0, 3)}
-                />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={30} />
-                <ChartTooltip
-                  cursor={false}
-                  content={
-                    <ChartTooltipContent
-                      hideLabel
-                      className="w-[190px]"
-                      formatter={(value, name, item, index) => (
-                        <>
-                          <div
-                            className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                            style={{ backgroundColor: `var(--color-${name})` }}
-                          />
-                          {monthlyLabels[name] ?? name}
-                          <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
-                            {value.toLocaleString("pt-BR")}
-                            <span className="font-normal text-muted-foreground">cards</span>
-                          </div>
-                          {index === 1 ? (
-                            <div className="mt-1.5 flex basis-full items-center border-t pt-1.5 text-xs font-medium text-foreground">
-                              Total
-                              <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
-                                {(
-                                  Number(item.payload?.iniciados ?? 0) +
-                                  Number(item.payload?.completos ?? 0)
-                                ).toLocaleString("pt-BR")}
-                                <span className="font-normal text-muted-foreground">cards</span>
-                              </div>
+            {loading ? (
+              <ChartSkeleton className="h-64 w-full" />
+            ) : (
+              <ChartContainer config={monthlyConfig} className="h-64 w-full">
+                <BarChart accessibilityLayer data={metrics.fluxoMensal}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis
+                    dataKey="month"
+                    tickLine={false}
+                    tickMargin={10}
+                    axisLine={false}
+                    tickFormatter={(value) => String(value).slice(0, 3)}
+                  />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={30} />
+                  <ChartTooltip
+                    cursor={false}
+                    content={
+                      <ChartTooltipContent
+                        hideLabel
+                        className="w-[190px]"
+                        formatter={(value, name, item, index) => (
+                          <>
+                            <div
+                              className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
+                              style={{ backgroundColor: `var(--color-${name})` }}
+                            />
+                            {monthlyLabels[name] ?? name}
+                            <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
+                              {value.toLocaleString("pt-BR")}
+                              <span className="font-normal text-muted-foreground">cards</span>
                             </div>
-                          ) : null}
-                        </>
-                      )}
-                    />
-                  }
-                />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Bar dataKey="iniciados" stackId="a" fill="var(--color-iniciados)" radius={[0, 0, 4, 4]} />
-                <Bar dataKey="completos" stackId="a" fill="var(--color-completos)" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ChartContainer>
+                            {index === 1 ? (
+                              <div className="mt-1.5 flex basis-full items-center border-t pt-1.5 text-xs font-medium text-foreground">
+                                Total
+                                <div className="ml-auto flex items-baseline gap-0.5 font-mono font-medium tabular-nums text-foreground">
+                                  {(
+                                    Number(item.payload?.iniciados ?? 0) +
+                                    Number(item.payload?.completos ?? 0)
+                                  ).toLocaleString("pt-BR")}
+                                  <span className="font-normal text-muted-foreground">cards</span>
+                                </div>
+                              </div>
+                            ) : null}
+                          </>
+                        )}
+                      />
+                    }
+                  />
+                  <ChartLegend content={<ChartLegendContent />} />
+                  <Bar dataKey="iniciados" stackId="a" fill="var(--color-iniciados)" radius={[0, 0, 4, 4]} />
+                  <Bar dataKey="completos" stackId="a" fill="var(--color-completos)" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ChartContainer>
+            )}
           </CardContent>
         </Card>
 
@@ -349,30 +415,34 @@ export function DashboardBigNumbers({ metrics }: Props) {
             <CardDescription>AEP, AET, RDT, Mapeamento e Outros</CardDescription>
           </CardHeader>
           <CardContent className="flex-1 pb-0">
-            <ChartContainer
-              config={demandPieConfig}
-              className="mx-auto aspect-square max-h-[300px] pb-0 [&_.recharts-pie-label-text]:fill-foreground"
-            >
-              <PieChart>
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      hideLabel
-                      formatter={(value, name) => {
-                        const key = normalizeDemandKey(name);
-                        return [`${value.toLocaleString("pt-BR")} cards`, demandLabels[key] ?? name];
-                      }}
-                    />
-                  }
-                />
-                <Pie data={demandPieData} dataKey="value" nameKey="key" label>
-                  {demandPieData.map((entry) => (
-                    <Cell key={entry.key} fill={entry.fill} />
-                  ))}
-                </Pie>
-                <ChartLegend content={<ChartLegendContent />} />
-              </PieChart>
-            </ChartContainer>
+            {loading ? (
+              <ChartSkeleton className="mx-auto aspect-square max-h-[300px] w-full pb-0" />
+            ) : (
+              <ChartContainer
+                config={demandPieConfig}
+                className="mx-auto aspect-square max-h-[300px] pb-0 [&_.recharts-pie-label-text]:fill-foreground"
+              >
+                <PieChart>
+                  <ChartTooltip
+                    content={
+                      <ChartTooltipContent
+                        hideLabel
+                        formatter={(value, name) => {
+                          const key = normalizeDemandKey(name);
+                          return [`${value.toLocaleString("pt-BR")} cards`, demandLabels[key] ?? name];
+                        }}
+                      />
+                    }
+                  />
+                  <Pie data={demandPieData} dataKey="value" nameKey="key" label>
+                    {demandPieData.map((entry) => (
+                      <Cell key={entry.key} fill={entry.fill} />
+                    ))}
+                  </Pie>
+                  <ChartLegend content={<ChartLegendContent />} />
+                </PieChart>
+              </ChartContainer>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -1,5 +1,7 @@
 import { Button } from "@/src/components/ui/button";
 import { signIn } from "@/auth";
+import { auth } from "@/auth";
+import { redirect } from "next/navigation";
 
 type LoginPageProps = {
   searchParams?: Promise<{ error?: string }>;
@@ -47,6 +49,11 @@ function GoogleIcon() {
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const session = await auth();
+  if (session) {
+    redirect("/dashboard");
+  }
+
   const params = (await searchParams) ?? {};
   const errorMessage = getLoginErrorMessage(params.error);
 
@@ -86,7 +93,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <form
             action={async () => {
               "use server";
-              await signIn("google", { redirectTo: "/" });
+              await signIn("google", { redirectTo: "/dashboard" });
             }}
             className="w-full"
           >
