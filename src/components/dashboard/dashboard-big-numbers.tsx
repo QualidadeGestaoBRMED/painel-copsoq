@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
 
 import { KpiInfoTooltip } from "@/src/components/dashboard/kpi-info-tooltip";
 import { MetricCard } from "@/src/components/dashboard/metric-card";
@@ -35,8 +35,8 @@ function ChartSkeleton({ className }: { className: string }) {
 function OriginalSkeleton() {
   return (
     <section className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {Array.from({ length: 8 }).map((_, index) => (
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 6 }).map((_, index) => (
           <MetricCard key={`metric-skeleton-${index}`}>
             <div className="space-y-3">
               <div className="h-4 w-3/4 animate-pulse rounded bg-muted [animation-duration:1.8s]" />
@@ -176,23 +176,35 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
     { tipo: "AET", qtd: metrics.pesquisasAtivasPorTipo.AET },
     { tipo: "PSICOSSOCIAL", qtd: metrics.pesquisasAtivasPorTipo.PSICOSSOCIAL },
   ];
+  const copsoqEmAndamentoTipoData = [
+    { tipo: "AEP", qtd: metrics.copsoqEmAndamentoPorTipo.AEP },
+    { tipo: "AET", qtd: metrics.copsoqEmAndamentoPorTipo.AET },
+    { tipo: "PSICOSSOCIAL", qtd: metrics.copsoqEmAndamentoPorTipo.PSICOSSOCIAL },
+  ];
   const pesquisasAtivasTipoConfig = {
     qtd: { label: "Quantidade", color: "hsl(var(--primary))" },
   } satisfies ChartConfig;
 
-  const demandPieData = Object.entries(metrics.volumeTipoDemanda).map(([key, value]) => ({
-    key,
-    keyId: normalizeDemandKey(key),
-    value,
-    fill: `var(--color-${normalizeDemandKey(key)})`,
-  }));
+  const demandValues = {
+    ...metrics.volumeTipoDemanda,
+    "NÃO CLASSIFICADO": (metrics.volumeTipoDemanda.OUTROS ?? 0) + (metrics.volumeTipoDemanda.PGR ?? 0),
+  };
+  const demandData = Object.entries(demandValues)
+    .filter(([key]) => key !== "OUTROS" && key !== "PGR")
+    .map(([key, value]) => ({
+      key,
+      keyId: normalizeDemandKey(key),
+      value,
+      fill: `var(--color-${normalizeDemandKey(key)})`,
+    }))
+    .sort((a, b) => b.value - a.value);
 
   const demandPieConfig = {
     aep: { label: "AEP", color: "hsl(var(--primary))" },
     aet: { label: "AET", color: "hsl(var(--secondary))" },
     rdt: { label: "RDT", color: "hsl(var(--accent))" },
     mapeamento_psic_: { label: "Mapeamento Psic.", color: "hsl(var(--destructive))" },
-    outros: { label: "Outros", color: "hsl(var(--muted-foreground))" },
+    n_o_classificado: { label: "Não classificado", color: "hsl(var(--muted-foreground))" },
     value: { label: "Quantidade" },
   } satisfies ChartConfig;
   const demandLabels: Record<string, string> = {
@@ -200,9 +212,8 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
     aet: "AET",
     rdt: "RDT",
     mapeamento_psic_: "Mapeamento Psic.",
-    outros: "Outros",
+    n_o_classificado: "Não classificado",
   };
-
   if (loading) {
     return <OriginalSkeleton />;
   }
@@ -232,7 +243,7 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
 
       {page === "original" ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <MetricCard>
               <MetricCard.Title className="inline-flex items-center gap-2">
                 {KPI_DEFINITIONS.pesquisasAtivas.title}
@@ -288,6 +299,39 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
             </MetricCard>
             <MetricCard>
               <MetricCard.Title className="inline-flex items-center gap-2">
+                {KPI_DEFINITIONS.copsoqEmAndamento.title}
+                <KpiInfoTooltip
+                  title={KPI_DEFINITIONS.copsoqEmAndamento.title}
+                  description={KPI_DEFINITIONS.copsoqEmAndamento.definition}
+                  formula={KPI_DEFINITIONS.copsoqEmAndamento.formula}
+                  dataSource={KPI_DEFINITIONS.copsoqEmAndamento.dataSource}
+                  emptyState={KPI_DEFINITIONS.copsoqEmAndamento.emptyState}
+                />
+              </MetricCard.Title>
+              <MetricCard.Value>{pesquisaUnavailable ? "-" : metrics.qtdCopsoqEmAndamento}</MetricCard.Value>
+              <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-3 h-24 w-full">
+                <BarChart accessibilityLayer data={copsoqEmAndamentoTipoData} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
+                  <CartesianGrid vertical={false} />
+                  <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
+                  <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={26} />
+                  <ChartTooltip
+                    cursor={false}
+                    content={
+                      <ChartTooltipContent
+                        labelFormatter={() => "COPSOQ em andamento"}
+                        formatter={(value, _name, item) => [
+                          `${value.toLocaleString("pt-BR")} cards`,
+                          String(item.payload?.tipo ?? "Tipo"),
+                        ]}
+                      />
+                    }
+                  />
+                  <Bar dataKey="qtd" fill="var(--color-qtd)" radius={6} />
+                </BarChart>
+              </ChartContainer>
+            </MetricCard>
+            <MetricCard>
+              <MetricCard.Title className="inline-flex items-center gap-2">
                 {KPI_DEFINITIONS.tmElaboracaoLaudo.title}
                 <KpiInfoTooltip
                   title={KPI_DEFINITIONS.tmElaboracaoLaudo.title}
@@ -304,22 +348,6 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
             </MetricCard>
             <MetricCard>
               <MetricCard.Title className="inline-flex items-center gap-2">
-                {KPI_DEFINITIONS.tmElaboracaoAetAep.title}
-                <KpiInfoTooltip
-                  title={KPI_DEFINITIONS.tmElaboracaoAetAep.title}
-                  description={KPI_DEFINITIONS.tmElaboracaoAetAep.definition}
-                  formula={KPI_DEFINITIONS.tmElaboracaoAetAep.formula}
-                  dataSource={KPI_DEFINITIONS.tmElaboracaoAetAep.dataSource}
-                  emptyState={KPI_DEFINITIONS.tmElaboracaoAetAep.emptyState}
-                />
-              </MetricCard.Title>
-              <MetricCard.Value>
-                {metrics.tmElaboracaoAetAep ?? "-"}
-                {metrics.tmElaboracaoAetAep !== null ? " dias úteis" : ""}
-              </MetricCard.Value>
-            </MetricCard>
-            <MetricCard>
-              <MetricCard.Title className="inline-flex items-center gap-2">
                 {KPI_DEFINITIONS.tmRelatorioVisita.title}
                 <KpiInfoTooltip
                   title={KPI_DEFINITIONS.tmRelatorioVisita.title}
@@ -332,38 +360,6 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
               <MetricCard.Value>
                 {metrics.tmElaboracaoRelatorioVisita ?? "-"}
                 {metrics.tmElaboracaoRelatorioVisita !== null ? " dias úteis" : ""}
-              </MetricCard.Value>
-            </MetricCard>
-            <MetricCard>
-              <MetricCard.Title className="inline-flex items-center gap-2">
-                {KPI_DEFINITIONS.cicloVidaAep.title}
-                <KpiInfoTooltip
-                  title={KPI_DEFINITIONS.cicloVidaAep.title}
-                  description={KPI_DEFINITIONS.cicloVidaAep.definition}
-                  formula={KPI_DEFINITIONS.cicloVidaAep.formula}
-                  dataSource={KPI_DEFINITIONS.cicloVidaAep.dataSource}
-                  emptyState={KPI_DEFINITIONS.cicloVidaAep.emptyState}
-                />
-              </MetricCard.Title>
-              <MetricCard.Value>
-                {metrics.cicloVidaAep ?? "-"}
-                {metrics.cicloVidaAep !== null ? " dias úteis" : ""}
-              </MetricCard.Value>
-            </MetricCard>
-            <MetricCard>
-              <MetricCard.Title className="inline-flex items-center gap-2">
-                {KPI_DEFINITIONS.cicloVidaAet.title}
-                <KpiInfoTooltip
-                  title={KPI_DEFINITIONS.cicloVidaAet.title}
-                  description={KPI_DEFINITIONS.cicloVidaAet.definition}
-                  formula={KPI_DEFINITIONS.cicloVidaAet.formula}
-                  dataSource={KPI_DEFINITIONS.cicloVidaAet.dataSource}
-                  emptyState={KPI_DEFINITIONS.cicloVidaAet.emptyState}
-                />
-              </MetricCard.Title>
-              <MetricCard.Value>
-                {metrics.cicloVidaAet ?? "-"}
-                {metrics.cicloVidaAet !== null ? " dias úteis" : ""}
               </MetricCard.Value>
             </MetricCard>
             <MetricCard>
@@ -494,32 +490,39 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
                     emptyState={KPI_DEFINITIONS.volumeTipoDemanda.emptyState}
                   />
                 </CardTitle>
-                <CardDescription>AEP, AET, RDT, Mapeamento e Outros</CardDescription>
+                <CardDescription>Demandas por jornada unificada</CardDescription>
               </CardHeader>
-              <CardContent className="flex-1 pb-0">
-                <ChartContainer
-                  config={demandPieConfig}
-                  className="mx-auto aspect-square max-h-[300px] pb-0 [&_.recharts-pie-label-text]:fill-foreground"
-                >
-                  <PieChart>
+              <CardContent className="flex-1 space-y-3 pb-0">
+                <ChartContainer config={demandPieConfig} className="h-[300px] w-full">
+                  <BarChart accessibilityLayer data={demandData} layout="vertical" margin={{ left: 28, right: 10 }}>
+                    <CartesianGrid horizontal={false} />
+                    <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} />
+                    <YAxis
+                      type="category"
+                      dataKey="key"
+                      width={110}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(value) => demandLabels[normalizeDemandKey(String(value))] ?? String(value)}
+                    />
                     <ChartTooltip
+                      cursor={false}
                       content={
                         <ChartTooltipContent
                           hideLabel
-                          formatter={(value, name) => {
-                            const key = normalizeDemandKey(name);
-                            return [`${value.toLocaleString("pt-BR")} cards`, demandLabels[key] ?? name];
-                          }}
+                          formatter={(value, _name, item) => [
+                            `${value.toLocaleString("pt-BR")} cards`,
+                            demandLabels[normalizeDemandKey(String(item.payload?.key ?? ""))] ?? String(item.payload?.key ?? ""),
+                          ]}
                         />
                       }
                     />
-                    <Pie data={demandPieData} dataKey="value" nameKey="key" label>
-                      {demandPieData.map((entry) => (
+                    <Bar dataKey="value" radius={6}>
+                      {demandData.map((entry) => (
                         <Cell key={entry.key} fill={entry.fill} />
                       ))}
-                    </Pie>
-                    <ChartLegend content={<ChartLegendContent />} />
-                  </PieChart>
+                    </Bar>
+                  </BarChart>
                 </ChartContainer>
               </CardContent>
             </Card>

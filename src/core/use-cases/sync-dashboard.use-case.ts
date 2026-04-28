@@ -9,11 +9,16 @@ import {
   fetchCopsoqCards,
   fetchAllCardsByPhase,
   fetchCardDetails,
+  fetchCardHistory,
   healthCheck,
 } from "@/src/core/repositories/pipefy.repository";
+import {
+  inferCopsoqTipoDemanda,
+  inferRoadmapTipoDemanda,
+} from "@/src/core/services/demand-classification.service";
 import { buildDashboardRow, normalize, normalizeText, toBoolLike } from "@/src/core/services/pipefy-row.service";
 import { parseFields } from "@/src/core/utils/field.utils";
-import type { DashboardRow } from "@/src/types/dashboard";
+import type { DashboardRow, FlowDemandType, PesquisaSnapshotItem, PesquisaTipo } from "@/src/types/dashboard";
 
 type SyncTotals = { scanned: number; filtered: number; detailed: number };
 
@@ -24,58 +29,36 @@ type SyncDashboardParams = {
   onCardError: (cardId: string, message: string) => void;
   onPesquisaSnapshot?: (snapshot: {
     status: "ready" | "degraded";
-    items: Array<{
-      id: string;
-      parentIds: string[];
-      isAtiva: boolean;
-      tipo: "AEP" | "AET" | "PSICOSSOCIAL";
-      faseAtual: string | null;
-      quorumAtingido: boolean | null;
-      empresa: string | null;
-      tier: string | null;
-      squad: string | null;
-      grupoEmpresa: string | null;
-      responsavelElaboracao: string | null;
-      gestorConta: string | null;
-    }>;
+    items: PesquisaSnapshotItem[];
+    tmLaudoCopsoqDias: number | null;
   }) => void;
   shouldStop?: () => boolean;
 };
 
-function inferRoadmapTipoDemanda(card: { title: string; fields?: Array<{ field: { id: string }; report_value: string | null }> }) {
-  const map = parseFields(card.fields || []);
-  const tipoCandidates = [
-    ...FIELD_IDS.tipoDemanda.map((id) => map[id]).filter((value): value is string => Boolean(value)),
-    map.etiqueta_de_servi_o,
-    map.etiqueta_de_checklist,
-    card.title,
-  ]
-    .filter((value): value is string => Boolean(value && value.trim()))
-    .map((value) => normalizeText(value))
-    .join(" | ");
-
-  if (/(^|\W)aep($|\W)/.test(tipoCandidates)) return "AEP" as const;
-  if (/(^|\W)aet($|\W)|(^|\W)ats($|\W)/.test(tipoCandidates)) return "AET" as const;
-  if (
-    tipoCandidates.includes("mapeamento") ||
-    tipoCandidates.includes("psicossocial") ||
-    tipoCandidates.includes("copsoq")
-  ) {
-    return "PSICOSSOCIAL" as const;
-  }
-  return "AEP" as const;
+function avgNumbers(values: Array<number | null | undefined>) {
+  const valid = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (!valid.length) return null;
+  return Math.round(valid.reduce((acc, value) => acc + value, 0) / valid.length);
 }
 
-function inferCopsoqTipoDemanda(card: { title: string; fields?: Array<{ report_value: string | null }> }) {
-  const source = normalizeText(
-    [
-      card.title,
-      ...(card.fields ?? []).map((item) => String(item.report_value ?? "")),
-    ].join(" | "),
-  );
-  if (source.includes("mapeamento") || source.includes("psic") || source.includes("copsoq")) return "PSICOSSOCIAL" as const;
-  if (source.includes("aet") || source.includes("ats")) return "AET" as const;
-  return "AEP" as const;
+function diffBusinessDays(startValue: string | null | undefined, endValue: string | null | undefined) {
+  if (!startValue || !endValue) return null;
+  const startDate = new Date(startValue);
+  const endDate = new Date(endValue);
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
+  if (endDate.getTime() <= startDate.getTime()) return 0;
+
+  const start = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+  const end = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
+  let days = 0;
+  const cursor = new Date(start);
+  cursor.setDate(cursor.getDate() + 1);
+  while (cursor.getTime() <= end.getTime()) {
+    const day = cursor.getDay();
+    if (day !== 0 && day !== 6) days += 1;
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
 }
 
 function isCopsoqAtiva(faseAtual: string | null) {
@@ -89,6 +72,17 @@ function isCopsoqAtiva(faseAtual: string | null) {
   return COPSOQ_ACTIVE_PHASE_HINTS.map((hint) => normalizePhaseText(hint)).some((hint) =>
     normalizedPhaseName.includes(hint),
   );
+}
+
+function isCopsoqEmAndamento(faseAtual: string | null) {
+  const normalizedPhaseName = normalizeText(faseAtual).replace(/[^a-z0-9]/g, "");
+  return ["empesquisa", "checklist", "avaliacao", "laudo"].some((hint) => normalizedPhaseName.includes(hint));
+}
+
+function toPesquisaTipo(tipo: FlowDemandType | null | undefined): PesquisaTipo | null {
+  if (tipo === "AEP" || tipo === "AET") return tipo;
+  if (tipo === "MAPEAMENTO PSIC.") return "PSICOSSOCIAL";
+  return null;
 }
 
 function pickValueFromIds(map: Record<string, string | null>, ids: readonly string[]): string | null {
@@ -173,18 +167,43 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   });
   onTotals({ scanned: scannedCards.length, filtered: nr1Cards.length, detailed: 0 });
 
-  const parentTipoById = new Map<string, "AEP" | "AET" | "PSICOSSOCIAL">(
-    nr1Cards.map((card) => [card.id, inferRoadmapTipoDemanda(card)]),
+  const parentTipoById = new Map<string, PesquisaTipo | null>(
+    nr1Cards.map((card) => [card.id, toPesquisaTipo(inferRoadmapTipoDemanda(card))]),
   );
   const parentMetaById = new Map<string, ReturnType<typeof extractFilterMeta>>(
     nr1Cards.map((card) => [card.id, extractFilterMeta(card)]),
   );
 
   const copsoqByParentId = new Map<string, Awaited<ReturnType<typeof fetchCopsoqCards>>[number]>();
+  const parentIdsByGroup = new Map<string, string[]>();
+  nr1Cards.forEach((card) => {
+    const meta = extractFilterMeta(card);
+    const keys = [
+      `${normalizeText(meta.grupoEmpresa)}|${normalizeText(meta.empresa)}`,
+      `${normalizeText(meta.empresa)}|${normalizeText(meta.squad)}`,
+      `${normalizeText(meta.empresa)}|${normalizeText(meta.tier)}`,
+    ];
+    keys.forEach((key) => {
+      if (!key || key === "|") return;
+      const current = parentIdsByGroup.get(key) ?? [];
+      current.push(card.id);
+      parentIdsByGroup.set(key, current);
+    });
+  });
+
+  const copsoqTmValues: Array<number | null> = [];
   try {
     const pesquisaCards = await pesquisaCardsPromise;
     pesquisaCards.forEach((card) => {
-      const parentIds = (card.parent_relations?.cards ?? []).map((parent) => parent.id);
+      const explicitParentIds = (card.parent_relations?.cards ?? []).map((parent) => parent.id);
+      const childMeta = extractFilterMeta(card);
+      const inferredKeyCandidates = [
+        `${normalizeText(childMeta.grupoEmpresa)}|${normalizeText(childMeta.empresa)}`,
+        `${normalizeText(childMeta.empresa)}|${normalizeText(childMeta.squad)}`,
+        `${normalizeText(childMeta.empresa)}|${normalizeText(childMeta.tier)}`,
+      ];
+      const inferredParentIds = inferredKeyCandidates.flatMap((key) => parentIdsByGroup.get(key) ?? []);
+      const parentIds = Array.from(new Set([...explicitParentIds, ...inferredParentIds]));
       parentIds.forEach((parentId) => {
         const current = copsoqByParentId.get(parentId);
         if (!current || (isCopsoqAtiva(card.current_phase?.name ?? null) && !isCopsoqAtiva(current.current_phase?.name ?? null))) {
@@ -194,12 +213,31 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
     });
 
     if (params.onPesquisaSnapshot) {
-      const items = pesquisaCards.map((card) => {
-        const parentIds = (card.parent_relations?.cards ?? []).map((parent) => parent.id);
+      const items = await Promise.all(
+        pesquisaCards.map(async (card) => {
+          const explicitParentIds = (card.parent_relations?.cards ?? []).map((parent) => parent.id);
+          const childMeta = extractFilterMeta(card);
+          const inferredKeyCandidates = [
+            `${normalizeText(childMeta.grupoEmpresa)}|${normalizeText(childMeta.empresa)}`,
+            `${normalizeText(childMeta.empresa)}|${normalizeText(childMeta.squad)}`,
+            `${normalizeText(childMeta.empresa)}|${normalizeText(childMeta.tier)}`,
+          ];
+          const inferredParentIds = inferredKeyCandidates.flatMap((key) => parentIdsByGroup.get(key) ?? []);
+          const parentIds = Array.from(new Set([...explicitParentIds, ...inferredParentIds]));
+
+          const history = await fetchCardHistory(card.id).catch(() => null);
+          const sortedPhases = [...(history?.phases_history ?? [])]
+            .filter((phase) => phase.firstTimeIn)
+            .sort((a, b) => new Date(a.firstTimeIn ?? "").getTime() - new Date(b.firstTimeIn ?? "").getTime());
+          const laudoStart = sortedPhases.find((phase) => normalizeText(phase.phase?.name).includes("laudo"))?.firstTimeIn;
+          const finalStart = sortedPhases.find((phase) => normalizeText(phase.phase?.name).includes("finalizado"))?.firstTimeIn;
+          const tmLaudoCopsoqDias = laudoStart ? diffBusinessDays(laudoStart, finalStart ?? new Date().toISOString()) : null;
+          if (tmLaudoCopsoqDias !== null) copsoqTmValues.push(tmLaudoCopsoqDias);
+
         const linkedParentId = parentIds.find((id) => parentTipoById.has(id));
-        const tipo = linkedParentId ? (parentTipoById.get(linkedParentId) ?? "AEP") : inferCopsoqTipoDemanda(card);
+        const parentTipo = linkedParentId ? parentTipoById.get(linkedParentId) : null;
+        const tipo = inferCopsoqTipoDemanda(card, parentTipo ?? "AEP");
         const childMap = parseFields(card.fields ?? []);
-        const childMeta = extractFilterMeta(card);
         const parentMeta = linkedParentId ? parentMetaById.get(linkedParentId) : null;
         const quorumRaw = (FIELD_IDS.quorum as readonly string[])
           .map((id) => childMap[id])
@@ -209,6 +247,8 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
           id: card.id,
           parentIds,
           isAtiva: isCopsoqAtiva(card.current_phase?.name ?? null),
+          isColetaAtiva: isCopsoqAtiva(card.current_phase?.name ?? null),
+          isEmAndamento: isCopsoqEmAndamento(card.current_phase?.name ?? null),
           tipo,
           faseAtual: card.current_phase?.name ?? null,
           quorumAtingido: toBoolLike(quorumRaw ?? null),
@@ -218,13 +258,17 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
           grupoEmpresa: parentMeta?.grupoEmpresa ?? childMeta.grupoEmpresa,
           responsavelElaboracao: parentMeta?.responsavelElaboracao ?? childMeta.responsavelElaboracao,
           gestorConta: parentMeta?.gestorConta ?? childMeta.gestorConta,
+          linkedParentId: linkedParentId ?? null,
+          tmLaudoCopsoqDias,
+          phasesHistory: history?.phases_history ?? [],
         };
-      });
-      params.onPesquisaSnapshot({ status: "ready", items });
+      }),
+      );
+      params.onPesquisaSnapshot({ status: "ready", items, tmLaudoCopsoqDias: avgNumbers(copsoqTmValues) });
     }
   } catch {
     if (params.onPesquisaSnapshot) {
-      params.onPesquisaSnapshot({ status: "degraded", items: [] });
+      params.onPesquisaSnapshot({ status: "degraded", items: [], tmLaudoCopsoqDias: null });
     }
   }
 

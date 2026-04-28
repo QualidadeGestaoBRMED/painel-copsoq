@@ -1,5 +1,6 @@
 import { isFilled, normalizeText } from "@/src/core/services/pipefy-row.service";
-import type { DashboardRow } from "@/src/types/dashboard";
+import { buildDemandVolumeByJourney } from "@/src/core/services/nr1-flow.service";
+import type { DashboardRow, PesquisaSnapshotItem } from "@/src/types/dashboard";
 
 type PesquisaCounts = {
   AEP: number;
@@ -11,8 +12,12 @@ export type PesquisaMetricsSnapshot = {
   status: "ready" | "degraded";
   total: number;
   porTipo: PesquisaCounts;
+  emAndamentoTotal: number;
+  emAndamentoPorTipo: PesquisaCounts;
   quorumAtingido: number;
   quorumTotal: number;
+  tmLaudoCopsoqDias: number | null;
+  items: PesquisaSnapshotItem[];
 };
 
 type ProjectPhaseGroup =
@@ -96,11 +101,13 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
       !row.operational.stepper.some((step) => step.key === "pgr" && step.status === "concluido"),
   );
   const pesquisaStatus = pesquisaSnapshot?.status ?? "degraded";
-  const pesquisasAtivasPorTipo: PesquisaCounts = pesquisaSnapshot?.porTipo ?? {
+  const emptyCounts: PesquisaCounts = {
     AEP: 0,
     AET: 0,
     PSICOSSOCIAL: 0,
   };
+  const pesquisasAtivasPorTipo: PesquisaCounts = pesquisaSnapshot?.porTipo ?? emptyCounts;
+  const copsoqEmAndamentoPorTipo: PesquisaCounts = pesquisaSnapshot?.emAndamentoPorTipo ?? emptyCounts;
   const cardsAguardandoVisita = rows.filter((row) => {
     return row.nr1Milestones.visitaObrigatoria && !row.nr1Milestones.visitaRealizada;
   });
@@ -116,16 +123,11 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
   });
   const volumeTipoAnalise = Object.entries(volumeTipoAnaliseMap).sort((a, b) => b[1] - a[1]);
 
-  const volumeTipoDemanda = {
-    AEP: rows.filter((row) => row.tipoDemanda === "AEP").length,
-    AET: rows.filter((row) => row.tipoDemanda === "AET").length,
-    RDT: rows.filter((row) => row.tipoDemanda === "RDT").length,
-    "MAPEAMENTO PSIC.": rows.filter((row) => row.tipoDemanda === "MAPEAMENTO PSIC.").length,
-    OUTROS: rows.filter((row) => row.tipoDemanda === "OUTROS").length,
-  };
+  const volumeTipoDemanda = buildDemandVolumeByJourney(rows, pesquisaSnapshot?.items ?? []);
 
   const quorumAtingido = pesquisaSnapshot?.quorumAtingido ?? 0;
   const quorumTotal = pesquisaSnapshot?.quorumTotal ?? 0;
+  const tmLaudoCopsoqDias = pesquisaSnapshot?.tmLaudoCopsoqDias ?? null;
   const quorumPercent = quorumTotal > 0 ? Math.round((quorumAtingido / quorumTotal) * 100) : 0;
   const monthlyWindow = lastMonths(6);
   const iniciadosPorMes = rows.reduce<Record<string, number>>((acc, row) => {
@@ -217,8 +219,10 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
     qtdAepOuAtsElaboracao: rowsEmElaboracao.length,
     qtdPesquisasAtivas: pesquisaStatus === "ready" ? (pesquisaSnapshot?.total ?? 0) : null,
     pesquisasAtivasPorTipo,
+    qtdCopsoqEmAndamento: pesquisaStatus === "ready" ? (pesquisaSnapshot?.emAndamentoTotal ?? 0) : null,
+    copsoqEmAndamentoPorTipo,
     qtdAguardandoVisita: cardsAguardandoVisita.length,
-    tmElaboracaoLaudo: avgNumbers(rows.map((row) => row.tmElaboracaoLaudoDias)),
+    tmElaboracaoLaudo: tmLaudoCopsoqDias,
     tmElaboracaoAetAep: avgNumbers(rows.map((row) => row.tmElaboracaoAetAepDias)),
     tmElaboracaoRelatorioVisita: avgNumbers(rows.map((row) => row.tmElaboracaoRelatorioVisitaDias)),
     cicloVidaAep: avgNumbers(rows.map((row) => row.cicloAepFinalizadoDias)),

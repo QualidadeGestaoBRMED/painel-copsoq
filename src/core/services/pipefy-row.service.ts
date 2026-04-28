@@ -5,6 +5,7 @@ import {
   FIELD_IDS,
   NR1_SLA_DAYS,
 } from "@/src/core/constants/pipefy.constants";
+import { inferRoadmapTipoDemanda } from "@/src/core/services/demand-classification.service";
 import type {
   AuditData,
   CardDetails,
@@ -514,7 +515,7 @@ export function buildDashboardRow(
   const ativosOp = pickField(parentMap, FIELD_IDS.ativosOp);
   const tipoAnalise = tipoAnaliseResolved?.value ?? null;
 
-  const tipoCandidates = [
+  const tipoSource = [
     tipoDemandaResolved?.value,
     pickField(parentMap, ["servi_o_solicitado_aet_aep"]),
     pickField(parentMap, ["servi_o_solicitado_rdt"]),
@@ -527,16 +528,12 @@ export function buildDashboardRow(
     card.title,
   ]
     .filter((value): value is string => Boolean(value && value.trim()))
-    .map((value) => normalizeText(value))
     .join(" | ");
-  const tipoSource = tipoCandidates;
-  let tipoDemanda: DashboardRow["tipoDemanda"] = "OUTROS";
-  if (/(^|\W)aep($|\W)/.test(tipoSource)) tipoDemanda = "AEP";
-  else if (/(^|\W)aet($|\W)|(^|\W)ats($|\W)/.test(tipoSource)) tipoDemanda = "AET";
-  else if (/(^|\W)rdt($|\W)|(^|\W)erd($|\W)/.test(tipoSource)) tipoDemanda = "RDT";
-  else if (tipoSource.includes("mapeamento") || tipoSource.includes("psicossocial") || tipoSource.includes("copsoq")) {
-    tipoDemanda = "MAPEAMENTO PSIC.";
-  }
+  const inferredTipo = inferRoadmapTipoDemanda({
+    title: details?.title || card.title,
+    fields: parentRawFields,
+  });
+  const tipoDemanda: DashboardRow["tipoDemanda"] = inferredTipo === "PGR" ? "OUTROS" : inferredTipo;
 
   const relatorioAep = pickField(parentMap, FIELD_IDS.relatorioAep);
   const laudoFinal = laudoFinalResolved?.value ?? relatorioAep;
@@ -822,6 +819,7 @@ export function buildDashboardRow(
     cicloAetFinalizadoDias,
     tipoAnalise,
     tipoDemanda,
+    phasesHistory: details?.phases_history ?? [],
     nr1Milestones: {
       visitaObrigatoria,
       visitaObrigatoriaFonte,

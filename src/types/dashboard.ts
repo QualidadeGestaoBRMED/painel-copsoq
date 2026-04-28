@@ -15,6 +15,9 @@ export type PhaseHistory = {
   duration: number | null;
 };
 
+export type PesquisaTipo = "AEP" | "AET" | "PSICOSSOCIAL";
+export type FlowDemandType = "AEP" | "AET" | "RDT" | "MAPEAMENTO PSIC." | "PGR" | "OUTROS";
+
 export type ChildCard = {
   id: string;
   pipe: { id: string };
@@ -130,7 +133,8 @@ export type DashboardRow = {
   cicloAepFinalizadoDias: number | null;
   cicloAetFinalizadoDias: number | null;
   tipoAnalise: string | null;
-  tipoDemanda: "AEP" | "AET" | "RDT" | "MAPEAMENTO PSIC." | "OUTROS";
+  tipoDemanda: Exclude<FlowDemandType, "PGR">;
+  phasesHistory: PhaseHistory[];
   nr1Milestones: Nr1Milestones;
   debugFields: Array<{
     metric: string;
@@ -139,6 +143,60 @@ export type DashboardRow = {
     fieldLabel?: string;
     value: string;
   }>;
+};
+
+export type PesquisaSnapshotItem = {
+  id: string;
+  parentIds: string[];
+  isAtiva: boolean;
+  isColetaAtiva: boolean;
+  isEmAndamento: boolean;
+  tipo: PesquisaTipo;
+  faseAtual: string | null;
+  quorumAtingido: boolean | null;
+  empresa: string | null;
+  tier: string | null;
+  squad: string | null;
+  grupoEmpresa: string | null;
+  responsavelElaboracao: string | null;
+  gestorConta: string | null;
+  linkedParentId: string | null;
+  tmLaudoCopsoqDias: number | null;
+  phasesHistory: PhaseHistory[];
+};
+
+export type PesquisaSnapshotPayload = {
+  status: "ready" | "degraded";
+  tmLaudoCopsoqDias: number | null;
+  items: PesquisaSnapshotItem[];
+};
+
+export type FlowStageStatus = "done" | "current" | "pending";
+
+export type Nr1FlowStage = {
+  id: string;
+  label: string;
+  status: FlowStageStatus;
+  days: number | null;
+};
+
+export type Nr1FlowDemand = {
+  type: FlowDemandType;
+  label: string;
+  status: FlowStageStatus;
+  roadmapStages: Nr1FlowStage[];
+  copsoqStages: Nr1FlowStage[];
+  currentRoadmapPhase: string | null;
+  currentCopsoqPhase: string | null;
+  rowsCount: number;
+  copsoqCount: number;
+};
+
+export type Nr1FlowTree = {
+  title: string;
+  group: string | null;
+  leadTimeDays: number;
+  demands: Nr1FlowDemand[];
 };
 
 export type TraceNode = {

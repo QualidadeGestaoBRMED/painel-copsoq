@@ -15,13 +15,13 @@ import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metr
 import {
   buildAudit as buildAuditService,
   buildDashboardRow as buildDashboardRowService,
-  formatDate,
   formatDays,
   normalizeText,
   semaforoClass,
 } from "@/src/core/services/pipefy-row.service";
+import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
-import type { AuditData, ConnectionStatus, DashboardRow, TraceNode } from "@/src/types/dashboard";
+import type { AuditData, ConnectionStatus, DashboardRow } from "@/src/types/dashboard";
 
 export default function Home() {
   const runRef = useRef(0);
@@ -115,8 +115,12 @@ export default function Home() {
         status: "degraded",
         total: 0,
         porTipo: { AEP: 0, AET: 0, PSICOSSOCIAL: 0 },
+        emAndamentoTotal: 0,
+        emAndamentoPorTipo: { AEP: 0, AET: 0, PSICOSSOCIAL: 0 },
         quorumAtingido: 0,
         quorumTotal: 0,
+        tmLaudoCopsoqDias: null,
+        items: [],
       };
     }
 
@@ -151,7 +155,8 @@ export default function Home() {
           return empresaMatchesFilteredRows(item.empresa);
         })
       : pesquisaSnapshot.items;
-    const activeItems = items.filter((item) => item.isAtiva);
+    const activeItems = items.filter((item) => item.isColetaAtiva ?? item.isAtiva);
+    const ongoingItems = items.filter((item) => item.isEmAndamento ?? item.isAtiva);
     return {
       status: "ready",
       total: activeItems.length,
@@ -160,8 +165,25 @@ export default function Home() {
         AET: activeItems.filter((item) => item.tipo === "AET").length,
         PSICOSSOCIAL: activeItems.filter((item) => item.tipo === "PSICOSSOCIAL").length,
       },
+      emAndamentoTotal: ongoingItems.length,
+      emAndamentoPorTipo: {
+        AEP: ongoingItems.filter((item) => item.tipo === "AEP").length,
+        AET: ongoingItems.filter((item) => item.tipo === "AET").length,
+        PSICOSSOCIAL: ongoingItems.filter((item) => item.tipo === "PSICOSSOCIAL").length,
+      },
       quorumAtingido: items.filter((item) => item.quorumAtingido === true).length,
       quorumTotal: items.length,
+      tmLaudoCopsoqDias:
+        activeItems.filter((item) => item.tmLaudoCopsoqDias !== null).length > 0
+          ? Math.round(
+              activeItems
+                .map((item) => item.tmLaudoCopsoqDias)
+                .filter((value): value is number => typeof value === "number")
+                .reduce((acc, value) => acc + value, 0) /
+                activeItems.filter((item) => item.tmLaudoCopsoqDias !== null).length,
+            )
+          : null,
+      items,
     };
   }, [
     pesquisaSnapshot,
@@ -314,106 +336,14 @@ export default function Home() {
   }, [loadDashboard]);
 
   const selectedAudit = selected ? auditByCard[selected.id] : null;
-
-  const traceNodes = useMemo<TraceNode[]>(() => {
-    if (!selected) return [];
-
-    const warns = (value: number | null, limit: number) => (value !== null && value > limit ? "warning" : "ok");
-
-    return [
-      {
-        id: "root",
-        level: 0,
-        label: "Roadmap NR-01",
-        value: `Lead time total: ${selected.leadTimeTotalDays} dias`,
-        formula: "Hoje - primeiro firstTimeIn registrado",
-        status: "neutral",
-      },
-      {
-        id: "kickoff",
-        parentId: "root",
-        level: 1,
-        label: "Kick-off",
-        value: selected.tempoKickoffDias !== null ? `${selected.tempoKickoffDias} dias` : "-",
-        formula: "Data de Solicitação -> Primeiro Movimento no Pipe",
-        status: warns(selected.tempoKickoffDias, 3),
-      },
-      {
-        id: "aep",
-        parentId: "root",
-        level: 1,
-        label: "AEP",
-        value: selected.relatorioAep ? "Concluído" : "Em andamento",
-        formula: "Campo anexar_relat_rio_elaborado",
-        status: selected.relatorioAep ? "ok" : "warning",
-      },
-      {
-        id: "gate-copsoq",
-        parentId: "aep",
-        level: 2,
-        label: "Gate de Liberação (Pesquisa COPSOQ)",
-        value:
-          selected.quorumAtingido === true
-            ? "Liberado para avançar"
-            : "Bloqueado: card pai permanece em Agendamento",
-        formula: "Enquanto quorum_atingido != Sim, card pai pode permanecer em Agendamento",
-        status: selected.quorumAtingido === true ? "ok" : "critical",
-      },
-      {
-        id: "visita-planejada",
-        parentId: "aep",
-        level: 2,
-        label: "Visita Externa (Planejamento)",
-        value:
-          selected.tempoParaAgendarVisitaDias !== null
-            ? `${selected.tempoParaAgendarVisitaDias} dias`
-            : "Sem data planejada",
-        formula:
-          selected.diaVisitaPlanejada
-            ? "firstTimeIn da Triagem -> Campo Data da Visita Planejada"
-            : "Fallback: firstTimeIn da Triagem -> firstTimeIn de Agendamento",
-        status: warns(selected.tempoParaAgendarVisitaDias, 15),
-      },
-      {
-        id: "visita-gap",
-        parentId: "visita-planejada",
-        level: 3,
-        label: "Gap Agendamento -> Realização",
-        value:
-          selected.tempoEntreAgendamentoEVisitaDias !== null
-            ? `${selected.tempoEntreAgendamentoEVisitaDias} dias`
-            : "Sem realização",
-        formula:
-          selected.diaVisitaPlanejada && selected.visitaTecnica
-            ? "Campo Data da Visita Planejada -> Campo Data de Realização"
-            : "Fallback: Agendamento -> próxima fase registrada no histórico",
-        status: warns(selected.tempoEntreAgendamentoEVisitaDias, 20),
-      },
-      {
-        id: "pesquisa",
-        parentId: "aep",
-        level: 2,
-        label: "Pesquisa",
-        value:
-          selected.quorumAtingido === true
-            ? "Quórum atingido"
-            : selected.quorumAtingido === false
-              ? "Quórum pendente"
-              : "Sem card filho",
-        formula: "Campo quorum_atingido do card filho COPSOQ",
-        status: selected.quorumAtingido === false ? "critical" : "ok",
-      },
-      {
-        id: "aet",
-        parentId: "gate-copsoq",
-        level: 3,
-        label: "AET/PGR",
-        value: selected.operational.statusSaude,
-        formula: "Regras de gargalo + aging atual",
-        status: selected.operational.situacao === "TRAVADO" ? "critical" : "ok",
-      },
-    ];
-  }, [selected]);
+  const selectedFlowTree = useMemo(() => {
+    if (!selected) return null;
+    return buildNr1FlowTree({
+      selected,
+      rows: filteredRows,
+      pesquisaItems: pesquisaSnapshotFiltrado?.items ?? [],
+    });
+  }, [selected, filteredRows, pesquisaSnapshotFiltrado]);
 
   const syncPercent =
     totals.filtered > 0 ? Math.min(100, Math.round((totals.detailed / totals.filtered) * 100)) : 0;
@@ -470,7 +400,6 @@ export default function Home() {
             onOpenRow={openRow}
             semaforoClass={semaforoClass}
             formatDays={formatDays}
-            formatDate={formatDate}
             normalizeText={normalizeText}
           />
         </div>
@@ -483,7 +412,7 @@ export default function Home() {
         auditLoadingCardId={auditLoadingCardId}
         auditError={auditError}
         formatDays={formatDays}
-        renderTraceNodes={traceNodes}
+        flowTree={selectedFlowTree}
       />
     </main>
   );

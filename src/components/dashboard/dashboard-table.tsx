@@ -7,7 +7,6 @@ type Props = {
   onOpenRow: (row: DashboardRow) => void;
   semaforoClass: (color: DashboardRow["operational"]["stepper"][number]["semaforo"]) => string;
   formatDays: (value: number | null) => string;
-  formatDate: (value: string | null) => string;
   normalizeText: (value: string | null | undefined) => string;
 };
 
@@ -16,21 +15,19 @@ export function DashboardTable({
   onOpenRow,
   semaforoClass,
   formatDays,
-  formatDate,
   normalizeText,
 }: Props) {
   return (
     <Card>
       <CardContent className="p-0">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] text-sm">
+          <table className="w-full min-w-[980px] text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">Empresa</th>
                 <th className="px-4 py-3">Status Global</th>
+                <th className="px-4 py-3">Quórum</th>
                 <th className="px-4 py-3">Prazo</th>
-                <th className="px-4 py-3">Pesquisa</th>
-                <th className="px-4 py-3">Prazos</th>
               </tr>
             </thead>
             <tbody>
@@ -102,25 +99,29 @@ export function DashboardTable({
                     <span
                       className={cn(
                         "inline-flex rounded-md px-2 py-1 text-xs",
+                        row.quorumAtingido === true
+                          ? "bg-primary/10 text-primary"
+                          : row.quorumAtingido === false
+                            ? "bg-secondary/20 text-foreground"
+                            : "bg-muted text-muted-foreground",
+                      )}
+                    >
+                      {row.quorumAtingido === null ? "-" : row.quorumAtingido ? "Atingido" : "Pendente"}
+                    </span>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      COPSOQ: {row.statusCopsoq || "Sem vínculo"}
+                    </p>
+                  </td>
+                  <td className="px-4 py-3 align-top">
+                    <span
+                      className={cn(
+                        "inline-flex rounded-md px-2 py-1 text-xs",
                         row.operational.situacao === "TRAVADO" ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary",
                       )}
                     >
                       {row.operational.statusSaude}
                     </span>
                     <p className="mt-2 text-xs text-muted-foreground">Lead Time: {row.leadTimeTotalDays} dias</p>
-                  </td>
-                  <td className="px-4 py-3 align-top text-xs">
-                    <p>Status: {row.statusCopsoq || "Sem card filho"}</p>
-                    <p className="mt-1">
-                      Quórum: {row.quorumAtingido === null ? "-" : row.quorumAtingido ? "Atingido" : "Pendente"}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3 align-top text-xs">
-                    <p>Entrega AEP</p>
-                    <p className={cn("font-medium", row.aepAtrasado && "text-destructive")}>
-                      {formatDate(row.entregaPrevistaAep)}
-                    </p>
-                    {row.aepAtrasado ? <p className="text-destructive">Em atraso</p> : null}
                   </td>
                 </tr>
               ))}
@@ -131,4 +132,3 @@ export function DashboardTable({
     </Card>
   );
 }
-

@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { Button } from "@/src/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/src/components/ui/card";
 import { cn } from "@/src/lib/utils";
-import type { AuditData, DashboardRow, TraceNode } from "@/src/types/dashboard";
+import type { AuditData, DashboardRow, FlowStageStatus, Nr1FlowTree } from "@/src/types/dashboard";
 
 type Props = {
   selected: DashboardRow | null;
@@ -12,27 +12,31 @@ type Props = {
   auditLoadingCardId: string | null;
   auditError: string | null;
   formatDays: (value: number | null) => string;
-  renderTraceNodes: TraceNode[];
+  flowTree: Nr1FlowTree | null;
 };
 
-function semaforoDotClass(color: DashboardRow["operational"]["stepper"][number]["semaforo"]) {
-  if (color === "verde") return "bg-primary";
-  if (color === "amarelo") return "bg-secondary";
-  if (color === "vermelho") return "bg-destructive";
-  return "bg-muted-foreground";
+function phaseChipClass(state: FlowStageStatus) {
+  if (state === "done") return "border-primary/40 bg-primary/10 text-primary";
+  if (state === "current") return "border-secondary/50 bg-secondary/20 text-foreground";
+  return "border-border bg-muted text-muted-foreground";
 }
 
-function riskClasses(risk: "ok" | "warning" | "critical") {
-  if (risk === "critical") return "bg-destructive/70";
-  if (risk === "warning") return "bg-secondary";
-  return "bg-primary";
+function statusLabel(status: FlowStageStatus) {
+  if (status === "done") return "concluído";
+  if (status === "current") return "atual";
+  return "pendente";
 }
 
-function nodeClass(status: TraceNode["status"]) {
-  if (status === "critical") return "border-destructive/50 bg-destructive/10 text-destructive";
-  if (status === "warning") return "border-secondary/50 bg-secondary/20 text-foreground";
-  if (status === "ok") return "border-primary/40 bg-primary/10 text-foreground";
-  return "border-border bg-card text-card-foreground";
+function stageDotClass(status: FlowStageStatus) {
+  if (status === "done") return "border-primary bg-primary";
+  if (status === "current") return "border-secondary bg-secondary";
+  return "border-border bg-card";
+}
+
+function stageTextClass(status: FlowStageStatus) {
+  if (status === "done") return "text-primary";
+  if (status === "current") return "text-foreground";
+  return "text-muted-foreground";
 }
 
 export function DashboardDetailsModal({
@@ -42,307 +46,225 @@ export function DashboardDetailsModal({
   auditLoadingCardId,
   auditError,
   formatDays,
-  renderTraceNodes,
+  flowTree,
 }: Props) {
-  const [traceModal, setTraceModal] = useState<TraceNode | null>(null);
-  const selectedAuditCurrent = selectedAudit?.items.find((item) => item.isCurrent) ?? null;
-  const selectedAuditCurrentDays = selectedAuditCurrent?.days ?? null;
-  const selectedAgingMismatch =
-    selected &&
-    selectedAuditCurrentDays !== null &&
-    selected.agingDias !== null &&
-    Math.abs(selectedAuditCurrentDays - selected.agingDias) >= 1;
+  const slaExceeded =
+    selected?.nr1Milestones.slaAtualDias !== null &&
+    selected?.nr1Milestones.slaAtualLimiteDias !== null &&
+    (selected?.nr1Milestones.slaAtualDias ?? 0) > (selected?.nr1Milestones.slaAtualLimiteDias ?? 0);
+  const slaBoxClass = slaExceeded
+    ? "border-destructive/40 bg-destructive/10 text-destructive"
+    : "border-primary/30 bg-primary/10 text-primary";
+  const slaLabel = slaExceeded ? "SLA estourado" : "Dentro do SLA atual";
 
-  const selectedParentInAgendamento = selected ? (selected.faseAtual || "").toLowerCase().includes("agend") : false;
-  const selectedPesquisaBloqueando =
-    selectedParentInAgendamento && selected ? selected.quorumAtingido !== true : false;
-  const selectedFlowSteps = useMemo(() => {
+  const attentionItems = useMemo(() => {
     if (!selected) return [];
-    return [
-      {
-        id: "kickoff",
-        label: "Kick-off",
-        done: selected.operational.stepper[0]?.status === "concluido",
-        current: selected.operational.stepper[0]?.status === "em_andamento",
-      },
-      {
-        id: "visita",
-        label: "Agendamento de Visita",
-        done: selected.operational.stepper[1]?.status === "concluido",
-        current: selectedParentInAgendamento,
-      },
-      {
-        id: "pesquisa",
-        label: "Pesquisa COPSOQ",
-        done: selected.quorumAtingido === true,
-        current: selected.quorumAtingido !== true,
-      },
-      {
-        id: "laudo",
-        label: "Laudo AEP",
-        done: selected.operational.stepper[3]?.status === "concluido",
-        current: selected.operational.stepper[3]?.status === "em_andamento",
-      },
-      {
-        id: "pgr",
-        label: "PGR/Aprovação",
-        done: selected.operational.stepper[4]?.status === "concluido",
-        current: selected.operational.stepper[4]?.status === "em_andamento",
-      },
-    ];
-  }, [selected, selectedParentInAgendamento]);
+    const list: string[] = [];
+    if (slaExceeded) {
+      list.push(
+        `Fase atual acima do limite: ${selected.nr1Milestones.slaAtualDias ?? "-"} dias úteis para SLA de ${selected.nr1Milestones.slaAtualLimiteDias ?? "-"} dias úteis.`,
+      );
+    }
+    if (selected.nr1Milestones.copsoqPendente) {
+      list.push("Dependência COPSOQ ativa: acompanhar quórum/checklist para liberar avanço.");
+    }
+    if (selected.nr1Milestones.visitaObrigatoria && !selected.nr1Milestones.visitaRealizada) {
+      list.push("Visita externa obrigatória ainda não realizada.");
+    }
+    if (selected.nr1Milestones.visitaRealizada && !selected.nr1Milestones.laudoEmitido) {
+      list.push("Visita já ocorreu, mas laudo ainda não foi emitido.");
+    }
+    if (list.length === 0) list.push("Fluxo sem bloqueio imediato. Manter monitoramento de rotina.");
+    return list;
+  }, [selected, slaExceeded]);
+
+  const historyHighlights = useMemo(() => {
+    if (!selectedAudit) return [];
+    return [...selectedAudit.items]
+      .filter((item) => item.days > 0)
+      .sort((a, b) => b.days - a.days)
+      .slice(0, 4);
+  }, [selectedAudit]);
 
   if (!selected) return null;
 
   return (
-    <>
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="fixed inset-0 z-40 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm"
-        onClick={onClose}
+        className="h-auto max-h-[88vh] w-full max-w-[1200px] overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg"
+        onClick={(e) => e.stopPropagation()}
       >
-        <div
-          className="h-[92vh] w-full max-w-[1720px] overflow-y-auto rounded-lg border border-border bg-card p-6 text-card-foreground shadow-lg"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="mb-4 flex items-start justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold">{selected.empresa}</h2>
-              <p className="text-sm text-muted-foreground">Rastreabilidade e auditoria por etapa</p>
-            </div>
-            <Button variant="outline" onClick={onClose}>
-              Fechar
-            </Button>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">{selected.empresa}</h2>
+            <p className="text-sm text-muted-foreground">Rastreabilidade objetiva do Roadmap NR-01 + COPSOQ</p>
           </div>
+          <Button variant="outline" onClick={onClose}>
+            Fechar
+          </Button>
+        </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Dados do Cliente</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-sm">
-                <p><strong>Tier:</strong> {selected.tier || "-"}</p>
-                <p><strong>Squad:</strong> {selected.squad || "-"}</p>
-                <p><strong>Gestor da Conta:</strong> {selected.gestorConta}</p>
-                <p><strong>Responsável pela Elaboração:</strong> {selected.responsavelElaboracao || "-"}</p>
-                <p><strong>Ativos ADM/OP:</strong> {selected.ativosAdm || "-"} / {selected.ativosOp || "-"}</p>
-                <p><strong>Lead Time:</strong> {selected.leadTimeTotalDays} dias</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Links</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <p>
-                  <strong>Quadro de Ativos NR1:</strong>{" "}
-                  {selected.quadroAtivosNr1 ? (
-                    <a className="text-primary underline" href={selected.quadroAtivosNr1} target="_blank" rel="noreferrer">
-                      Abrir
-                    </a>
-                  ) : "-"}
-                </p>
-                <p>
-                  <strong>Relatório AEP:</strong>{" "}
-                  {selected.relatorioAep ? (
-                    <a className="text-primary underline" href={selected.relatorioAep} target="_blank" rel="noreferrer">
-                      Abrir
-                    </a>
-                  ) : "-"}
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle>Onde o Card Está (Sequência)</CardTitle>
-              <CardDescription>Leitura linear do fluxo com dependências do card pai e da pesquisa.</CardDescription>
+        <div className="grid gap-3 lg:grid-cols-3">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Dados do Cliente</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <div className="rounded-md border border-border bg-background px-3 py-2 text-sm">
-                <p>
-                  <strong>Fase atual do card pai:</strong> {selected.faseAtual || "-"} ({formatDays(selected.agingDias)})
-                </p>
-                {selectedParentInAgendamento ? (
-                  <p className={cn("mt-1", selectedPesquisaBloqueando ? "text-destructive" : "text-muted-foreground")}>
-                    {selectedPesquisaBloqueando
-                      ? "Dependência ativa: Pesquisa COPSOQ ainda não liberou o avanço. O card pai pode ficar parado em Agendamento."
-                      : "Pesquisa COPSOQ liberada. O card pai está em Agendamento por janela/execução de visita."}
-                  </p>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                {selectedFlowSteps.map((step, idx) => (
-                  <div key={step.id} className="contents">
-                    <span
-                      className={cn(
-                        "inline-flex items-center rounded-md border px-2 py-1",
-                        step.done && "border-primary/40 bg-primary/10 text-primary",
-                        !step.done && step.current && "border-secondary/50 bg-secondary/20 text-foreground",
-                        !step.done && !step.current && "border-border bg-muted text-muted-foreground",
-                      )}
-                    >
-                      {idx + 1}. {step.label}
-                    </span>
-                    {idx < selectedFlowSteps.length - 1 ? <span className="text-muted-foreground">→</span> : null}
-                  </div>
-                ))}
-              </div>
+            <CardContent className="space-y-1 text-sm">
+              <p><strong>Tier:</strong> {selected.tier || "-"}</p>
+              <p><strong>Squad:</strong> {selected.squad || "-"}</p>
+              <p><strong>Gestor da Conta:</strong> {selected.gestorConta}</p>
+              <p><strong>Responsável:</strong> {selected.responsavelElaboracao || "-"}</p>
+              <p><strong>Ativos ADM/OP:</strong> {selected.ativosAdm || "-"} / {selected.ativosOp || "-"}</p>
+              <p><strong>Lead Time:</strong> {selected.leadTimeTotalDays} dias</p>
+              <p>
+                <strong>Quadro NR1:</strong>{" "}
+                {selected.quadroAtivosNr1 ? (
+                  <a className="text-primary underline" href={selected.quadroAtivosNr1} target="_blank" rel="noreferrer">
+                    Abrir
+                  </a>
+                ) : "-"}
+              </p>
             </CardContent>
           </Card>
 
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle>Histórico de Movimentação</CardTitle>
-              <CardDescription>
-                Total (Start - Hoje): {selectedAudit?.totalDaysFromStart ?? "-"} dias
-                {selectedAudit?.waitUntilVisitDays !== null
-                  ? ` · Espera planejada até visita: ${selectedAudit?.waitUntilVisitDays} dias`
-                  : ""}
-              </CardDescription>
+          <Card className="lg:col-span-2">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Árvore do Processo</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {auditLoadingCardId === selected.id ? <p className="text-sm text-muted-foreground">Carregando linha do tempo...</p> : null}
-              {auditError ? <p className="text-sm text-destructive">{auditError}</p> : null}
-              {selectedAudit?.urgentTechnicalDelay ? (
-                <p className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-xs font-medium text-destructive">
-                  URGENTE: ATRASO TÉCNICO
+              <div className={cn("rounded-md border px-3 py-2 text-sm", slaBoxClass)}>
+                <p className="font-semibold">{slaLabel}</p>
+                {selected.nr1Milestones.slaAtualLimiteDias !== null ? (
+                  <p className="text-xs">
+                    SLA atual: {selected.nr1Milestones.slaAtualDias ?? "-"} / {selected.nr1Milestones.slaAtualLimiteDias} dias úteis
+                  </p>
+                ) : (
+                  <p className="text-xs">SLA atual sem marco suficiente para cálculo.</p>
+                )}
+              </div>
+
+              <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm">
+                <p>
+                  <strong>Roadmap NR-01:</strong> {selected.faseAtual || "-"} ({formatDays(selected.agingDias)})
                 </p>
-              ) : null}
-              {selectedAuditCurrent ? (
-                <div
-                  className={cn(
-                    "rounded-md border px-2 py-1 text-xs",
-                    selectedAgingMismatch
-                      ? "border-destructive/40 bg-destructive/10 text-destructive"
-                      : "border-border bg-muted/40 text-muted-foreground",
-                  )}
-                >
-                  Aging fase atual (tabela): {formatDays(selected.agingDias)} | Aging fase atual (auditoria):{" "}
-                  {selectedAuditCurrent.phaseName} ({selectedAuditCurrent.days}d)
-                </div>
-              ) : null}
-              {selectedAudit ? (
-                <>
-                  <div className="flex min-h-10 overflow-hidden rounded-md border border-border bg-muted">
-                    {selectedAudit.items.map((item) => (
-                      <div
-                        key={`${item.phaseName}-${item.firstTimeIn || "na"}`}
-                        className={cn("min-w-2", riskClasses(item.risk), item.isCurrent && "ring-1 ring-ring")}
-                        style={{ flexGrow: Math.max(item.days, 1) }}
-                        title={`${item.phaseName}: ${item.days} dias`}
-                      />
-                    ))}
+                <p className="mt-1">
+                  <strong>COPSOQ:</strong> {selected.statusCopsoq || "Sem vínculo encontrado"}
+                </p>
+              </div>
+
+              <div className="rounded-md border border-border bg-background p-3">
+                <div className="flex items-start gap-3">
+                  <span className="mt-1 h-3 w-3 rounded-full border border-primary bg-primary" />
+                  <div>
+                    <p className="font-semibold">{flowTree?.title ?? selected.empresa}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} · Lead time consolidado:{" "}
+                      {flowTree?.leadTimeDays ?? selected.leadTimeTotalDays} dias
+                    </p>
                   </div>
-                  <div className="space-y-2">
-                    {selectedAudit.items.map((item) => {
-                      const pct = Math.round((item.days / Math.max(selectedAudit.totalDaysFromStart, 1)) * 100);
-                      return (
-                        <div
-                          key={`${item.phaseName}-${item.firstTimeIn || "na"}`}
-                          className="flex items-center justify-between rounded-md border border-border bg-background px-3 py-2 text-sm"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className={cn("h-2.5 w-2.5 rounded-full", riskClasses(item.risk))} />
-                            <span>
-                              {item.phaseName}
-                              {item.isCurrent ? " (Atual)" : ""}
-                            </span>
+                </div>
+
+                <div className="ml-1.5 mt-3 space-y-3 border-l border-border pl-5">
+                  {(flowTree?.demands ?? []).map((demand) => (
+                    <div key={demand.type} className="relative">
+                      <span className="absolute -left-[27px] top-3 h-px w-5 bg-border" />
+                      <span className={cn("absolute -left-[31px] top-2 h-2.5 w-2.5 rounded-full border", stageDotClass(demand.status))} />
+                      <div className="rounded-md border border-border bg-muted/20 p-3">
+                        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="font-semibold">{demand.label}</p>
+                            <p className="text-xs text-muted-foreground">
+                              Roadmap: {demand.currentRoadmapPhase ?? "-"} · COPSOQ: {demand.currentCopsoqPhase ?? "-"}
+                            </p>
                           </div>
-                          <span className="font-medium">
-                            {item.days}d ({pct}%)
+                          <span className={cn("rounded-md border px-2 py-1 text-xs", phaseChipClass(demand.status))}>
+                            {statusLabel(demand.status)}
                           </span>
                         </div>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : null}
-            </CardContent>
-          </Card>
 
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle>Rastreabilidade (Sequência de Execução)</CardTitle>
-              <CardDescription>Clique no item para ver a fórmula e a origem do KPI.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-2 rounded-md border border-border p-3">
-                <div className="grid gap-2">
-                  {renderTraceNodes.map((node) => (
-                    <button
-                      key={node.id}
-                      type="button"
-                      onClick={() => setTraceModal(node)}
-                      className={cn(
-                        "w-full rounded-md border px-3 py-2 text-left transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                        nodeClass(node.status),
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-sm font-semibold">{node.label}</p>
-                        <span className="text-xs text-muted-foreground">Etapa {node.level}</span>
+                        <div className="grid gap-3 lg:grid-cols-[1fr_0.9fr]">
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Roadmap</p>
+                            <div className="space-y-1.5">
+                              {demand.roadmapStages.map((stage, idx) => (
+                                <div key={stage.id} className="grid grid-cols-[14px_1fr_auto] items-center gap-2 text-xs">
+                                  <span className={cn("h-2.5 w-2.5 rounded-full border", stageDotClass(stage.status))} />
+                                  <span className={cn("truncate", stageTextClass(stage.status))}>{stage.label}</span>
+                                  <span className="text-muted-foreground">{idx + 1}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 border-l border-border pl-3">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                              Pesquisa COPSOQ
+                            </p>
+                            {demand.copsoqCount > 0 ? (
+                              <div className="space-y-1.5">
+                                {demand.copsoqStages.map((stage) => (
+                                  <div key={stage.id} className="grid grid-cols-[14px_1fr] items-center gap-2 text-xs">
+                                    <span className={cn("h-2.5 w-2.5 rounded-full border", stageDotClass(stage.status))} />
+                                    <span className={cn("truncate", stageTextClass(stage.status))}>{stage.label}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-muted-foreground">Sem card COPSOQ vinculado a este ramo.</p>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <p className="text-xs opacity-90">{node.value}</p>
-                    </button>
+                    </div>
                   ))}
                 </div>
               </div>
             </CardContent>
           </Card>
+        </div>
 
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle>Semáforo por Etapa</CardTitle>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Ação Recomendável Agora</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-2">
-              {selected.operational.stepper.map((step) => (
-                <div key={step.key} className="flex items-center gap-2 text-sm">
-                  <span className={cn("h-2.5 w-2.5 rounded-full", semaforoDotClass(step.semaforo))} />
-                  <span>
-                    {step.label}: {step.status.replace("_", " ")}
-                  </span>
-                </div>
+            <CardContent className="space-y-2 text-sm">
+              {attentionItems.map((item) => (
+                <p key={item} className="rounded-md border border-border bg-muted/20 px-3 py-2">
+                  {item}
+                </p>
               ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Histórico Resumido</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-sm">
+              {auditLoadingCardId === selected.id ? <p className="text-muted-foreground">Carregando histórico...</p> : null}
+              {auditError ? <p className="text-destructive">{auditError}</p> : null}
+              {selectedAudit ? (
+                <>
+                  <p className="text-muted-foreground">
+                    Total (Start {"->"} Hoje): {selectedAudit.totalDaysFromStart} dias
+                  </p>
+                  {historyHighlights.length > 0 ? (
+                    historyHighlights.map((item) => (
+                      <div key={`${item.phaseName}-${item.firstTimeIn ?? "na"}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
+                        <p className="font-medium">{item.phaseName}{item.isCurrent ? " (Atual)" : ""}</p>
+                        <p className="text-xs text-muted-foreground">{item.days} dias</p>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-muted-foreground">Sem histórico suficiente para detalhamento.</p>
+                  )}
+                </>
+              ) : null}
             </CardContent>
           </Card>
         </div>
       </div>
-
-      {traceModal ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
-          <Card className="w-full max-w-xl">
-            <CardHeader>
-              <CardTitle>{traceModal.label}</CardTitle>
-              <CardDescription>{traceModal.value}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              <div className="rounded-md border border-border bg-muted/40 p-3">
-                <p className="font-medium">Fórmula aplicada</p>
-                <p className="text-muted-foreground">{traceModal.formula}</p>
-              </div>
-              <div className="rounded-md border border-border bg-muted/40 p-3">
-                <p className="font-medium">Interpretação</p>
-                <p className="text-muted-foreground">
-                  {traceModal.status === "critical" &&
-                    "Este nó está com criticidade alta e pode indicar gargalo no fluxo."}
-                  {traceModal.status === "warning" &&
-                    "Este nó merece atenção porque já ultrapassa o comportamento esperado."}
-                  {traceModal.status === "ok" && "Este nó está dentro de um intervalo saudável no fluxo."}
-                  {traceModal.status === "neutral" &&
-                    "Este nó é estrutural para contexto e rastreabilidade do projeto."}
-                </p>
-              </div>
-              <div className="flex justify-end">
-                <Button variant="outline" onClick={() => setTraceModal(null)}>
-                  Fechar
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
-    </>
+    </div>
   );
 }
-

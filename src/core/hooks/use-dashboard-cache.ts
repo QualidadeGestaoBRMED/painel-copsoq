@@ -2,28 +2,12 @@
 
 import { useCallback } from "react";
 
-import type { DashboardRow } from "@/src/types/dashboard";
+import type { DashboardRow, PesquisaSnapshotPayload } from "@/src/types/dashboard";
 
-const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v5";
+const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v6";
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 
-export type PesquisaSnapshot = {
-  status: "ready" | "degraded";
-  items: Array<{
-    id: string;
-    parentIds: string[];
-    isAtiva: boolean;
-    tipo: "AEP" | "AET" | "PSICOSSOCIAL";
-    faseAtual: string | null;
-    quorumAtingido: boolean | null;
-    empresa: string | null;
-    tier: string | null;
-    squad: string | null;
-    grupoEmpresa: string | null;
-    responsavelElaboracao: string | null;
-    gestorConta: string | null;
-  }>;
-};
+export type PesquisaSnapshot = PesquisaSnapshotPayload;
 
 type DashboardTotals = { scanned: number; filtered: number; detailed: number };
 
