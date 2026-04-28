@@ -3,6 +3,7 @@ import {
   DEFAULT_GESTOR_CONTA,
   DEFAULT_SLA_DAYS,
   FIELD_IDS,
+  NR1_SLA_DAYS,
 } from "@/src/core/constants/pipefy.constants";
 import type {
   AuditData,
@@ -19,6 +20,11 @@ import type {
 } from "@/src/types/dashboard";
 
 type FieldEntry = { id: string; label: string; value: Primitive };
+type LinkedCopsoqCard = {
+  id?: string;
+  current_phase?: { name: string | null } | null;
+  fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
+};
 
 export function normalize(value: Primitive | undefined) {
   return String(value ?? "").trim().toUpperCase();
@@ -36,12 +42,35 @@ export function isFilled(value: Primitive | string | undefined) {
   return value !== undefined && value !== null && String(value).trim() !== "";
 }
 
+function startOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function isBusinessDay(date: Date) {
+  const day = date.getDay();
+  return day !== 0 && day !== 6;
+}
+
+function businessDaysBetweenDates(start: Date, end: Date) {
+  const startDay = startOfDay(start);
+  const endDay = startOfDay(end);
+  if (endDay.getTime() <= startDay.getTime()) return 0;
+
+  let days = 0;
+  const cursor = new Date(startDay);
+  cursor.setDate(cursor.getDate() + 1);
+  while (cursor.getTime() <= endDay.getTime()) {
+    if (isBusinessDay(cursor)) days += 1;
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
+}
+
 export function dateToDays(dateValue: string | null | undefined) {
   if (!dateValue) return null;
   const parsed = new Date(dateValue);
   if (Number.isNaN(parsed.getTime())) return null;
-  const diffMs = Date.now() - parsed.getTime();
-  return diffMs < 0 ? 0 : Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  return businessDaysBetweenDates(parsed, new Date());
 }
 
 export function diffDaysBetween(startValue: string | null | undefined, endValue: string | null | undefined) {
@@ -49,9 +78,7 @@ export function diffDaysBetween(startValue: string | null | undefined, endValue:
   const start = new Date(startValue);
   const end = new Date(endValue);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-  const diffMs = end.getTime() - start.getTime();
-  if (diffMs <= 0) return 0;
-  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  return businessDaysBetweenDates(start, end);
 }
 
 function parseFieldEntries(
@@ -147,8 +174,8 @@ function resolveField(entries: FieldEntry[], possibleIds: readonly string[], lab
 export function toBoolLike(value: string | null) {
   if (!value) return null;
   const clean = normalizeText(value);
-  if (["sim", "true", "atingido", "ok", "yes"].some((k) => clean.includes(k))) return true;
   if (["nao", "false", "pendente", "no", "nao atingido"].some((k) => clean.includes(k))) return false;
+  if (["sim", "true", "atingido", "ok", "yes"].some((k) => clean.includes(k))) return true;
   return null;
 }
 
@@ -202,7 +229,7 @@ export function formatDate(value: string | null) {
 
 export function formatDays(value: number | null) {
   if (value === null) return "-";
-  return `${value} dia${value === 1 ? "" : "s"}`;
+  return `${value} dia${value === 1 ? " útil" : "s úteis"}`;
 }
 
 function calcCurrentPhase(phasesHistory: PhaseHistory[]) {
@@ -284,20 +311,22 @@ function classifyHealth({
   faseAtual,
   agingDias,
   visitaDone,
+  visitaObrigatoria,
   quorumAtingido,
   relatorioAepDone,
 }: {
   faseAtual: string | null;
   agingDias: number | null;
   visitaDone: boolean;
+  visitaObrigatoria: boolean;
   quorumAtingido: boolean | null;
   relatorioAepDone: boolean;
 }) {
   const fase = normalizeText(faseAtual);
-  if (fase.includes("agendamento") && !visitaDone) {
+  if (fase.includes("agendamento") && visitaObrigatoria && !visitaDone) {
     return { statusSaude: "Aguardando Agendamento" as const, situacao: "TRAVADO" as const };
   }
-  if (fase.includes("aguardando relatorio") && quorumAtingido === false && relatorioAepDone) {
+  if (fase.includes("aguardando relatorio") && quorumAtingido === false && !relatorioAepDone) {
     return { statusSaude: "Gargalo de Pesquisa" as const, situacao: "TRAVADO" as const };
   }
   if (fase.includes("aprovacao") && (agingDias ?? 0) > DEFAULT_SLA_DAYS) {
@@ -324,12 +353,6 @@ function phaseArea(name: string) {
   return "Comercial" as const;
 }
 
-function avgNumbers(values: Array<number | null | undefined>) {
-  const valid = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-  if (!valid.length) return null;
-  return Math.round(valid.reduce((acc, value) => acc + value, 0) / valid.length);
-}
-
 export function buildAudit(phasesHistory: PhaseHistory[], diaVisitaPlanejadaRaw?: string | null): AuditData {
   const sorted = [...phasesHistory]
     .filter((p) => p.firstTimeIn)
@@ -340,9 +363,7 @@ export function buildAudit(phasesHistory: PhaseHistory[], diaVisitaPlanejadaRaw?
     sorted.find((p) => normalizeText(p.phase?.name).includes("triagem"))?.firstTimeIn ?? sorted[0]?.firstTimeIn;
   const schedulePlanningDays =
     triagemStart && visitaDate ? diffDaysBetween(triagemStart, visitaDate.toISOString()) : null;
-  const waitUntilVisitDays = visitaDate
-    ? Math.max(0, Math.floor((visitaDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
-    : null;
+  const waitUntilVisitDays = visitaDate ? businessDaysBetweenDates(new Date(), visitaDate) : null;
 
   const items: HistoryAuditItem[] = sorted.map((item, idx) => {
     const current = idx === currentIndex;
@@ -401,13 +422,18 @@ export function buildAudit(phasesHistory: PhaseHistory[], diaVisitaPlanejadaRaw?
   };
 }
 
-export function buildDashboardRow(card: CardNode, details: CardDetails | null): DashboardRow {
+export function buildDashboardRow(
+  card: CardNode,
+  details: CardDetails | null,
+  linkedCopsoqCard?: LinkedCopsoqCard | null,
+): DashboardRow {
   const parentRawFields = (details?.fields?.length ? details.fields : card.fields) ?? [];
   const parentEntries = parseFieldEntries(parentRawFields);
   const parentMap = parseFields(parentRawFields);
   const childCards = details?.child_relations?.cards ?? [];
   const copsoqCard =
     childCards.find((c) => String(c?.pipe?.id ?? "") === COPSOQ_PIPE_ID) ??
+    linkedCopsoqCard ??
     childCards.find((c) => {
       const childMap = parseFields(c?.fields ?? []);
       const hasQuorumField = Object.keys(childMap).some((id) => (FIELD_IDS.quorum as readonly string[]).includes(id));
@@ -436,7 +462,6 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
   const grupoEmpresa = extractGroupName(grupoEmpresaRaw, details?.title || card.title);
   const etiqueta = pickField(parentMap, FIELD_IDS.etiqueta);
   const entregaPrevistaAep = pickField(parentMap, FIELD_IDS.prazoAep);
-  const relatorioAep = pickField(parentMap, FIELD_IDS.relatorioAep);
   const quadroAtivosNr1 = pickField(parentMap, FIELD_IDS.quadroAtivosNr1);
   const dataSolicitacaoResolved = resolveField(parentEntries, FIELD_IDS.dataSolicitacao, [
     "data e hora de solicitacao",
@@ -451,6 +476,16 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
     "realizacao da visita",
     "data realizada da visita",
   ]);
+  const visitaObrigatoriaResolved = resolveField(parentEntries, FIELD_IDS.visitaObrigatoria, [
+    "visita externa",
+    "visita ao cliente",
+  ]);
+  const laudoFinalResolved = resolveField(parentEntries, FIELD_IDS.laudoFinal, [
+    "relatorio elaborado",
+    "relatório elaborado",
+    "laudo",
+  ]);
+  const dataApresentacaoResolved = resolveField(parentEntries, FIELD_IDS.apresentacao, ["data da apresentacao"]);
   const responsavelElaboracaoResolved = resolveField(parentEntries, FIELD_IDS.responsavelElaboracao, [
     "responsavel pela elaboracao",
     "responsavel pela execucao",
@@ -479,20 +514,80 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
   const ativosOp = pickField(parentMap, FIELD_IDS.ativosOp);
   const tipoAnalise = tipoAnaliseResolved?.value ?? null;
 
+  const tipoCandidates = [
+    tipoDemandaResolved?.value,
+    pickField(parentMap, ["servi_o_solicitado_aet_aep"]),
+    pickField(parentMap, ["servi_o_solicitado_rdt"]),
+    pickField(parentMap, ["servi_o_solicitado_mapeamento_psicossocial_nr1"]),
+    pickField(parentMap, ["servi_o_solicitado_pgr"]),
+    pickField(parentMap, ["etiqueta_de_servi_o"]),
+    pickField(parentMap, ["etiqueta_de_checklist"]),
+    etiqueta,
+    details?.title,
+    card.title,
+  ]
+    .filter((value): value is string => Boolean(value && value.trim()))
+    .map((value) => normalizeText(value))
+    .join(" | ");
+  const tipoSource = tipoCandidates;
+  let tipoDemanda: DashboardRow["tipoDemanda"] = "OUTROS";
+  if (/(^|\W)aep($|\W)/.test(tipoSource)) tipoDemanda = "AEP";
+  else if (/(^|\W)aet($|\W)|(^|\W)ats($|\W)/.test(tipoSource)) tipoDemanda = "AET";
+  else if (/(^|\W)rdt($|\W)|(^|\W)erd($|\W)/.test(tipoSource)) tipoDemanda = "RDT";
+  else if (tipoSource.includes("mapeamento") || tipoSource.includes("psicossocial") || tipoSource.includes("copsoq")) {
+    tipoDemanda = "MAPEAMENTO PSIC.";
+  }
+
+  const relatorioAep = pickField(parentMap, FIELD_IDS.relatorioAep);
+  const laudoFinal = laudoFinalResolved?.value ?? relatorioAep;
+  const dataApresentacao = dataApresentacaoResolved?.value ?? null;
+
   const quorumResolved = resolveField(copsoqEntries, FIELD_IDS.quorum, ["quorum"]);
   const quorumRaw =
     quorumResolved?.value ?? pickField(copsoqMap, FIELD_IDS.quorum) ?? pickField(parentMap, FIELD_IDS.quorum);
   const quorumAtingido = toBoolLike(quorumRaw);
   const statusCopsoq = copsoqCard?.current_phase?.name ?? (quorumRaw ? "Pesquisa (campo no card pai)" : null);
+  const faseAtualNormalizada = normalizeText(faseAtual);
+  const faseAtualEhAgendamento = faseAtualNormalizada.includes("agend");
+  const faseAtualEhElaboracao = faseAtualNormalizada.includes("elaboracao");
+  const faseAtualEhApresentacao = faseAtualNormalizada.includes("apresentacao");
+  const faseAtualEhPgr = faseAtualNormalizada.includes("pgr");
+  const visitaObrigatoriaCampo = toBoolLike(visitaObrigatoriaResolved?.value ?? null);
+  const visitaObrigatoriaFallback =
+    visitaObrigatoriaCampo !== false && (tipoDemanda === "AEP" || tipoDemanda === "AET") && faseAtualEhAgendamento;
+  const visitaObrigatoria = visitaObrigatoriaCampo === true || visitaObrigatoriaFallback;
+  const visitaObrigatoriaFonte: DashboardRow["visitaObrigatoriaFonte"] =
+    visitaObrigatoriaCampo === true
+      ? "campo"
+      : visitaObrigatoriaFallback
+        ? "fallback-aep-aet-agendamento"
+        : "nao-aplicavel";
+  const copsoqPendente =
+    ["em pesquisa", "checklist"].some((phaseName) => normalizeText(statusCopsoq).includes(phaseName)) ||
+    quorumAtingido === false;
 
   const dueDate = parseDate(entregaPrevistaAep);
-  const aepAtrasado = Boolean(dueDate) && !isFilled(relatorioAep) && (dueDate?.getTime() ?? 0) < Date.now();
+  const aepAtrasado = Boolean(dueDate) && !isFilled(laudoFinal) && (dueDate?.getTime() ?? 0) < Date.now();
 
   const kickoffDone = isFilled(dataSolicitacao);
   const visitaDone = isFilled(visitaTecnica);
   const pesquisaDone = quorumAtingido === true;
-  const laudoDone = isFilled(relatorioAep);
+  const laudoDone = isFilled(laudoFinal);
   const pgrDone = isFilled(pgrAprovado);
+  const emElaboracaoAetAep = (tipoDemanda === "AEP" || tipoDemanda === "AET") && faseAtualEhElaboracao;
+  const slaAtualLimiteDias =
+    visitaObrigatoria && !visitaDone
+      ? NR1_SLA_DAYS.visita
+      : copsoqPendente
+        ? NR1_SLA_DAYS.copsoqResposta
+        : emElaboracaoAetAep && !laudoDone
+          ? NR1_SLA_DAYS.elaboracao
+          : faseAtualEhApresentacao && !isFilled(dataApresentacao)
+            ? NR1_SLA_DAYS.apresentacao
+            : faseAtualEhPgr && !pgrDone
+              ? NR1_SLA_DAYS.pgrElaboracao
+              : null;
+  const slaAtualDias = slaAtualLimiteDias !== null ? agingDias : null;
 
   const etapaAtualIndex = inferCurrentStepIndex({
     faseAtual,
@@ -514,6 +609,7 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
     faseAtual,
     agingDias,
     visitaDone,
+    visitaObrigatoria,
     quorumAtingido,
     relatorioAepDone: laudoDone,
   });
@@ -556,39 +652,32 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
     kickoffStart && primeiroMovimento ? diffDaysBetween(kickoffStart.toISOString(), primeiroMovimento) : null;
 
   const audit = buildAudit(details?.phases_history ?? [], diaVisitaPlanejada);
-  const faseAtualEhAgendamento = normalizeText(faseAtual).includes("agend");
   const agingAjustado =
     faseAtualEhAgendamento && audit.schedulePlanningDays !== null ? audit.schedulePlanningDays : agingDias;
-
-  const phaseItems = audit.items;
-  const tmElaboracaoLaudoDias = avgNumbers(
-    phaseItems
-      .filter((item) => {
-        const p = normalizeText(item.phaseName);
-        return p.includes("laudo") || p.includes("relatorio");
-      })
-      .map((item) => item.days),
-  );
-  const tmElaboracaoAetAepDias = avgNumbers(
-    phaseItems
-      .filter((item) => {
-        const p = normalizeText(item.phaseName);
-        return p.includes("aet") || p.includes("aep");
-      })
-      .map((item) => item.days),
-  );
-  const tmElaboracaoRelatorioVisitaDias = avgNumbers(
-    phaseItems
-      .filter((item) => {
-        const p = normalizeText(item.phaseName);
-        return p.includes("visita") || p.includes("agend");
-      })
-      .map((item) => item.days),
-  );
 
   const sortedPhases = [...(details?.phases_history ?? [])]
     .filter((phase) => phase.firstTimeIn)
     .sort((a, b) => new Date(a.firstTimeIn ?? "").getTime() - new Date(b.firstTimeIn ?? "").getTime());
+  const elaboracaoStart = firstPhaseEntry(details?.phases_history ?? [], (name) => name.includes("elaboracao"));
+  const controleQualidadeStart = firstPhaseEntry(details?.phases_history ?? [], (name) =>
+    name.includes("controle de qualidade"),
+  );
+  const apresentacaoStart = firstPhaseEntry(details?.phases_history ?? [], (name) => name.includes("apresentacao"));
+  const demandaAprovadaStart = firstPhaseEntry(details?.phases_history ?? [], (name) => name.includes("aprovada"));
+  const laudoFim =
+    controleQualidadeStart ??
+    apresentacaoStart ??
+    demandaAprovadaStart ??
+    (isFilled(dataApresentacao) ? parseDate(dataApresentacao)?.toISOString() ?? null : null);
+  const tmElaboracaoLaudoDias =
+    elaboracaoStart && laudoFim && laudoDone ? diffDaysBetween(elaboracaoStart, laudoFim) : null;
+  const tmElaboracaoAetAepDias =
+    (tipoDemanda === "AEP" || tipoDemanda === "AET") && elaboracaoStart && laudoFim
+      ? diffDaysBetween(elaboracaoStart, laudoFim)
+      : null;
+  const visitaStart = agendamentoStart ?? triagemStart;
+  const tmElaboracaoRelatorioVisitaDias =
+    visitaStart && actualVisitDate ? diffDaysBetween(visitaStart, actualVisitDate.toISOString()) : null;
   const firstAepStart = sortedPhases.find((phase) => normalizeText(phase.phase?.name).includes("aep"))?.firstTimeIn;
   const firstAetStart = sortedPhases.find((phase) => normalizeText(phase.phase?.name).includes("aet"))?.firstTimeIn;
   const finalClienteStart = sortedPhases.find((phase) => {
@@ -599,30 +688,6 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
     firstAepStart && finalClienteStart ? diffDaysBetween(firstAepStart, finalClienteStart) : null;
   const cicloAetFinalizadoDias =
     firstAetStart && finalClienteStart ? diffDaysBetween(firstAetStart, finalClienteStart) : null;
-
-  const tipoCandidates = [
-    tipoDemandaResolved?.value,
-    pickField(parentMap, ["servi_o_solicitado_aet_aep"]),
-    pickField(parentMap, ["servi_o_solicitado_rdt"]),
-    pickField(parentMap, ["servi_o_solicitado_mapeamento_psicossocial_nr1"]),
-    pickField(parentMap, ["servi_o_solicitado_pgr"]),
-    pickField(parentMap, ["etiqueta_de_servi_o"]),
-    pickField(parentMap, ["etiqueta_de_checklist"]),
-    etiqueta,
-    details?.title,
-    card.title,
-  ]
-    .filter((value): value is string => Boolean(value && value.trim()))
-    .map((value) => normalizeText(value))
-    .join(" | ");
-  const tipoSource = tipoCandidates;
-  let tipoDemanda: DashboardRow["tipoDemanda"] = "OUTROS";
-  if (/(^|\W)aep($|\W)/.test(tipoSource)) tipoDemanda = "AEP";
-  else if (/(^|\W)aet($|\W)|(^|\W)ats($|\W)/.test(tipoSource)) tipoDemanda = "AET";
-  else if (/(^|\W)rdt($|\W)|(^|\W)erd($|\W)/.test(tipoSource)) tipoDemanda = "RDT";
-  else if (tipoSource.includes("mapeamento") || tipoSource.includes("psicossocial") || tipoSource.includes("copsoq")) {
-    tipoDemanda = "MAPEAMENTO PSIC.";
-  }
 
   const debugFields: DashboardRow["debugFields"] = [
     {
@@ -659,6 +724,27 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
       fieldId: visitaTecnicaResolved?.fieldId,
       fieldLabel: visitaTecnicaResolved?.fieldLabel,
       value: visitaTecnica || "-",
+    },
+    {
+      metric: "Visita Obrigatória",
+      source: visitaObrigatoriaFonte,
+      fieldId: visitaObrigatoriaResolved?.fieldId,
+      fieldLabel: visitaObrigatoriaResolved?.fieldLabel,
+      value: visitaObrigatoria ? "Sim" : "Não",
+    },
+    {
+      metric: "Laudo Final",
+      source: laudoFinalResolved?.source ?? "default",
+      fieldId: laudoFinalResolved?.fieldId,
+      fieldLabel: laudoFinalResolved?.fieldLabel,
+      value: laudoFinal || "-",
+    },
+    {
+      metric: "Data Apresentação",
+      source: dataApresentacaoResolved?.source ?? "default",
+      fieldId: dataApresentacaoResolved?.fieldId,
+      fieldLabel: dataApresentacaoResolved?.fieldLabel,
+      value: dataApresentacao || "-",
     },
     {
       metric: "Tipo Análise",
@@ -704,11 +790,15 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
     statusCopsoq,
     quorumAtingido,
     relatorioAep,
+    laudoFinal,
     quadroAtivosNr1,
     dataSolicitacao,
     dataInicioFluxo: primeiroMovimento ?? null,
     diaVisitaPlanejada,
     visitaTecnica,
+    visitaObrigatoria,
+    visitaObrigatoriaFonte,
+    dataApresentacao,
     dataFinalizacaoCliente: finalClienteStart ?? null,
     gestorConta: gestorContaFromField || DEFAULT_GESTOR_CONTA,
     responsavelElaboracao,
@@ -732,6 +822,17 @@ export function buildDashboardRow(card: CardNode, details: CardDetails | null): 
     cicloAetFinalizadoDias,
     tipoAnalise,
     tipoDemanda,
+    nr1Milestones: {
+      visitaObrigatoria,
+      visitaObrigatoriaFonte,
+      visitaRealizada: visitaDone,
+      copsoqPendente,
+      emElaboracaoAetAep,
+      laudoEmitido: laudoDone,
+      pgrConcluido: pgrDone,
+      slaAtualDias,
+      slaAtualLimiteDias,
+    },
     debugFields,
   };
 }

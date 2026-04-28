@@ -1,9 +1,28 @@
-export const PHASE_IDS = ["315003799", "315059815", "315003819", "315351874"];
+export const PHASE_IDS = [
+  "315003799", // Triagem Técnica (Segurança do Trabalho)
+  "315059815", // Agendamento de Visita Externa
+  "315003819", // Aguardando Relatórios
+  "315003820", // Demandas Aprovadas (Segurança do Trabalho)
+  "315003798", // Demandas em Elaboração (Segurança do Trabalho)
+  "315003806", // Controle de Qualidade (Segurança do Trabalho)
+  "315003809", // Rejeitados pelo Controle de Qualidade (Segurança do Trabalho)
+  "340702428", // Aguardando Apresentação ao Cliente - NR1
+  "315351874", // Aguardando Aprovação (PGR)
+];
 export const COPSOQ_PIPE_ID = "306675128";
 export const COPSOQ_ACTIVE_PHASE_HINTS = ["em pesquisa", "checklist"] as const;
 export const DOC_TYPE_FIELD = "tipo_de_documento";
 export const DOC_TYPE_VALUE = "ROADMAP NR 01";
 export const DEFAULT_SLA_DAYS = 5;
+export const NR1_SLA_DAYS = {
+  visita: 5,
+  agendamentoAetForaRj: 3,
+  copsoqResposta: 10,
+  elaboracao: 15,
+  apresentacao: 16,
+  pgrElaboracao: 5,
+  pgrApresentacao: 1,
+} as const;
 export const DEFAULT_GESTOR_CONTA = "Suporte";
 
 export const FIELD_IDS = {
@@ -27,6 +46,7 @@ export const FIELD_IDS = {
     "account_manager",
   ],
   dataSolicitacao: ["informar_data_e_hora_de_solicita_o_do_cliente_e_mail"],
+  visitaObrigatoria: ["ser_realizada_visita_externa_nr1", "ser_necess_ria_visita_ao_cliente"],
   diaVisitaPlanejada: [
     "informar_data_da_visita",
     "informar_o_dia_da_visita",
@@ -38,6 +58,20 @@ export const FIELD_IDS = {
     "informar_data_da_realiza_o_da_visita",
     "data_realizacao_visita",
     "data_da_realizacao_da_visita",
+  ],
+  laudoFinal: [
+    "anexar_relat_rio_elaborado",
+    "laudo_copsoq_aep",
+    "laudo_copsoq_aet",
+    "laudo_copsoq_mapeamento_psicossocial",
+    "anexar_laudo",
+    "anexar_laudo_aet",
+  ],
+  apresentacao: [
+    "data_da_apresenta_o_rdt",
+    "data_da_apresenta_o_aep",
+    "data_da_apresenta_o_aet",
+    "data_da_apresenta_o_ajuste_de_pgr_altera_o",
   ],
   responsavelElaboracao: [
     "respons_vel_pela_elabora_o_do_documento_st",

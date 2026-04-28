@@ -180,9 +180,20 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
     nr1Cards.map((card) => [card.id, extractFilterMeta(card)]),
   );
 
-  if (params.onPesquisaSnapshot) {
-    try {
-      const pesquisaCards = await pesquisaCardsPromise;
+  const copsoqByParentId = new Map<string, Awaited<ReturnType<typeof fetchCopsoqCards>>[number]>();
+  try {
+    const pesquisaCards = await pesquisaCardsPromise;
+    pesquisaCards.forEach((card) => {
+      const parentIds = (card.parent_relations?.cards ?? []).map((parent) => parent.id);
+      parentIds.forEach((parentId) => {
+        const current = copsoqByParentId.get(parentId);
+        if (!current || (isCopsoqAtiva(card.current_phase?.name ?? null) && !isCopsoqAtiva(current.current_phase?.name ?? null))) {
+          copsoqByParentId.set(parentId, card);
+        }
+      });
+    });
+
+    if (params.onPesquisaSnapshot) {
       const items = pesquisaCards.map((card) => {
         const parentIds = (card.parent_relations?.cards ?? []).map((parent) => parent.id);
         const linkedParentId = parentIds.find((id) => parentTipoById.has(id));
@@ -210,7 +221,9 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
         };
       });
       params.onPesquisaSnapshot({ status: "ready", items });
-    } catch {
+    }
+  } catch {
+    if (params.onPesquisaSnapshot) {
       params.onPesquisaSnapshot({ status: "degraded", items: [] });
     }
   }
@@ -227,7 +240,7 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
       try {
         const details = await fetchCardDetails(current.id);
         if (shouldStop?.()) return;
-        const row = buildDashboardRow(current, details);
+        const row = buildDashboardRow(current, details, copsoqByParentId.get(current.id));
         onRow(row);
         detailedCount += 1;
         onTotals({ scanned: scannedCards.length, filtered: nr1Cards.length, detailed: detailedCount });

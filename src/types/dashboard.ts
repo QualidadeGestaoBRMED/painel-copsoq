@@ -51,6 +51,18 @@ export type OperationalStatus = {
   etapaAtualIndex: number | null;
 };
 
+export type Nr1Milestones = {
+  visitaObrigatoria: boolean;
+  visitaObrigatoriaFonte: "campo" | "fallback-aep-aet-agendamento" | "nao-aplicavel";
+  visitaRealizada: boolean;
+  copsoqPendente: boolean;
+  emElaboracaoAetAep: boolean;
+  laudoEmitido: boolean;
+  pgrConcluido: boolean;
+  slaAtualDias: number | null;
+  slaAtualLimiteDias: number | null;
+};
+
 export type HistoryAuditItem = {
   phaseName: string;
   days: number;
@@ -91,11 +103,15 @@ export type DashboardRow = {
   statusCopsoq: string | null;
   quorumAtingido: boolean | null;
   relatorioAep: string | null;
+  laudoFinal: string | null;
   quadroAtivosNr1: string | null;
   dataSolicitacao: string | null;
   dataInicioFluxo: string | null;
   diaVisitaPlanejada: string | null;
   visitaTecnica: string | null;
+  visitaObrigatoria: boolean;
+  visitaObrigatoriaFonte: Nr1Milestones["visitaObrigatoriaFonte"];
+  dataApresentacao: string | null;
   dataFinalizacaoCliente: string | null;
   gestorConta: string;
   responsavelElaboracao: string | null;
@@ -115,6 +131,7 @@ export type DashboardRow = {
   cicloAetFinalizadoDias: number | null;
   tipoAnalise: string | null;
   tipoDemanda: "AEP" | "AET" | "RDT" | "MAPEAMENTO PSIC." | "OUTROS";
+  nr1Milestones: Nr1Milestones;
   debugFields: Array<{
     metric: string;
     source: string;
