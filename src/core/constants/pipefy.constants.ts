@@ -1,5 +1,6 @@
 export const PHASE_IDS = ["315003799", "315059815", "315003819", "315351874"];
 export const COPSOQ_PIPE_ID = "306675128";
+export const COPSOQ_ACTIVE_PHASE_HINTS = ["em pesquisa", "checklist"] as const;
 export const DOC_TYPE_FIELD = "tipo_de_documento";
 export const DOC_TYPE_VALUE = "ROADMAP NR 01";
 export const DEFAULT_SLA_DAYS = 5;
@@ -73,6 +74,9 @@ query getCardsByPhase($phaseId: ID!, $after: String) {
         node {
           id
           title
+          current_phase {
+            name
+          }
           parent_relations {
             cards { id }
           }

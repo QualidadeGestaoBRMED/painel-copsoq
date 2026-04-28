@@ -28,7 +28,7 @@ export function DashboardTable({
               <tr className="border-b border-border bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">Empresa</th>
                 <th className="px-4 py-3">Status Global</th>
-                <th className="px-4 py-3">Saúde</th>
+                <th className="px-4 py-3">Prazo</th>
                 <th className="px-4 py-3">Pesquisa</th>
                 <th className="px-4 py-3">Prazos</th>
               </tr>

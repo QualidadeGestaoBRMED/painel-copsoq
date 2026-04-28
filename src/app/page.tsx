@@ -7,13 +7,11 @@ import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-deta
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
 import { DashboardTable } from "@/src/components/dashboard/dashboard-table";
-import { Card, CardContent, CardHeader, CardTitle } from "@/src/components/ui/card";
-import campos from "@/campos.json";
-import { FIELD_IDS } from "@/src/core/constants/pipefy.constants";
 import { fetchCardDetails as fetchCardDetailsRepo, fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { useDashboardCache } from "@/src/core/hooks/use-dashboard-cache";
 import type { PesquisaSnapshot } from "@/src/core/hooks/use-dashboard-cache";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
+import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
 import {
   buildAudit as buildAuditService,
   buildDashboardRow as buildDashboardRowService,
@@ -97,165 +95,90 @@ export default function Home() {
       .sort((a, b) => b.leadTimeTotalDays - a.leadTimeTotalDays);
   }, [rows, companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
 
-  const pesquisaSnapshotFiltrado = useMemo(() => {
-    if (!pesquisaSnapshot) return null;
-    const filteredParentIds = new Set(filteredRows.map((row) => row.id));
-    const items = pesquisaSnapshot.items.filter((item) =>
-      item.parentIds.length > 0 ? item.parentIds.some((id) => filteredParentIds.has(id)) : false,
+  const hasPesquisaScopeFilter = useMemo(() => {
+    return (
+      companySearch.trim() !== "" ||
+      squadFilter !== "todos" ||
+      tierFilter !== "todos" ||
+      grupoEmpresaFilter !== "todos" ||
+      responsavelFilter !== "todos" ||
+      gestorFilter !== "todos"
     );
-    return {
-      total: items.length,
-      porTipo: {
-        AEP: items.filter((item) => item.tipo === "AEP").length,
-        AET: items.filter((item) => item.tipo === "AET").length,
-        PSICOSSOCIAL: items.filter((item) => item.tipo === "PSICOSSOCIAL").length,
-      },
+  }, [companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
+
+  const filteredParentIds = useMemo(() => new Set(filteredRows.map((row) => row.id)), [filteredRows]);
+
+  const pesquisaSnapshotFiltrado = useMemo<PesquisaMetricsSnapshot | null>(() => {
+    if (!pesquisaSnapshot) return null;
+    if (pesquisaSnapshot.status !== "ready") {
+      return {
+        status: "degraded",
+        total: 0,
+        porTipo: { AEP: 0, AET: 0, PSICOSSOCIAL: 0 },
+        quorumAtingido: 0,
+        quorumTotal: 0,
+      };
+    }
+
+    const normalizedCompanySearch = normalizeText(companySearch);
+    const equalsFilterValue = (value: string | null, filterValue: string) =>
+      filterValue === "todos" ? true : normalizeText(value) === normalizeText(filterValue);
+    const empresaMatchesFilteredRows = (empresa: string | null) => {
+      const target = normalizeText(empresa);
+      if (!target) return false;
+      return filteredRows.some((row) => {
+        const rowEmpresa = normalizeText(row.empresa);
+        return rowEmpresa.includes(target) || target.includes(rowEmpresa);
+      });
     };
-  }, [pesquisaSnapshot, filteredRows]);
+    const matchesPesquisaFilterFromMeta = (item: PesquisaSnapshot["items"][number]) => {
+      const companyMatches =
+        normalizedCompanySearch === "" ? true : normalizeText(item.empresa).includes(normalizedCompanySearch);
+      if (!companyMatches) return false;
+      if (!equalsFilterValue(item.squad, squadFilter)) return false;
+      if (!equalsFilterValue(item.tier, tierFilter)) return false;
+      if (!equalsFilterValue(item.grupoEmpresa, grupoEmpresaFilter)) return false;
+      if (!equalsFilterValue(item.responsavelElaboracao, responsavelFilter)) return false;
+      if (!equalsFilterValue(item.gestorConta, gestorFilter)) return false;
+      return true;
+    };
+
+    const items = hasPesquisaScopeFilter
+      ? pesquisaSnapshot.items.filter((item) => {
+          const hasParentInScope = item.parentIds.some((id) => filteredParentIds.has(id));
+          if (hasParentInScope) return true;
+          if (matchesPesquisaFilterFromMeta(item)) return true;
+          return empresaMatchesFilteredRows(item.empresa);
+        })
+      : pesquisaSnapshot.items;
+    const activeItems = items.filter((item) => item.isAtiva);
+    return {
+      status: "ready",
+      total: activeItems.length,
+      porTipo: {
+        AEP: activeItems.filter((item) => item.tipo === "AEP").length,
+        AET: activeItems.filter((item) => item.tipo === "AET").length,
+        PSICOSSOCIAL: activeItems.filter((item) => item.tipo === "PSICOSSOCIAL").length,
+      },
+      quorumAtingido: items.filter((item) => item.quorumAtingido === true).length,
+      quorumTotal: items.length,
+    };
+  }, [
+    pesquisaSnapshot,
+    hasPesquisaScopeFilter,
+    filteredParentIds,
+    companySearch,
+    squadFilter,
+    tierFilter,
+    grupoEmpresaFilter,
+    responsavelFilter,
+    gestorFilter,
+  ]);
 
   const bigNumbers = useMemo(
     () => calculateBigNumbers(filteredRows, pesquisaSnapshotFiltrado),
     [filteredRows, pesquisaSnapshotFiltrado],
   );
-
-  const fieldLabelById = useMemo(() => {
-    const out: Record<string, string> = {};
-    (campos as Array<Record<string, string>>).forEach((item) => {
-      const id = item["Field  ID"];
-      const label = item["Campos Únicos - Roadmap NR1"];
-      if (id) out[id] = label || id;
-    });
-    return out;
-  }, []);
-
-  const configuredDebugFields = useMemo(() => {
-    return Object.entries(FIELD_IDS).map(([metric, ids]) => ({
-      metric,
-      ids: [...ids],
-    }));
-  }, []);
-
-  const resolvedDebugFields = useMemo(() => {
-    const byMetric: Record<string, Record<string, number>> = {};
-    filteredRows.forEach((row) => {
-      row.debugFields.forEach((entry) => {
-        const metric = entry.metric;
-        const fieldId = entry.fieldId || "__sem_field_id__";
-        if (!byMetric[metric]) byMetric[metric] = {};
-        byMetric[metric][fieldId] = (byMetric[metric][fieldId] ?? 0) + 1;
-      });
-    });
-    return Object.entries(byMetric).map(([metric, fields]) => ({
-      metric,
-      fields: Object.entries(fields).sort((a, b) => b[1] - a[1]),
-    }));
-  }, [filteredRows, pesquisaSnapshotFiltrado]);
-
-  const chartAudit = useMemo(() => {
-    const total = filteredRows.length;
-    const getDebugEntry = (row: DashboardRow, metric: string) => row.debugFields.find((entry) => entry.metric === metric);
-
-    const pesquisasAtivas = filteredRows.filter((row) => {
-      const statusFilho = normalizeText(row.statusCopsoq);
-      if (statusFilho.includes("em pesquisa") || statusFilho.includes("checklist")) return true;
-      const statusCard = normalizeText(row.faseAtual);
-      return statusCard.includes("em pesquisa") || statusCard.includes("checklist");
-    });
-    const quorumFieldResolved = filteredRows.filter((row) => Boolean(getDebugEntry(row, "Quórum")?.fieldId)).length;
-    const quorumMissing = filteredRows.filter((row) => !getDebugEntry(row, "Quórum")?.fieldId).length;
-    const semQuorumAtivo = pesquisasAtivas.filter((row) => row.quorumAtingido !== true).length;
-    const pesquisasAtivasPorTipo = {
-      AEP: pesquisasAtivas.filter((row) => row.tipoDemanda === "AEP").length,
-      AET: pesquisasAtivas.filter((row) => row.tipoDemanda === "AET").length,
-      PSICOSSOCIAL: pesquisasAtivas.filter((row) => row.tipoDemanda === "MAPEAMENTO PSIC.").length,
-    };
-
-    const comVisitaField = filteredRows.filter((row) => Boolean(getDebugEntry(row, "Visita Técnica")?.fieldId)).length;
-    const semVisitaField = total - comVisitaField;
-
-    const comDataSolicField = filteredRows.filter((row) => Boolean(getDebugEntry(row, "Data Solicitação")?.fieldId)).length;
-    const comInicioFallback = filteredRows.filter(
-      (row) => !getDebugEntry(row, "Data Solicitação")?.fieldId && Boolean(row.dataInicioFluxo),
-    ).length;
-    const semInicio = filteredRows.filter(
-      (row) => !getDebugEntry(row, "Data Solicitação")?.fieldId && !row.dataInicioFluxo,
-    ).length;
-    const comFinalizacao = filteredRows.filter((row) => Boolean(row.dataFinalizacaoCliente)).length;
-    const semFinalizacao = total - comFinalizacao;
-
-    const tipoDemandaEntries = filteredRows.map((row) => getDebugEntry(row, "Tipo Demanda"));
-    const tipoViaFieldId = tipoDemandaEntries.filter((entry) => Boolean(entry?.fieldId)).length;
-    const tipoViaHeuristica = tipoDemandaEntries.filter((entry) => !entry?.fieldId).length;
-    const tipoOutros = filteredRows.filter((row) => row.tipoDemanda === "OUTROS").length;
-
-    return [
-      {
-        chart: "KPI: Pesquisas ativas",
-        used: [
-          pesquisaSnapshotFiltrado
-            ? `consulta direta no pipe de pesquisa (fases: Em Pesquisa/Checklist)`
-            : `statusCopsoq/faseAtual (Em Pesquisa/Checklist)`,
-          `FIELD_IDS.quorum: ${FIELD_IDS.quorum.join(", ")}`,
-        ],
-        stats: [
-          `cards filtrados: ${total}`,
-          `pesquisas ativas: ${pesquisaSnapshotFiltrado?.total ?? pesquisasAtivas.length}`,
-          `AEP: ${pesquisaSnapshotFiltrado?.porTipo.AEP ?? pesquisasAtivasPorTipo.AEP} | AET: ${pesquisaSnapshotFiltrado?.porTipo.AET ?? pesquisasAtivasPorTipo.AET} | PSICOSSOCIAL: ${pesquisaSnapshotFiltrado?.porTipo.PSICOSSOCIAL ?? pesquisasAtivasPorTipo.PSICOSSOCIAL}`,
-          `sem quórum dentro das ativas: ${semQuorumAtivo}`,
-          `quórum com field_id resolvido: ${quorumFieldResolved}`,
-          `quórum sem field_id: ${quorumMissing}`,
-        ],
-      },
-      {
-        chart: "KPI: % Quórum em pesquisa ativa",
-        used: [
-          `statusCopsoq (mesma regra: Em Pesquisa/Checklist)`,
-          `fallback: faseAtual do card (Em Pesquisa/Checklist)`,
-          `FIELD_IDS.quorum: ${FIELD_IDS.quorum.join(", ")}`,
-        ],
-        stats: [
-          `total em pesquisa ativa: ${pesquisasAtivas.length}`,
-          `com quórum atingido: ${pesquisasAtivas.filter((row) => row.quorumAtingido === true).length}`,
-        ],
-      },
-      {
-        chart: "KPI: Cards aguardando visita externa",
-        used: [
-          `faseAtual (histórico de fases)`,
-          `FIELD_IDS.visitaTecnica: ${FIELD_IDS.visitaTecnica.join(", ")}`,
-        ],
-        stats: [
-          `visita técnica com field_id: ${comVisitaField}`,
-          `visita técnica sem field_id: ${semVisitaField}`,
-        ],
-      },
-      {
-        chart: "Gráfico: Iniciados x Completos",
-        used: [
-          `início principal: dataInicioFluxo (primeiro firstTimeIn)`,
-          `FIELD_IDS.dataSolicitacao: ${FIELD_IDS.dataSolicitacao.join(", ")}`,
-          `fallback de início: dataSolicitacao`,
-          `completos: dataFinalizacaoCliente (histórico de fases)`,
-        ],
-        stats: [
-          `início via field_id: ${comDataSolicField}`,
-          `início via fallback histórico: ${comInicioFallback}`,
-          `sem data de início: ${semInicio}`,
-          `com data de finalização: ${comFinalizacao}`,
-          `sem data de finalização: ${semFinalizacao}`,
-        ],
-      },
-      {
-        chart: "Gráfico: Volume por Tipo de Demanda",
-        used: [`FIELD_IDS.tipoDemanda: ${FIELD_IDS.tipoDemanda.join(", ")}`, `fallback: heurística por etiqueta/título`],
-        stats: [
-          `classificado via field_id: ${tipoViaFieldId}`,
-          `classificado via heurística: ${tipoViaHeuristica}`,
-          `classificado como OUTROS: ${tipoOutros}`,
-        ],
-      },
-    ];
-  }, [filteredRows]);
 
   const loadCardAudit = useCallback(
     async (cardId: string, diaVisitaPlanejada?: string | null) => {
@@ -540,60 +463,6 @@ export default function Home() {
           />
 
           <DashboardBigNumbers metrics={bigNumbers} />
-
-          <Card>
-            <CardHeader>
-              <CardTitle>Debug de Field IDs (campos.json)</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-4 text-xs">
-              <div>
-                <p className="mb-2 font-medium text-foreground">Auditoria por KPI/Gráfico</p>
-                <div className="space-y-3">
-                  {chartAudit.map((item) => (
-                    <div key={item.chart} className="rounded-md border border-border bg-muted/20 p-3">
-                      <p className="font-medium text-foreground">{item.chart}</p>
-                      <p className="mt-1 text-muted-foreground">Usa: {item.used.join(" | ")}</p>
-                      <p className="mt-1 text-muted-foreground">Cobertura: {item.stats.join(" | ")}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="mb-2 font-medium text-foreground">IDs configurados por métrica</p>
-                <div className="space-y-2">
-                  {configuredDebugFields.map((item) => (
-                    <div key={item.metric}>
-                      <p className="font-medium text-foreground">{item.metric}</p>
-                      <p className="text-muted-foreground">
-                        {item.ids
-                          .map((id) => `${id}${fieldLabelById[id] ? ` (${fieldLabelById[id]})` : ""}`)
-                          .join(" | ")}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <p className="mb-2 font-medium text-foreground">IDs realmente resolvidos nos cards filtrados</p>
-                <div className="space-y-2">
-                  {resolvedDebugFields.map((item) => (
-                    <div key={item.metric}>
-                      <p className="font-medium text-foreground">{item.metric}</p>
-                      <p className="text-muted-foreground">
-                        {item.fields
-                          .map(([id, qty]) =>
-                            id === "__sem_field_id__"
-                              ? `sem_field_id (${qty})`
-                              : `${id}${fieldLabelById[id] ? ` (${fieldLabelById[id]})` : ""} (${qty})`,
-                          )
-                          .join(" | ")}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
 
           <DashboardTable
             rows={filteredRows}

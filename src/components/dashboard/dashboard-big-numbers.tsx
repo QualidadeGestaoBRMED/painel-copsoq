@@ -2,6 +2,7 @@
 
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from "recharts";
 
+import { KpiInfoTooltip } from "@/src/components/dashboard/kpi-info-tooltip";
 import { MetricCard } from "@/src/components/dashboard/metric-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
 import {
@@ -12,6 +13,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/src/components/ui/chart";
+import { KPI_DEFINITIONS } from "@/src/core/constants/kpi-definitions";
 import type { DashboardBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 
 type Props = {
@@ -20,6 +22,8 @@ type Props = {
 
 export function DashboardBigNumbers({ metrics }: Props) {
   const normalizeDemandKey = (value: string) => value.toLowerCase().replace(/\W+/g, "_");
+  const pesquisaUnavailable = metrics.pesquisaSourceStatus !== "ready";
+  const quorumUnavailable = metrics.pesquisaSourceStatus !== "ready";
 
   const monthlyConfig = {
     iniciados: {
@@ -37,8 +41,8 @@ export function DashboardBigNumbers({ metrics }: Props) {
   };
 
   const quorumData = [
-    { name: "Atingido", qtd: metrics.quorumAtingido },
-    { name: "Pendente", qtd: Math.max(metrics.quorumTotal - metrics.quorumAtingido, 0) },
+    { name: "Atingido", qtd: metrics.quorumAtingido ?? 0 },
+    { name: "Pendente", qtd: Math.max((metrics.quorumTotal ?? 0) - (metrics.quorumAtingido ?? 0), 0) },
   ];
 
   const quorumConfig = {
@@ -84,8 +88,20 @@ export function DashboardBigNumbers({ metrics }: Props) {
     <section className="space-y-3">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard>
-          <MetricCard.Title>Pesquisas ativas</MetricCard.Title>
-          <MetricCard.Value>{metrics.qtdPesquisasAtivas}</MetricCard.Value>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.pesquisasAtivas.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.pesquisasAtivas.title}
+              description={KPI_DEFINITIONS.pesquisasAtivas.definition}
+              formula={KPI_DEFINITIONS.pesquisasAtivas.formula}
+              dataSource={KPI_DEFINITIONS.pesquisasAtivas.dataSource}
+              emptyState={KPI_DEFINITIONS.pesquisasAtivas.emptyState}
+            />
+          </MetricCard.Title>
+          <MetricCard.Value>{pesquisaUnavailable ? "-" : metrics.qtdPesquisasAtivas}</MetricCard.Value>
+          {pesquisaUnavailable ? (
+            <MetricCard.Meta>{KPI_DEFINITIONS.pesquisasAtivas.emptyState}</MetricCard.Meta>
+          ) : null}
           <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-3 h-24 w-full">
             <BarChart accessibilityLayer data={pesquisasAtivasTipoData} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
               <CartesianGrid vertical={false} />
@@ -95,6 +111,7 @@ export function DashboardBigNumbers({ metrics }: Props) {
                 cursor={false}
                 content={
                   <ChartTooltipContent
+                    labelFormatter={() => "COPSOQ ativo"}
                     formatter={(value, _name, item) => [
                       `${value.toLocaleString("pt-BR")} cards`,
                       String(item.payload?.tipo ?? "Tipo"),
@@ -107,52 +124,124 @@ export function DashboardBigNumbers({ metrics }: Props) {
           </ChartContainer>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title>Cards aguardando visita externa</MetricCard.Title>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.cardsAguardandoVisita.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.cardsAguardandoVisita.title}
+              description={KPI_DEFINITIONS.cardsAguardandoVisita.definition}
+              formula={KPI_DEFINITIONS.cardsAguardandoVisita.formula}
+              dataSource={KPI_DEFINITIONS.cardsAguardandoVisita.dataSource}
+              emptyState={KPI_DEFINITIONS.cardsAguardandoVisita.emptyState}
+            />
+          </MetricCard.Title>
           <MetricCard.Value>{metrics.qtdAguardandoVisita}</MetricCard.Value>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title>TM Elaboração Laudo</MetricCard.Title>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.tmElaboracaoLaudo.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.tmElaboracaoLaudo.title}
+              description={KPI_DEFINITIONS.tmElaboracaoLaudo.definition}
+              formula={KPI_DEFINITIONS.tmElaboracaoLaudo.formula}
+              dataSource={KPI_DEFINITIONS.tmElaboracaoLaudo.dataSource}
+              emptyState={KPI_DEFINITIONS.tmElaboracaoLaudo.emptyState}
+            />
+          </MetricCard.Title>
           <MetricCard.Value>
             {metrics.tmElaboracaoLaudo ?? "-"}
             {metrics.tmElaboracaoLaudo !== null ? " dias" : ""}
           </MetricCard.Value>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title>TM Elaboração AET/AEP</MetricCard.Title>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.tmElaboracaoAetAep.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.tmElaboracaoAetAep.title}
+              description={KPI_DEFINITIONS.tmElaboracaoAetAep.definition}
+              formula={KPI_DEFINITIONS.tmElaboracaoAetAep.formula}
+              dataSource={KPI_DEFINITIONS.tmElaboracaoAetAep.dataSource}
+              emptyState={KPI_DEFINITIONS.tmElaboracaoAetAep.emptyState}
+            />
+          </MetricCard.Title>
           <MetricCard.Value>
             {metrics.tmElaboracaoAetAep ?? "-"}
             {metrics.tmElaboracaoAetAep !== null ? " dias" : ""}
           </MetricCard.Value>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title>TM Elaboração Relatório Visita Externa</MetricCard.Title>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.tmRelatorioVisita.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.tmRelatorioVisita.title}
+              description={KPI_DEFINITIONS.tmRelatorioVisita.definition}
+              formula={KPI_DEFINITIONS.tmRelatorioVisita.formula}
+              dataSource={KPI_DEFINITIONS.tmRelatorioVisita.dataSource}
+              emptyState={KPI_DEFINITIONS.tmRelatorioVisita.emptyState}
+            />
+          </MetricCard.Title>
           <MetricCard.Value>
             {metrics.tmElaboracaoRelatorioVisita ?? "-"}
             {metrics.tmElaboracaoRelatorioVisita !== null ? " dias" : ""}
           </MetricCard.Value>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title>Ciclo de vida AEP → finalização cliente</MetricCard.Title>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.cicloVidaAep.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.cicloVidaAep.title}
+              description={KPI_DEFINITIONS.cicloVidaAep.definition}
+              formula={KPI_DEFINITIONS.cicloVidaAep.formula}
+              dataSource={KPI_DEFINITIONS.cicloVidaAep.dataSource}
+              emptyState={KPI_DEFINITIONS.cicloVidaAep.emptyState}
+            />
+          </MetricCard.Title>
           <MetricCard.Value>
             {metrics.cicloVidaAep ?? "-"}
             {metrics.cicloVidaAep !== null ? " dias" : ""}
           </MetricCard.Value>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title>Ciclo de vida AET → finalização cliente</MetricCard.Title>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.cicloVidaAet.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.cicloVidaAet.title}
+              description={KPI_DEFINITIONS.cicloVidaAet.definition}
+              formula={KPI_DEFINITIONS.cicloVidaAet.formula}
+              dataSource={KPI_DEFINITIONS.cicloVidaAet.dataSource}
+              emptyState={KPI_DEFINITIONS.cicloVidaAet.emptyState}
+            />
+          </MetricCard.Title>
           <MetricCard.Value>
             {metrics.cicloVidaAet ?? "-"}
             {metrics.cicloVidaAet !== null ? " dias" : ""}
           </MetricCard.Value>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title>% Quórum atingido x total em pesquisa ativa</MetricCard.Title>
+          <MetricCard.Title className="inline-flex items-center gap-2">
+            {KPI_DEFINITIONS.quorumPesquisa.title}
+            <KpiInfoTooltip
+              title={KPI_DEFINITIONS.quorumPesquisa.title}
+              description={KPI_DEFINITIONS.quorumPesquisa.definition}
+              formula={KPI_DEFINITIONS.quorumPesquisa.formula}
+              dataSource={KPI_DEFINITIONS.quorumPesquisa.dataSource}
+              emptyState={KPI_DEFINITIONS.quorumPesquisa.emptyState}
+            />
+          </MetricCard.Title>
           <MetricCard.Value>
-            {metrics.quorumPercent}%{" "}
-            <span className="text-base text-muted-foreground">
-              ({metrics.quorumAtingido}/{metrics.quorumTotal})
-            </span>
+            {quorumUnavailable ? (
+              "-"
+            ) : (
+              <>
+                {metrics.quorumPercent}%{" "}
+                <span className="text-base text-muted-foreground">
+                  ({metrics.quorumAtingido}/{metrics.quorumTotal})
+                </span>
+              </>
+            )}
           </MetricCard.Value>
+          {quorumUnavailable ? (
+            <MetricCard.Meta>{KPI_DEFINITIONS.quorumPesquisa.emptyState}</MetricCard.Meta>
+          ) : null}
           <ChartContainer config={quorumConfig} className="mt-3 h-28 w-full">
             <BarChart accessibilityLayer data={quorumData} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
               <CartesianGrid vertical={false} />
@@ -162,7 +251,11 @@ export function DashboardBigNumbers({ metrics }: Props) {
                 cursor={false}
                 content={
                   <ChartTooltipContent
-                    formatter={(value) => [`${value.toLocaleString("pt-BR")} cards`, "Quantidade"]}
+                    labelFormatter={() => "Quórum sobre total COPSOQ"}
+                    formatter={(value, _name, item) => [
+                      `${value.toLocaleString("pt-BR")} cards`,
+                      String(item.payload?.name ?? "Quantidade"),
+                    ]}
                   />
                 }
               />
@@ -175,7 +268,16 @@ export function DashboardBigNumbers({ metrics }: Props) {
       <div className="grid gap-3 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Iniciados x Completos</CardTitle>
+            <CardTitle className="inline-flex items-center gap-2">
+              {KPI_DEFINITIONS.iniciadosCompletos.title}
+              <KpiInfoTooltip
+                title={KPI_DEFINITIONS.iniciadosCompletos.title}
+                description={KPI_DEFINITIONS.iniciadosCompletos.definition}
+                formula={KPI_DEFINITIONS.iniciadosCompletos.formula}
+                dataSource={KPI_DEFINITIONS.iniciadosCompletos.dataSource}
+                emptyState={KPI_DEFINITIONS.iniciadosCompletos.emptyState}
+              />
+            </CardTitle>
             <CardDescription>Últimos 6 meses</CardDescription>
           </CardHeader>
           <CardContent>
@@ -234,7 +336,16 @@ export function DashboardBigNumbers({ metrics }: Props) {
 
         <Card className="flex flex-col">
           <CardHeader className="items-center pb-0">
-            <CardTitle>Volume por Tipo de Demanda</CardTitle>
+            <CardTitle className="inline-flex items-center gap-2">
+              {KPI_DEFINITIONS.volumeTipoDemanda.title}
+              <KpiInfoTooltip
+                title={KPI_DEFINITIONS.volumeTipoDemanda.title}
+                description={KPI_DEFINITIONS.volumeTipoDemanda.definition}
+                formula={KPI_DEFINITIONS.volumeTipoDemanda.formula}
+                dataSource={KPI_DEFINITIONS.volumeTipoDemanda.dataSource}
+                emptyState={KPI_DEFINITIONS.volumeTipoDemanda.emptyState}
+              />
+            </CardTitle>
             <CardDescription>AEP, AET, RDT, Mapeamento e Outros</CardDescription>
           </CardHeader>
           <CardContent className="flex-1 pb-0">

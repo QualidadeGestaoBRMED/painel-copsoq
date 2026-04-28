@@ -1,4 +1,5 @@
 import {
+  COPSOQ_ACTIVE_PHASE_HINTS,
   COPSOQ_PIPE_ID,
   QUERY_CARD_HISTORY,
   QUERY_DETAILS,
@@ -123,16 +124,31 @@ export async function fetchPipePhases(pipeId: string) {
 }
 
 export async function fetchCopsoqActiveCards() {
-  const phases = await fetchPipePhases(COPSOQ_PIPE_ID);
-  const activePhases = phases.filter((phase) => {
-    const name = String(phase.name ?? "")
+  const normalizePhaseText = (value: string) =>
+    value
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase();
-    return name.includes("em pesquisa") || name.includes("checklist");
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "");
+
+  const normalizedHints = COPSOQ_ACTIVE_PHASE_HINTS.map((hint) => normalizePhaseText(hint));
+  const phases = await fetchPipePhases(COPSOQ_PIPE_ID);
+  const activePhases = phases.filter((phase) => {
+    const normalizedPhaseName = normalizePhaseText(String(phase.name ?? ""));
+    return normalizedHints.some((hint) => normalizedPhaseName.includes(hint));
   });
 
   const batches = await Promise.all(activePhases.map((phase) => fetchAllCardsByPhase(phase.id)));
+  const dedup = new Map<string, CardNode>();
+  batches.flat().forEach((card) => {
+    if (!dedup.has(card.id)) dedup.set(card.id, card);
+  });
+  return Array.from(dedup.values());
+}
+
+export async function fetchCopsoqCards() {
+  const phases = await fetchPipePhases(COPSOQ_PIPE_ID);
+  const batches = await Promise.all(phases.map((phase) => fetchAllCardsByPhase(phase.id)));
   const dedup = new Map<string, CardNode>();
   batches.flat().forEach((card) => {
     if (!dedup.has(card.id)) dedup.set(card.id, card);

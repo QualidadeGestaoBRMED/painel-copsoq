@@ -20,9 +20,9 @@ export function DashboardHeader({ connection, loading, syncLabel, onSync }: Prop
             className="h-10 w-auto sm:h-11"
           />
           <div className="min-w-0 sm:pl-2">
-            <p className="text-lg font-semibold text-foreground sm:text-xl">Comando Operacional NR-01</p>
+            <p className="text-lg font-semibold text-foreground sm:text-xl">Painel NR-01</p>
             <p className="text-sm text-muted-foreground">
-              Gestão por exceção com rastreabilidade total e auditoria de prazos.
+              Gestão por exceção com rastreabilidade.
             </p>
           </div>
         </div>

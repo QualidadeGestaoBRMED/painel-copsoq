@@ -3,6 +3,7 @@ export type Primitive = string | null;
 export type CardNode = {
   id: string;
   title: string;
+  current_phase?: { name: string | null } | null;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
   parent_relations?: { cards: Array<{ id: string }> } | null;
 };

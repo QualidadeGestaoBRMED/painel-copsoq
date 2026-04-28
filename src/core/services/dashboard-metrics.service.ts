@@ -1,6 +1,20 @@
 import { isFilled, normalizeText } from "@/src/core/services/pipefy-row.service";
 import type { DashboardRow } from "@/src/types/dashboard";
 
+type PesquisaCounts = {
+  AEP: number;
+  AET: number;
+  PSICOSSOCIAL: number;
+};
+
+export type PesquisaMetricsSnapshot = {
+  status: "ready" | "degraded";
+  total: number;
+  porTipo: PesquisaCounts;
+  quorumAtingido: number;
+  quorumTotal: number;
+};
+
 function avgNumbers(values: Array<number | null | undefined>) {
   const valid = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   if (!valid.length) return null;
@@ -30,25 +44,18 @@ function lastMonths(amount: number) {
 
 export function calculateBigNumbers(
   rows: DashboardRow[],
-  pesquisaSnapshot?: { total: number; porTipo: { AEP: number; AET: number; PSICOSSOCIAL: number } } | null,
+  pesquisaSnapshot?: PesquisaMetricsSnapshot | null,
 ) {
   const rowsEmElaboracao = rows.filter(
     (row) =>
       (row.tipoDemanda === "AEP" || row.tipoDemanda === "AET") &&
       !row.operational.stepper.some((step) => step.key === "pgr" && step.status === "concluido"),
   );
-  const pesquisasAtivas = rows.filter((row) => {
-    const statusFilho = normalizeText(row.statusCopsoq);
-    if (statusFilho.includes("em pesquisa") || statusFilho.includes("checklist")) return true;
-
-    // Fallback conservador: quando não vem fase do filho, usa a fase atual do card.
-    const statusCard = normalizeText(row.faseAtual);
-    return statusCard.includes("em pesquisa") || statusCard.includes("checklist");
-  });
-  const pesquisasAtivasPorTipo = {
-    AEP: pesquisasAtivas.filter((row) => row.tipoDemanda === "AEP").length,
-    AET: pesquisasAtivas.filter((row) => row.tipoDemanda === "AET").length,
-    "PSICOSSOCIAL": pesquisasAtivas.filter((row) => row.tipoDemanda === "MAPEAMENTO PSIC.").length,
+  const pesquisaStatus = pesquisaSnapshot?.status ?? "degraded";
+  const pesquisasAtivasPorTipo: PesquisaCounts = pesquisaSnapshot?.porTipo ?? {
+    AEP: 0,
+    AET: 0,
+    PSICOSSOCIAL: 0,
   };
   const cardsAguardandoVisita = rows.filter((row) => {
     const fase = normalizeText(row.faseAtual);
@@ -74,8 +81,8 @@ export function calculateBigNumbers(
     OUTROS: rows.filter((row) => row.tipoDemanda === "OUTROS").length,
   };
 
-  const quorumAtingido = pesquisasAtivas.filter((row) => row.quorumAtingido === true).length;
-  const quorumTotal = pesquisasAtivas.length;
+  const quorumAtingido = pesquisaSnapshot?.quorumAtingido ?? 0;
+  const quorumTotal = pesquisaSnapshot?.quorumTotal ?? 0;
   const quorumPercent = quorumTotal > 0 ? Math.round((quorumAtingido / quorumTotal) * 100) : 0;
   const monthlyWindow = lastMonths(6);
   const iniciadosPorMes = rows.reduce<Record<string, number>>((acc, row) => {
@@ -97,18 +104,19 @@ export function calculateBigNumbers(
   }));
 
   return {
+    pesquisaSourceStatus: pesquisaStatus,
     qtdAepOuAtsElaboracao: rowsEmElaboracao.length,
-    qtdPesquisasAtivas: pesquisaSnapshot?.total ?? pesquisasAtivas.length,
-    pesquisasAtivasPorTipo: pesquisaSnapshot?.porTipo ?? pesquisasAtivasPorTipo,
+    qtdPesquisasAtivas: pesquisaStatus === "ready" ? (pesquisaSnapshot?.total ?? 0) : null,
+    pesquisasAtivasPorTipo,
     qtdAguardandoVisita: cardsAguardandoVisita.length,
     tmElaboracaoLaudo: avgNumbers(rows.map((row) => row.tmElaboracaoLaudoDias)),
     tmElaboracaoAetAep: avgNumbers(rows.map((row) => row.tmElaboracaoAetAepDias)),
     tmElaboracaoRelatorioVisita: avgNumbers(rows.map((row) => row.tmElaboracaoRelatorioVisitaDias)),
     cicloVidaAep: avgNumbers(rows.map((row) => row.cicloAepFinalizadoDias)),
     cicloVidaAet: avgNumbers(rows.map((row) => row.cicloAetFinalizadoDias)),
-    quorumAtingido,
-    quorumTotal,
-    quorumPercent,
+    quorumAtingido: pesquisaStatus === "ready" ? quorumAtingido : null,
+    quorumTotal: pesquisaStatus === "ready" ? quorumTotal : null,
+    quorumPercent: pesquisaStatus === "ready" ? quorumPercent : null,
     volumeTipoAnalise,
     volumeTipoDemanda,
     fluxoMensal,
