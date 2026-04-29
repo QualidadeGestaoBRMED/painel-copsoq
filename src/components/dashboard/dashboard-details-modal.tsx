@@ -192,7 +192,7 @@ function UnifiedFlow({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bool
           <strong className="text-foreground">COPSOQ:</strong> {demand.currentCopsoqPhase ?? "-"}
         </p>
         <p>
-          <strong className="text-foreground">Origem:</strong> {demand.planned ? "tipo de serviço do card pai" : "evidência encontrada"}
+          <strong className="text-foreground">Origem:</strong> {demand.planned ? "tipo de serviço do card" : "evidência encontrada"}
         </p>
       </div>
     </div>
@@ -284,7 +284,7 @@ export function DashboardDetailsModal({
             <CardContent className="p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Serviço</p>
               <p className="mt-1 text-lg font-semibold">{flowTree?.servicePackageLabel ?? selected.servicePackageLabel}</p>
-              <p className="text-xs text-muted-foreground">Definido pelo card pai ({flowTree?.servicePackageSource ?? selected.servicePackageSource}).</p>
+              <p className="text-xs text-muted-foreground">Definido pelo card ({flowTree?.servicePackageSource ?? selected.servicePackageSource}).</p>
             </CardContent>
           </Card>
           <Card className="shadow-none">
@@ -340,7 +340,7 @@ export function DashboardDetailsModal({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="font-semibold">{flowTree?.title ?? selected.empresa}</p>
-                    {rootCardId ? <IdLink label="Card avô" id={rootCardId} /> : null}
+                    {rootCardId ? <IdLink label="Card" id={rootCardId} /> : null}
                   </div>
                   <p className="text-xs text-muted-foreground">
                     Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} - Ativos ADM/OP: {selected.ativosAdm || "-"} /{" "}
@@ -363,7 +363,7 @@ export function DashboardDetailsModal({
                                   {index + 1}
                                 </span>
                                 <CardTitle className="text-base">{demand.label}</CardTitle>
-                                {demand.executionCardIds[0] ? <IdLink label="Card filho" id={demand.executionCardIds[0]} /> : null}
+                                {demand.executionCardIds[0] ? <IdLink label="Card" id={demand.executionCardIds[0]} /> : null}
                                 <Badge variant={badgeVariant(demand.status, blocked)}>
                                   {blocked ? "COPSOQ bloqueando" : statusLabel(demand.status)}
                                 </Badge>
