@@ -110,13 +110,23 @@ Arquivos principais:
 
 Somente cards com essa combinação entram no dashboard.
 
-## 4.3 Reconhecimento de tipo de demanda
-No dashboard, `tipoDemanda` é inferido por heurística com base em campos/tags/título:
+## 4.3 Reconhecimento de tipo de serviço e tipo de demanda
+No dashboard, o **tipo de serviço do card pai** é a fonte primária para desenhar a jornada:
+- se o card pai indicar `AEP + AET`, a leitura vira um pacote sequencial `AEP -> AET`;
+- se indicar apenas `AET`, a jornada nasce como `AET`;
+- se indicar `RDT`, `Mapeamento Psicossocial` ou `PGR`, a trilha correspondente é criada;
+- se o card pai não tiver valor inequívoco, o painel usa campos/tags/título como fallback.
+
+Essa distinção evita que o pipe COPSOQ ou um card filho "redesenhe" o processo sozinho. Os filhos entram como evidência de execução dentro da jornada contratada no card pai.
+
+O `tipoDemanda` de cada linha continua sendo inferido por heurística com base em campos/tags/título:
 - `AEP`
 - `AET` (inclui alias ATS)
 - `RDT` (inclui ERD)
 - `MAPEAMENTO PSIC.`
 - `OUTROS`
+
+Para o campo ambíguo `servi_o_solicitado_aet_aep`, o painel considera primeiro o **valor preenchido**. O ID do campo, por conter AEP e AET no nome, não é suficiente para declarar pacote quando o valor preenchido diz apenas `AET`.
 
 ## 4.4 COPSOQ e quórum
 O painel tenta localizar card filho COPSOQ por:

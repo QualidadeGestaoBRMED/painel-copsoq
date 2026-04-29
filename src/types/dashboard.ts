@@ -134,6 +134,9 @@ export type DashboardRow = {
   cicloAetFinalizadoDias: number | null;
   tipoAnalise: string | null;
   tipoDemanda: Exclude<FlowDemandType, "PGR">;
+  serviceDemandTypes: FlowDemandType[];
+  servicePackageLabel: string;
+  servicePackageSource: string;
   phasesHistory: PhaseHistory[];
   nr1Milestones: Nr1Milestones;
   debugFields: Array<{
@@ -184,6 +187,7 @@ export type Nr1FlowDemand = {
   type: FlowDemandType;
   label: string;
   status: FlowStageStatus;
+  planned: boolean;
   roadmapStages: Nr1FlowStage[];
   copsoqStages: Nr1FlowStage[];
   currentRoadmapPhase: string | null;
@@ -196,6 +200,8 @@ export type Nr1FlowTree = {
   title: string;
   group: string | null;
   leadTimeDays: number;
+  servicePackageLabel: string;
+  servicePackageSource: string;
   demands: Nr1FlowDemand[];
 };
 

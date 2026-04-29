@@ -1,9 +1,25 @@
 import { useMemo } from "react";
 
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/src/components/ui/accordion";
+import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
+import { Badge } from "@/src/components/ui/badge";
 import { Button } from "@/src/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { Progress } from "@/src/components/ui/progress";
 import { cn } from "@/src/lib/utils";
-import type { AuditData, DashboardRow, FlowStageStatus, Nr1FlowTree } from "@/src/types/dashboard";
+import type {
+  AuditData,
+  DashboardRow,
+  FlowStageStatus,
+  Nr1FlowDemand,
+  Nr1FlowStage,
+  Nr1FlowTree,
+} from "@/src/types/dashboard";
 
 type Props = {
   selected: DashboardRow | null;
@@ -14,12 +30,6 @@ type Props = {
   formatDays: (value: number | null) => string;
   flowTree: Nr1FlowTree | null;
 };
-
-function phaseChipClass(state: FlowStageStatus) {
-  if (state === "done") return "border-primary/40 bg-primary/10 text-primary";
-  if (state === "current") return "border-secondary/50 bg-secondary/20 text-foreground";
-  return "border-border bg-muted text-muted-foreground";
-}
 
 function statusLabel(status: FlowStageStatus) {
   if (status === "done") return "concluído";
@@ -33,10 +43,145 @@ function stageDotClass(status: FlowStageStatus) {
   return "border-border bg-card";
 }
 
-function stageTextClass(status: FlowStageStatus) {
-  if (status === "done") return "text-primary";
-  if (status === "current") return "text-foreground";
-  return "text-muted-foreground";
+function badgeVariant(status: FlowStageStatus, blocked = false): "default" | "secondary" | "muted" | "destructive" {
+  if (blocked) return "destructive";
+  if (status === "done") return "default";
+  if (status === "current") return "secondary";
+  return "muted";
+}
+
+function isCopsoqBlocking(demand: Nr1FlowDemand) {
+  const phase = (demand.currentCopsoqPhase ?? "").toLowerCase();
+  return Boolean(demand.copsoqCount > 0 && phase && !phase.includes("final"));
+}
+
+function demandSummary(demand: Nr1FlowDemand) {
+  const roadmap = demand.currentRoadmapPhase ?? "sem fase Roadmap atual";
+  const copsoq = demand.copsoqCount > 0 ? (demand.currentCopsoqPhase ?? "sem fase atual") : "sem card COPSOQ";
+  return `Roadmap: ${roadmap} - COPSOQ: ${copsoq}`;
+}
+
+function CopsoqInline({ stages }: { stages: Nr1FlowStage[] }) {
+  if (!stages.length) return <p className="mt-2 text-[11px] text-muted-foreground">Sem COPSOQ vinculado.</p>;
+
+  return (
+    <div className="rounded-md border border-border bg-background/70 p-3">
+      <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">COPSOQ</p>
+      <Accordion className="space-y-1.5">
+        {stages.map((stage, index) => (
+          <AccordionItem key={stage.id} value={stage.id}>
+            <div className="relative pl-6">
+              {index < stages.length - 1 ? <span className="absolute left-[7px] top-6 h-[calc(100%-0.5rem)] w-px bg-border" /> : null}
+              <span className={cn("absolute left-0 top-2.5 h-3.5 w-3.5 rounded-full border-2 border-card", stageDotClass(stage.status))} />
+              <div className={cn("rounded-md border", stageRowClass(stage.status))}>
+                <AccordionTrigger className="px-2.5 py-1.5">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold">{stage.label}</span>
+                    <Badge variant={badgeVariant(stage.status)}>{statusLabel(stage.status)}</Badge>
+                    {stage.days !== null ? <span className="text-[11px] text-muted-foreground">{stage.days} dias</span> : null}
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent className="px-2.5 pb-2 pt-0">
+                  <div className="rounded-md border border-border bg-card px-2 py-1.5 text-[11px] text-muted-foreground">
+                    <p>
+                      <strong className="text-foreground">Status:</strong> {statusLabel(stage.status)}
+                    </p>
+                    <p>
+                      <strong className="text-foreground">Tempo:</strong> {stage.days !== null ? `${stage.days} dias` : "-"}
+                    </p>
+                  </div>
+                </AccordionContent>
+              </div>
+            </div>
+          </AccordionItem>
+        ))}
+      </Accordion>
+    </div>
+  );
+}
+
+function stageRowClass(status: FlowStageStatus, blocked = false) {
+  if (blocked) return "border-destructive/40 bg-destructive/10";
+  if (status === "done") return "border-primary/30 bg-primary/10";
+  if (status === "current") return "border-secondary/50 bg-secondary/20";
+  return "border-border bg-background";
+}
+
+function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: boolean }) {
+  return (
+    <Accordion className="space-y-2">
+      {demand.roadmapStages.map((stage, index) => {
+        const stageBlocked = blocked && stage.id === "pesquisa";
+        return (
+          <AccordionItem key={stage.id} value={stage.id}>
+            <div className="relative pl-8">
+              {index < demand.roadmapStages.length - 1 ? (
+                <span className="absolute left-[11px] top-8 h-[calc(100%-1rem)] w-px bg-border" />
+              ) : null}
+              <span className={cn("absolute left-0 top-3 h-5 w-5 rounded-full border-4 border-card", stageDotClass(stage.status))} />
+              <div className={cn("rounded-md border", stageRowClass(stage.status, stageBlocked))}>
+                <AccordionTrigger className="px-3 py-2">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold">{stage.label}</span>
+                    <Badge variant={badgeVariant(stage.status, stageBlocked)}>
+                      {stageBlocked ? "bloqueado" : statusLabel(stage.status)}
+                    </Badge>
+                    {stage.days !== null ? <span className="text-xs text-muted-foreground">{stage.days} dias</span> : null}
+                  </div>
+                </AccordionTrigger>
+                <AccordionContent className="px-3 pb-3 pt-0">
+                  <div className="rounded-md border border-border bg-card p-3 text-xs">
+                    <div className="grid gap-2 text-muted-foreground sm:grid-cols-3">
+                      <p>
+                        <strong className="text-foreground">Etapa:</strong> {stage.label}
+                      </p>
+                      <p>
+                        <strong className="text-foreground">Status:</strong> {stageBlocked ? "bloqueado" : statusLabel(stage.status)}
+                      </p>
+                      <p>
+                        <strong className="text-foreground">Tempo:</strong> {stage.days !== null ? `${stage.days} dias` : "-"}
+                      </p>
+                    </div>
+                    {stageBlocked ? (
+                      <p className="mt-2 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1 text-destructive">
+                        A pesquisa COPSOQ ainda segura o avanço deste ramo.
+                      </p>
+                    ) : null}
+                    {stage.id === "pesquisa" ? <div className="mt-3"><CopsoqInline stages={demand.copsoqStages} /></div> : null}
+                  </div>
+                </AccordionContent>
+              </div>
+            </div>
+          </AccordionItem>
+        );
+      })}
+    </Accordion>
+  );
+}
+
+function UnifiedFlow({ demand, blocked }: { demand: Nr1FlowDemand; blocked: boolean }) {
+  return (
+    <div className="space-y-3">
+      <StageTimeline demand={demand} blocked={blocked} />
+      <div className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
+        <p>
+          <strong className="text-foreground">Roadmap:</strong> {demand.currentRoadmapPhase ?? "-"}
+        </p>
+        <p>
+          <strong className="text-foreground">COPSOQ:</strong> {demand.currentCopsoqPhase ?? "-"}
+        </p>
+        <p>
+          <strong className="text-foreground">Origem:</strong> {demand.planned ? "tipo de serviço do card pai" : "evidência encontrada"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function quorumProgress(row: DashboardRow) {
+  if (row.quorumAtingido === true) return { value: 100, label: "Quórum atingido" };
+  if (row.quorumAtingido === false) return { value: 0, label: "Quórum pendente" };
+  return { value: 0, label: "Quórum sem base no vínculo atual" };
 }
 
 export function DashboardDetailsModal({
@@ -52,10 +197,8 @@ export function DashboardDetailsModal({
     selected?.nr1Milestones.slaAtualDias !== null &&
     selected?.nr1Milestones.slaAtualLimiteDias !== null &&
     (selected?.nr1Milestones.slaAtualDias ?? 0) > (selected?.nr1Milestones.slaAtualLimiteDias ?? 0);
-  const slaBoxClass = slaExceeded
-    ? "border-destructive/40 bg-destructive/10 text-destructive"
-    : "border-primary/30 bg-primary/10 text-primary";
   const slaLabel = slaExceeded ? "SLA estourado" : "Dentro do SLA atual";
+  const quorum = selected ? quorumProgress(selected) : { value: 0, label: "-" };
 
   const attentionItems = useMemo(() => {
     if (!selected) return [];
@@ -72,7 +215,7 @@ export function DashboardDetailsModal({
       list.push("Visita externa obrigatória ainda não realizada.");
     }
     if (selected.nr1Milestones.visitaRealizada && !selected.nr1Milestones.laudoEmitido) {
-      list.push("Visita já ocorreu, mas laudo ainda não foi emitido.");
+      list.push("Visita já ocorreu ou relatório foi anexado, mas o laudo final ainda não foi emitido.");
     }
     if (list.length === 0) list.push("Fluxo sem bloqueio imediato. Manter monitoramento de rotina.");
     return list;
@@ -86,12 +229,20 @@ export function DashboardDetailsModal({
       .slice(0, 4);
   }, [selectedAudit]);
 
+  const defaultOpenDemands = useMemo(() => {
+    const demands = flowTree?.demands ?? [];
+    const open = demands.filter((demand) => demand.status === "current" || demand.planned).map((demand) => demand.type);
+    return open.length > 0 ? open : demands.slice(0, 1).map((demand) => demand.type);
+  }, [flowTree]);
+
   if (!selected) return null;
+
+  const alertVariant = slaExceeded ? "destructive" : selected.nr1Milestones.copsoqPendente ? "warning" : "default";
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="h-auto max-h-[88vh] w-full max-w-[1200px] overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg"
+        className="h-auto max-h-[88vh] w-full max-w-[1180px] overflow-y-auto rounded-lg border border-border bg-card p-4 text-card-foreground shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -104,124 +255,116 @@ export function DashboardDetailsModal({
           </Button>
         </div>
 
-        <div className="grid gap-3 lg:grid-cols-3">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Dados do Cliente</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1 text-sm">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <Card className="shadow-none">
+            <CardContent className="p-3">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Serviço</p>
+              <p className="mt-1 text-lg font-semibold">{flowTree?.servicePackageLabel ?? selected.servicePackageLabel}</p>
+              <p className="text-xs text-muted-foreground">Definido pelo card pai ({flowTree?.servicePackageSource ?? selected.servicePackageSource}).</p>
+            </CardContent>
+          </Card>
+          <Card className="shadow-none">
+            <CardContent className="grid grid-cols-2 gap-2 p-3 text-sm">
               <p><strong>Tier:</strong> {selected.tier || "-"}</p>
               <p><strong>Squad:</strong> {selected.squad || "-"}</p>
-              <p><strong>Gestor da Conta:</strong> {selected.gestorConta}</p>
-              <p><strong>Responsável:</strong> {selected.responsavelElaboracao || "-"}</p>
-              <p><strong>Ativos ADM/OP:</strong> {selected.ativosAdm || "-"} / {selected.ativosOp || "-"}</p>
-              <p><strong>Lead Time:</strong> {selected.leadTimeTotalDays} dias</p>
+              <p className="col-span-2"><strong>Gestor:</strong> {selected.gestorConta}</p>
+              <p className="col-span-2"><strong>Responsável:</strong> {selected.responsavelElaboracao || "-"}</p>
+            </CardContent>
+          </Card>
+          <Card className="shadow-none">
+            <CardContent className="space-y-1 p-3 text-sm">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Estado atual</p>
+              <p><strong>Roadmap:</strong> {selected.faseAtual || "-"}</p>
+              <p><strong>COPSOQ:</strong> {selected.statusCopsoq || "Sem vínculo"}</p>
+              <p className="text-xs text-muted-foreground">Lead time: {flowTree?.leadTimeDays ?? selected.leadTimeTotalDays} dias</p>
+            </CardContent>
+          </Card>
+          <Alert variant={alertVariant} className="flex flex-col justify-center">
+            <AlertTitle>{slaLabel}</AlertTitle>
+            <AlertDescription>
               <p>
-                <strong>Quadro NR1:</strong>{" "}
-                {selected.quadroAtivosNr1 ? (
-                  <a className="text-primary underline" href={selected.quadroAtivosNr1} target="_blank" rel="noreferrer">
-                    Abrir
-                  </a>
-                ) : "-"}
+                SLA: {selected.nr1Milestones.slaAtualDias ?? "-"} / {selected.nr1Milestones.slaAtualLimiteDias ?? "-"} dias úteis
               </p>
-            </CardContent>
-          </Card>
-
-          <Card className="lg:col-span-2">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Árvore do Processo</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <div className={cn("rounded-md border px-3 py-2 text-sm", slaBoxClass)}>
-                <p className="font-semibold">{slaLabel}</p>
-                {selected.nr1Milestones.slaAtualLimiteDias !== null ? (
-                  <p className="text-xs">
-                    SLA atual: {selected.nr1Milestones.slaAtualDias ?? "-"} / {selected.nr1Milestones.slaAtualLimiteDias} dias úteis
-                  </p>
-                ) : (
-                  <p className="text-xs">SLA atual sem marco suficiente para cálculo.</p>
-                )}
-              </div>
-
-              <div className="rounded-md border border-border bg-muted/20 px-3 py-2 text-sm">
-                <p>
-                  <strong>Roadmap NR-01:</strong> {selected.faseAtual || "-"} ({formatDays(selected.agingDias)})
-                </p>
-                <p className="mt-1">
-                  <strong>COPSOQ:</strong> {selected.statusCopsoq || "Sem vínculo encontrado"}
-                </p>
-              </div>
-
-              <div className="rounded-md border border-border bg-background p-3">
-                <div className="flex items-start gap-3">
-                  <span className="mt-1 h-3 w-3 rounded-full border border-primary bg-primary" />
-                  <div>
-                    <p className="font-semibold">{flowTree?.title ?? selected.empresa}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} · Lead time consolidado:{" "}
-                      {flowTree?.leadTimeDays ?? selected.leadTimeTotalDays} dias
-                    </p>
-                  </div>
-                </div>
-
-                <div className="ml-1.5 mt-3 space-y-3 border-l border-border pl-5">
-                  {(flowTree?.demands ?? []).map((demand) => (
-                    <div key={demand.type} className="relative">
-                      <span className="absolute -left-[27px] top-3 h-px w-5 bg-border" />
-                      <span className={cn("absolute -left-[31px] top-2 h-2.5 w-2.5 rounded-full border", stageDotClass(demand.status))} />
-                      <div className="rounded-md border border-border bg-muted/20 p-3">
-                        <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-                          <div>
-                            <p className="font-semibold">{demand.label}</p>
-                            <p className="text-xs text-muted-foreground">
-                              Roadmap: {demand.currentRoadmapPhase ?? "-"} · COPSOQ: {demand.currentCopsoqPhase ?? "-"}
-                            </p>
-                          </div>
-                          <span className={cn("rounded-md border px-2 py-1 text-xs", phaseChipClass(demand.status))}>
-                            {statusLabel(demand.status)}
-                          </span>
-                        </div>
-
-                        <div className="grid gap-3 lg:grid-cols-[1fr_0.9fr]">
-                          <div className="space-y-2">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Roadmap</p>
-                            <div className="space-y-1.5">
-                              {demand.roadmapStages.map((stage, idx) => (
-                                <div key={stage.id} className="grid grid-cols-[14px_1fr_auto] items-center gap-2 text-xs">
-                                  <span className={cn("h-2.5 w-2.5 rounded-full border", stageDotClass(stage.status))} />
-                                  <span className={cn("truncate", stageTextClass(stage.status))}>{stage.label}</span>
-                                  <span className="text-muted-foreground">{idx + 1}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="space-y-2 border-l border-border pl-3">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                              Pesquisa COPSOQ
-                            </p>
-                            {demand.copsoqCount > 0 ? (
-                              <div className="space-y-1.5">
-                                {demand.copsoqStages.map((stage) => (
-                                  <div key={stage.id} className="grid grid-cols-[14px_1fr] items-center gap-2 text-xs">
-                                    <span className={cn("h-2.5 w-2.5 rounded-full border", stageDotClass(stage.status))} />
-                                    <span className={cn("truncate", stageTextClass(stage.status))}>{stage.label}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <p className="text-xs text-muted-foreground">Sem card COPSOQ vinculado a este ramo.</p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+              <p>{quorum.label}</p>
+              {selected.statusCopsoq ? <Progress className="mt-2" value={quorum.value} /> : null}
+            </AlertDescription>
+          </Alert>
         </div>
+
+        <Card className="mt-3">
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle className="text-base">Roadmap unificado</CardTitle>
+                <CardDescription>
+                  Uma jornada por empresa. O COPSOQ aparece dentro do passo Pesquisa, sem virar um segundo processo concorrente.
+                </CardDescription>
+              </div>
+              {selected.quadroAtivosNr1 ? (
+                <Button variant="outline" size="sm" asChild>
+                  <a href={selected.quadroAtivosNr1} target="_blank" rel="noreferrer">
+                    Quadro NR1
+                  </a>
+                </Button>
+              ) : null}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="rounded-md border border-border bg-muted/20 p-3">
+              <div className="mb-3 flex items-start gap-3">
+                <span className="mt-1 h-3 w-3 rounded-full border border-primary bg-primary" />
+                <div>
+                  <p className="font-semibold">{flowTree?.title ?? selected.empresa}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} - Ativos ADM/OP: {selected.ativosAdm || "-"} /{" "}
+                    {selected.ativosOp || "-"}
+                  </p>
+                </div>
+              </div>
+
+              <Accordion key={selected.id} defaultValue={defaultOpenDemands} className="space-y-3">
+                {(flowTree?.demands ?? []).map((demand, index) => {
+                  const blocked = isCopsoqBlocking(demand);
+                  return (
+                    <AccordionItem key={demand.type} value={demand.type} disabled={demand.status === "pending" && !demand.planned}>
+                      <Card className={cn("overflow-hidden rounded-md shadow-none", blocked && "border-l-4 border-l-destructive")}>
+                        <CardHeader className="bg-background p-3">
+                          <AccordionTrigger>
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-muted text-xs font-semibold">
+                                  {index + 1}
+                                </span>
+                                <CardTitle className="text-base">{demand.label}</CardTitle>
+                                <Badge variant={badgeVariant(demand.status, blocked)}>
+                                  {blocked ? "COPSOQ bloqueando" : statusLabel(demand.status)}
+                                </Badge>
+                                {demand.planned ? <Badge variant="outline">previsto no serviço</Badge> : <Badge variant="muted">evidência</Badge>}
+                              </div>
+                              <CardDescription className="text-xs">{demandSummary(demand)}</CardDescription>
+                            </div>
+                          </AccordionTrigger>
+                        </CardHeader>
+                        <AccordionContent className="px-3 pb-3 pt-0">
+                          {blocked ? (
+                            <Alert variant="destructive" className="mb-3">
+                              <AlertTitle>Atenção neste ramo</AlertTitle>
+                              <AlertDescription>
+                                A pesquisa COPSOQ ainda segura o avanço do Roadmap. {quorum.label}.
+                                <Progress className="mt-2" value={quorum.value} />
+                              </AlertDescription>
+                            </Alert>
+                          ) : null}
+                          <UnifiedFlow demand={demand} blocked={blocked} />
+                        </AccordionContent>
+                      </Card>
+                    </AccordionItem>
+                  );
+                })}
+              </Accordion>
+            </div>
+          </CardContent>
+        </Card>
 
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
           <Card>
@@ -253,7 +396,7 @@ export function DashboardDetailsModal({
                     historyHighlights.map((item) => (
                       <div key={`${item.phaseName}-${item.firstTimeIn ?? "na"}`} className="rounded-md border border-border bg-muted/20 px-3 py-2">
                         <p className="font-medium">{item.phaseName}{item.isCurrent ? " (Atual)" : ""}</p>
-                        <p className="text-xs text-muted-foreground">{item.days} dias</p>
+                        <p className={cn("text-xs", item.isCurrent ? "text-foreground" : "text-muted-foreground")}>{item.days} dias</p>
                       </div>
                     ))
                   ) : (

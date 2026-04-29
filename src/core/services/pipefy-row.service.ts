@@ -5,7 +5,7 @@ import {
   FIELD_IDS,
   NR1_SLA_DAYS,
 } from "@/src/core/constants/pipefy.constants";
-import { inferRoadmapTipoDemanda } from "@/src/core/services/demand-classification.service";
+import { inferRoadmapServicePlan, inferRoadmapTipoDemanda } from "@/src/core/services/demand-classification.service";
 import type {
   AuditData,
   CardDetails,
@@ -534,6 +534,10 @@ export function buildDashboardRow(
     fields: parentRawFields,
   });
   const tipoDemanda: DashboardRow["tipoDemanda"] = inferredTipo === "PGR" ? "OUTROS" : inferredTipo;
+  const servicePlan = inferRoadmapServicePlan({
+    title: details?.title || card.title,
+    fields: parentRawFields,
+  });
 
   const relatorioAep = pickField(parentMap, FIELD_IDS.relatorioAep);
   const laudoFinal = laudoFinalResolved?.value ?? relatorioAep;
@@ -567,7 +571,8 @@ export function buildDashboardRow(
   const aepAtrasado = Boolean(dueDate) && !isFilled(laudoFinal) && (dueDate?.getTime() ?? 0) < Date.now();
 
   const kickoffDone = isFilled(dataSolicitacao);
-  const visitaDone = isFilled(visitaTecnica);
+  const visitaRealizadaPorRelatorio = isFilled(relatorioAep);
+  const visitaDone = isFilled(visitaTecnica) || visitaRealizadaPorRelatorio;
   const pesquisaDone = quorumAtingido === true;
   const laudoDone = isFilled(laudoFinal);
   const pgrDone = isFilled(pgrAprovado);
@@ -720,7 +725,7 @@ export function buildDashboardRow(
       source: visitaTecnicaResolved?.source ?? "default",
       fieldId: visitaTecnicaResolved?.fieldId,
       fieldLabel: visitaTecnicaResolved?.fieldLabel,
-      value: visitaTecnica || "-",
+      value: visitaTecnica || (visitaRealizadaPorRelatorio ? "Confirmada por anexo de relatório elaborado" : "-"),
     },
     {
       metric: "Visita Obrigatória",
@@ -819,6 +824,9 @@ export function buildDashboardRow(
     cicloAetFinalizadoDias,
     tipoAnalise,
     tipoDemanda,
+    serviceDemandTypes: servicePlan.demands,
+    servicePackageLabel: servicePlan.label,
+    servicePackageSource: servicePlan.source,
     phasesHistory: details?.phases_history ?? [],
     nr1Milestones: {
       visitaObrigatoria,

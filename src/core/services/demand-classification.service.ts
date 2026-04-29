@@ -23,6 +23,27 @@ const PSIC_FIELD_IDS = new Set([
 ]);
 const RDT_FIELD_IDS = new Set(["servi_o_solicitado_rdt"]);
 const PGR_FIELD_IDS = new Set(["servi_o_solicitado_pgr"]);
+const SERVICE_FIELD_IDS = new Set([
+  "servi_o_solicitado_aet_aep",
+  "servi_o_solicitado_rdt",
+  "servi_o_solicitado_mapeamento_psicossocial_nr1",
+  "servi_o_solicitado_pgr",
+  "servi_o_que_ser_executado",
+  "tipo_de_tipo",
+  "tipo_de_demanda",
+  "tipo",
+  "tipo_de_documento_secundario",
+  "etiqueta_de_servi_o",
+  "etiqueta_de_checklist",
+]);
+
+const DEMAND_ORDER: FlowDemandType[] = ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"];
+
+export type RoadmapServicePlan = {
+  demands: FlowDemandType[];
+  label: string;
+  source: string;
+};
 
 export function normalizeClassText(value: Primitive | string | undefined) {
   return String(value ?? "")
@@ -53,6 +74,36 @@ function classifyText(source: string): PesquisaTipo | null {
   if (hasPsic && !hasAet) return "PSICOSSOCIAL";
   if (hasAep && !hasAet) return "AEP";
   return null;
+}
+
+function appendDemand(out: Set<FlowDemandType>, demand: FlowDemandType) {
+  if (demand === "OUTROS") return;
+  out.add(demand);
+}
+
+function classifyServiceText(source: string) {
+  const normalized = normalizeClassText(source);
+  const demands = new Set<FlowDemandType>();
+  const hasAet =
+    hasToken(normalized, "aet") ||
+    hasToken(normalized, "ats") ||
+    normalized.includes("analise ergonomica do trabalho");
+  const hasAep = hasToken(normalized, "aep") || normalized.includes("analise ergonomica preliminar");
+
+  if (hasAep) appendDemand(demands, "AEP");
+  if (hasAet) appendDemand(demands, "AET");
+  if (hasToken(normalized, "rdt") || hasToken(normalized, "erd")) appendDemand(demands, "RDT");
+  if (normalized.includes("mapeamento") || normalized.includes("psicossocial")) appendDemand(demands, "MAPEAMENTO PSIC.");
+  if (hasToken(normalized, "pgr")) appendDemand(demands, "PGR");
+
+  return Array.from(demands).sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b));
+}
+
+function serviceLabel(demands: FlowDemandType[]) {
+  if (demands.includes("AEP") && demands.includes("AET")) return "Pacote AEP -> AET";
+  if (demands.length === 1) return demands[0] === "MAPEAMENTO PSIC." ? "Mapeamento Psicossocial" : demands[0];
+  if (demands.length > 1) return demands.map((demand) => (demand === "MAPEAMENTO PSIC." ? "Mapeamento Psicossocial" : demand)).join(" -> ");
+  return "Não classificado";
 }
 
 function classifyFields(fields: FieldLike[]) {
@@ -118,6 +169,51 @@ export function inferRoadmapTipoDemanda(card: { title: string; fields?: FieldLik
   if (hasToken(normalized, "rdt") || hasToken(normalized, "erd")) return "RDT";
   if (hasToken(normalized, "pgr")) return "PGR";
   return "OUTROS";
+}
+
+export function inferRoadmapServicePlan(card: { title: string; fields?: FieldLike[] }): RoadmapServicePlan {
+  const serviceDemandSet = new Set<FlowDemandType>();
+  let source = "heuristica";
+
+  (card.fields ?? []).forEach((item) => {
+    if (!isFilled(item.report_value)) return;
+
+    const id = normalizeClassText(item.field?.id);
+    const label = normalizeClassText(item.field?.label);
+    const value = normalizeClassText(item.report_value);
+    if (SERVICE_FIELD_IDS.has(id)) {
+      const valueDemands = classifyServiceText(value);
+      const labelDemands = valueDemands.length > 0 ? valueDemands : classifyServiceText(`${label} ${value}`);
+      labelDemands.forEach((demand) => appendDemand(serviceDemandSet, demand));
+      source = `campo:${id}`;
+    }
+
+    if (RDT_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "RDT");
+    if (PGR_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "PGR");
+    if (PSIC_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "MAPEAMENTO PSIC.");
+    if (AET_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "AET");
+    if (AEP_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "AEP");
+  });
+
+  if (serviceDemandSet.size === 0) {
+    classifyServiceText([card.title, ...(card.fields ?? []).map((item) => String(item.report_value ?? ""))].join(" | ")).forEach(
+      (demand) => appendDemand(serviceDemandSet, demand),
+    );
+  }
+
+  if (serviceDemandSet.size === 0) {
+    const fallback = inferRoadmapTipoDemanda(card);
+    appendDemand(serviceDemandSet, fallback);
+  }
+
+  const demands = Array.from(serviceDemandSet).sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b));
+  const finalDemands = demands.length > 0 ? demands : (["OUTROS"] as FlowDemandType[]);
+
+  return {
+    demands: finalDemands,
+    label: serviceLabel(finalDemands),
+    source,
+  };
 }
 
 export function pesquisaTipoToDemandType(tipo: PesquisaTipo): FlowDemandType {

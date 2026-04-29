@@ -552,8 +552,8 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
                 Visita realizada
                 <Sheet2Info
                   title="Visita realizada"
-                  description="Quantidade de empresas com data de realização de visita preenchida."
-                  formula="visitaTecnica preenchida"
+                  description="Quantidade de empresas com visita técnica realizada ou confirmada por relatório anexado."
+                  formula="visitaTecnica preenchida OU anexar_relat_rio_elaborado preenchido"
                 />
               </MetricCard.Title>
               <MetricCard.Value>{metrics.companyTotals.visitaRealizada}</MetricCard.Value>

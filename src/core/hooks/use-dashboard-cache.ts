@@ -4,7 +4,7 @@ import { useCallback } from "react";
 
 import type { DashboardRow, PesquisaSnapshotPayload } from "@/src/types/dashboard";
 
-const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v6";
+const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v7";
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export type PesquisaSnapshot = PesquisaSnapshotPayload;
@@ -25,6 +25,15 @@ function formatCacheAge(savedAt: number) {
   return `${minutes} min`;
 }
 
+function isCurrentCacheShape(payload: DashboardCachePayload) {
+  return payload.rows.every(
+    (row) =>
+      Array.isArray(row.serviceDemandTypes) &&
+      typeof row.servicePackageLabel === "string" &&
+      typeof row.servicePackageSource === "string",
+  );
+}
+
 export function useDashboardCache({
   cacheKey = DEFAULT_CACHE_KEY,
   ttlMs = DEFAULT_CACHE_TTL_MS,
@@ -40,6 +49,10 @@ export function useDashboardCache({
       const parsed = JSON.parse(raw) as DashboardCachePayload;
       if (!Array.isArray(parsed?.rows)) return null;
       if (typeof parsed?.savedAt !== "number") return null;
+      if (!isCurrentCacheShape(parsed)) {
+        window.localStorage.removeItem(cacheKey);
+        return null;
+      }
       return parsed;
     } catch {
       window.localStorage.removeItem(cacheKey);

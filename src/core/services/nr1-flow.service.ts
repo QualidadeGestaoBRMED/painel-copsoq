@@ -19,6 +19,8 @@ const DEMAND_LABELS: Record<FlowDemandType, string> = {
   PGR: "PGR",
   OUTROS: "Não classificado",
 };
+const DEMAND_ORDER: FlowDemandType[] = ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"];
+const DEMAND_SET = new Set<FlowDemandType>(DEMAND_ORDER);
 
 const ROADMAP_STAGE_DEFS = [
   { id: "kickoff", label: "Kick-off", match: (name: string) => name.includes("triagem") || name.includes("analise") },
@@ -134,6 +136,59 @@ function demandStatus(roadmapStages: Nr1FlowStage[], copsoqStages: Nr1FlowStage[
   return "pending";
 }
 
+function normalizeDemandType(value: unknown): FlowDemandType {
+  return typeof value === "string" && DEMAND_SET.has(value as FlowDemandType) ? (value as FlowDemandType) : "OUTROS";
+}
+
+function serviceLabel(demands: FlowDemandType[]) {
+  if (demands.includes("AEP") && demands.includes("AET")) return "Pacote AEP -> AET";
+  if (demands.length === 1) return DEMAND_LABELS[demands[0]];
+  if (demands.length > 1) return demands.map((demand) => DEMAND_LABELS[demand]).join(" -> ");
+  return DEMAND_LABELS.OUTROS;
+}
+
+function resolveRowServicePlan(row: DashboardRow) {
+  const runtimeRow = row as Partial<DashboardRow>;
+  const explicitDemands = Array.isArray(runtimeRow.serviceDemandTypes)
+    ? runtimeRow.serviceDemandTypes.map(normalizeDemandType).filter((demand) => demand !== "OUTROS")
+    : [];
+  const fallbackDemand = normalizeDemandType(runtimeRow.tipoDemanda);
+  const demands = explicitDemands.length > 0 ? explicitDemands : [fallbackDemand];
+  const uniqueDemands = Array.from(new Set(demands)).sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b));
+  const label =
+    typeof runtimeRow.servicePackageLabel === "string" && runtimeRow.servicePackageLabel.trim()
+      ? runtimeRow.servicePackageLabel
+      : serviceLabel(uniqueDemands);
+  const source =
+    typeof runtimeRow.servicePackageSource === "string" && runtimeRow.servicePackageSource.trim()
+      ? runtimeRow.servicePackageSource
+      : "compat-cache";
+
+  return {
+    demands: uniqueDemands.length > 0 ? uniqueDemands : (["OUTROS"] as FlowDemandType[]),
+    label,
+    source,
+  };
+}
+
+function servicePlanFromRows(rows: DashboardRow[], fallback: DashboardRow) {
+  const baseRows = rows.length ? rows : [fallback];
+  const rowPlans = baseRows.map(resolveRowServicePlan);
+  const servicePlans = rowPlans.filter((plan) => plan.demands.some((demand) => demand !== "OUTROS"));
+  const sourcePlan =
+    servicePlans.find((plan) => plan.label && plan.label !== "Não classificado") ?? resolveRowServicePlan(fallback);
+  const demands = new Set<FlowDemandType>();
+
+  servicePlans.forEach((plan) => plan.demands.forEach((demand) => demands.add(demand)));
+  if (demands.size === 0) resolveRowServicePlan(fallback).demands.forEach((demand) => demands.add(demand));
+
+  return {
+    demands: Array.from(demands).sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b)),
+    label: sourcePlan.label,
+    source: sourcePlan.source,
+  };
+}
+
 export function buildNr1FlowTree({
   selected,
   rows,
@@ -146,23 +201,34 @@ export function buildNr1FlowTree({
   const selectedRows = rows.filter((row) => matchesSelected(row, selected));
   const selectedRowIds = new Set(selectedRows.map((row) => row.id));
   const selectedPesquisaItems = pesquisaItems.filter((item) => matchesSelectedPesquisa(item, selected, selectedRowIds));
+  const servicePlan = servicePlanFromRows(selectedRows, selected);
+  const plannedDemandTypes = new Set(servicePlan.demands);
   const demandTypes = new Set<FlowDemandType>();
 
-  selectedRows.forEach((row) => demandTypes.add(row.tipoDemanda));
+  servicePlan.demands.forEach((type) => demandTypes.add(type));
+  selectedRows.forEach((row) => {
+    if (plannedDemandTypes.size > 0 && !plannedDemandTypes.has("OUTROS")) {
+      const rowDemand = normalizeDemandType(row.tipoDemanda);
+      if (plannedDemandTypes.has(rowDemand)) demandTypes.add(rowDemand);
+      return;
+    }
+    demandTypes.add(normalizeDemandType(row.tipoDemanda));
+  });
   selectedPesquisaItems.forEach((item) => demandTypes.add(pesquisaTipoToDemandType(item.tipo)));
   if (demandTypes.size === 0) demandTypes.add(selected.tipoDemanda);
 
   const demands: Nr1FlowDemand[] = Array.from(demandTypes)
-    .sort((a, b) => ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"].indexOf(a) - ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"].indexOf(b))
+    .sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b))
     .map((type) => {
-      const demandRows = selectedRows.filter((row) => row.tipoDemanda === type);
+      const demandRows = selectedRows.filter((row) => normalizeDemandType(row.tipoDemanda) === type);
       const demandCopsoq = selectedPesquisaItems.filter((item) => pesquisaTipoToDemandType(item.tipo) === type);
-      const roadmapStages = buildRoadmapStages(demandRows.length ? demandRows : selectedRows, demandCopsoq);
+      const roadmapStages = buildRoadmapStages(demandRows, demandCopsoq);
       const copsoqStages = buildCopsoqStages(demandCopsoq);
       return {
         type,
         label: DEMAND_LABELS[type],
         status: demandStatus(roadmapStages, copsoqStages),
+        planned: plannedDemandTypes.has(type),
         roadmapStages,
         copsoqStages,
         currentRoadmapPhase: demandRows.find((row) => row.faseAtual)?.faseAtual ?? null,
@@ -176,6 +242,8 @@ export function buildNr1FlowTree({
     title: selected.empresa,
     group: selected.grupoEmpresa,
     leadTimeDays: Math.max(...selectedRows.map((row) => row.leadTimeTotalDays), selected.leadTimeTotalDays),
+    servicePackageLabel: servicePlan.label,
+    servicePackageSource: servicePlan.source,
     demands,
   };
 }
@@ -191,10 +259,11 @@ export function buildDemandVolumeByJourney(rows: DashboardRow[], pesquisaItems: 
   };
   const seen = new Set<string>();
   rows.forEach((row) => {
-    const key = `${flowKeyFromRow(row)}|${row.tipoDemanda}`;
+    const demand = normalizeDemandType(row.tipoDemanda);
+    const key = `${flowKeyFromRow(row)}|${demand}`;
     if (seen.has(key)) return;
     seen.add(key);
-    volume[row.tipoDemanda] += 1;
+    volume[demand] += 1;
   });
   pesquisaItems.forEach((item) => {
     const demand = pesquisaTipoToDemandType(item.tipo);
