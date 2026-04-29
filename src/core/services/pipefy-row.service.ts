@@ -30,6 +30,11 @@ type LinkedCopsoqCard = {
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
 };
 
+function relationCards<T>(relations: { cards?: T[] } | Array<{ cards?: T[] }> | null | undefined): T[] {
+  if (!relations) return [];
+  return (Array.isArray(relations) ? relations : [relations]).flatMap((relation) => relation.cards ?? []);
+}
+
 export type DashboardRowBuildContext = {
   rootCard?: CardNode | null;
   rootDetails?: CardDetails | null;
@@ -149,6 +154,59 @@ export function extractGroupName(raw: string | null, companyTitle: string | null
   }
 
   return fromParen(companyTitle);
+}
+
+function extractCompanyName(raw: string | null, fallbackTitle: string | null): string {
+  const clean = (value: unknown) => {
+    const v = String(value ?? "").trim();
+    return v.length > 0 ? v : null;
+  };
+
+  const fromParsed = (value: unknown): string | null => {
+    if (!value || typeof value !== "object") return null;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const found = fromParsed(item);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    const record = value as Record<string, unknown>;
+    const direct =
+      clean(record.empresa_name) ??
+      clean(record.company_name) ??
+      clean(record.nome_fantasia) ??
+      clean(record.razao_social) ??
+      clean(record.title) ??
+      clean(record.name);
+    if (direct) return direct;
+
+    for (const nested of Object.values(record)) {
+      const found = fromParsed(nested);
+      if (found) return found;
+    }
+    return null;
+  };
+
+  const rawClean = clean(raw);
+  if (rawClean) {
+    try {
+      const parsed = JSON.parse(rawClean);
+      const found = fromParsed(parsed);
+      if (found) return found;
+    } catch {
+      // noop: value is not JSON
+    }
+
+    const kvMatch = rawClean.match(/(?:empresa_name|company_name|nome_fantasia|razao_social)\s*[:=]\s*["']?([^\n,"'}\]]+)/i);
+    if (kvMatch?.[1]) return clean(kvMatch[1]) ?? (fallbackTitle ?? "-");
+
+    const titleMatch = rawClean.match(/\b(?:title|name)\s*[:=]\s*["']?([^\n,"'}\]]+)/i);
+    if (titleMatch?.[1]) return clean(titleMatch[1]) ?? (fallbackTitle ?? "-");
+  }
+
+  return clean(fallbackTitle) ?? "-";
 }
 
 function pickField(map: Record<string, Primitive>, possibleIds: readonly string[]) {
@@ -458,7 +516,7 @@ export function buildDashboardRow(
   const rootMap = parseFields(rootRawFields);
   const parentEntries = parseFieldEntries(parentRawFields);
   const parentMap = parseFields([...rootRawFields, ...executionRawFields]);
-  const childCards = details?.child_relations?.cards ?? [];
+  const childCards = relationCards(details?.child_relations);
   const copsoqCard =
     context?.linkedCopsoqCards?.[0] ??
     childCards.find((c) => String(c?.pipe?.id ?? "") === COPSOQ_PIPE_ID) ??
@@ -488,7 +546,9 @@ export function buildDashboardRow(
     "grupo",
   ]);
   const grupoEmpresaRaw = grupoEmpresaResolved?.value ?? pickField(rootMap, FIELD_IDS.grupoEmpresa) ?? pickField(parentMap, FIELD_IDS.grupoEmpresa);
-  const grupoEmpresa = extractGroupName(grupoEmpresaRaw, rootDetails?.title || rootCard.title || details?.title || card.title);
+  const fallbackTitle = rootDetails?.title || rootCard.title || details?.title || card.title;
+  const empresa = extractCompanyName(grupoEmpresaRaw, fallbackTitle);
+  const grupoEmpresa = extractGroupName(grupoEmpresaRaw, fallbackTitle);
   const etiqueta = pickField(parentMap, FIELD_IDS.etiqueta);
   const entregaPrevistaAep = pickField(parentMap, FIELD_IDS.prazoAep);
   const quadroAtivosNr1 = pickField(parentMap, FIELD_IDS.quadroAtivosNr1);
@@ -808,7 +868,7 @@ export function buildDashboardRow(
 
   return {
     id: card.id,
-    empresa: details?.title || card.title,
+    empresa,
     grupoEmpresa,
     tier,
     squad,

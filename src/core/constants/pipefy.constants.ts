@@ -113,6 +113,7 @@ query getCardsByPhase($phaseId: ID!, $after: String) {
             name
           }
           parent_relations {
+            name
             cards { id }
           }
           fields {
@@ -141,15 +142,37 @@ query getCardDetails($cardId: ID!) {
       lastTimeOut
       duration
     }
+    parent_relations {
+      name
+      cards { id }
+    }
     child_relations {
+      name
       cards {
         id
         title
         pipe { id }
         current_phase { name }
+        parent_relations {
+          name
+          cards { id }
+        }
         fields {
           field { id label }
           report_value
+        }
+        child_relations {
+          name
+          cards {
+            id
+            title
+            pipe { id }
+            current_phase { name }
+            fields {
+              field { id label }
+              report_value
+            }
+          }
         }
       }
     }

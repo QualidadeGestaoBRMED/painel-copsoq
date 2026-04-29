@@ -7,14 +7,13 @@ import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-deta
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
 import { DashboardTable } from "@/src/components/dashboard/dashboard-table";
-import { fetchCardDetails as fetchCardDetailsRepo, fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
+import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { useDashboardCache } from "@/src/core/hooks/use-dashboard-cache";
 import type { PesquisaSnapshot } from "@/src/core/hooks/use-dashboard-cache";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
 import {
   buildAudit as buildAuditService,
-  buildDashboardRow as buildDashboardRowService,
   formatDays,
   normalizeText,
   semaforoClass,
@@ -23,18 +22,67 @@ import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type { AuditData, ConnectionStatus, DashboardRow } from "@/src/types/dashboard";
 
+type DashboardTotals = { scanned: number; filtered: number; detailed: number };
+const AUTO_SYNC_INTERVAL_MS = 10 * 60 * 1000;
+
+// Snapshot completo salvo no banco. Ele evita uma varredura pesada no Pipefy a cada abertura do painel.
+type PersistedDashboardCache = {
+  rows: DashboardRow[];
+  totals: DashboardTotals;
+  pesquisaSnapshot: PesquisaSnapshot | null;
+  updatedAt: string;
+};
+
+// Lê a última fotografia consolidada do dashboard no Neon.
+async function fetchPersistedDashboardCache() {
+  const response = await fetch("/api/dashboard-cache", { cache: "no-store" });
+  if (!response.ok) return null;
+  const payload = (await response.json()) as { hit?: boolean; cache?: PersistedDashboardCache | null };
+  return payload.hit ? (payload.cache ?? null) : null;
+}
+
+// Persiste uma fotografia nova depois que o sync com Pipefy termina sem erro.
+async function savePersistedDashboardCache(payload: {
+  rows: DashboardRow[];
+  totals: DashboardTotals;
+  pesquisaSnapshot: PesquisaSnapshot | null;
+}) {
+  await fetch("/api/dashboard-cache", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }).catch(() => null);
+}
+
+// Reserva a atualização automática para uma única sessão. Isso reduz corrida entre abas e ajuda contra 429.
+async function claimPersistedDashboardRefresh() {
+  const response = await fetch("/api/dashboard-cache/refresh-lock", {
+    method: "POST",
+    cache: "no-store",
+  }).catch(() => null);
+  if (!response?.ok) return false;
+  const payload = (await response.json()) as { claimed?: boolean };
+  return payload.claimed === true;
+}
+
 export default function Home() {
+  // runRef cancela callbacks antigos quando uma nova carga começa.
   const runRef = useRef(0);
+  // Guarda a última tentativa para evitar loop agressivo quando o Pipefy falha.
+  const lastAutoSyncAttemptRef = useRef(0);
   const { getFreshCache, saveCache } = useDashboardCache();
 
+  // Dados principais já prontos para tabela, KPIs e modal.
   const [rows, setRows] = useState<DashboardRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [initialBootLoading, setInitialBootLoading] = useState(true);
   const [connection, setConnection] = useState<{ status: ConnectionStatus; message: string }>({
     status: "idle",
-    message: "Sincronização inicial em andamento...",
+    message: "Carregando dados do painel...",
   });
 
+  // Filtros visuais. Eles não mudam o snapshot salvo; só recortam a leitura na tela.
   const [squadFilter, setSquadFilter] = useState("todos");
   const [tierFilter, setTierFilter] = useState("todos");
   const [grupoEmpresaFilter, setGrupoEmpresaFilter] = useState("todos");
@@ -42,19 +90,21 @@ export default function Home() {
   const [gestorFilter, setGestorFilter] = useState("todos");
   const [companySearch, setCompanySearch] = useState("");
 
+  // Estado do modal e da auditoria sob demanda.
   const [selected, setSelected] = useState<DashboardRow | null>(null);
   const [totals, setTotals] = useState({ scanned: 0, filtered: 0, detailed: 0 });
-  const [, setCardErrors] = useState<Record<string, string>>({});
   const [auditByCard, setAuditByCard] = useState<Record<string, AuditData>>({});
   const [auditLoadingCardId, setAuditLoadingCardId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
 
+  // Mantém a splash só no boot inicial; depois o painel atualiza sem bloquear a tela inteira.
   useEffect(() => {
     const timer = window.setTimeout(() => setInitialBootLoading(false), 4000);
     return () => window.clearTimeout(timer);
   }, []);
 
+  // Opções de filtro derivadas dos dados carregados.
   const squads = useMemo(() => {
     const uniq = new Set(rows.map((r) => r.squad).filter(Boolean) as string[]);
     return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
@@ -80,6 +130,7 @@ export default function Home() {
     return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
   }, [rows]);
 
+  // Recorte principal da tabela. Os KPIs acompanham este mesmo recorte para manter leitura consistente.
   const filteredRows = useMemo(() => {
     return rows
       .filter((r) =>
@@ -95,6 +146,7 @@ export default function Home() {
       .sort((a, b) => b.leadTimeTotalDays - a.leadTimeTotalDays);
   }, [rows, companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
 
+  // Quando há filtro ativo, também recortamos o snapshot COPSOQ para não misturar pesquisas fora do contexto.
   const hasPesquisaScopeFilter = useMemo(() => {
     return (
       companySearch.trim() !== "" ||
@@ -108,6 +160,7 @@ export default function Home() {
 
   const filteredParentIds = useMemo(() => new Set(filteredRows.map((row) => row.id)), [filteredRows]);
 
+  // Transforma o snapshot técnico do COPSOQ em métricas filtradas para os cards de KPI.
   const pesquisaSnapshotFiltrado = useMemo<PesquisaMetricsSnapshot | null>(() => {
     if (!pesquisaSnapshot) return null;
     if (pesquisaSnapshot.status !== "ready") {
@@ -202,6 +255,7 @@ export default function Home() {
     [filteredRows, pesquisaSnapshotFiltrado],
   );
 
+  // Histórico de fase é caro, então só buscamos quando o usuário abre uma empresa no modal.
   const loadCardAudit = useCallback(
     async (cardId: string, diaVisitaPlanejada?: string | null) => {
       if (auditByCard[cardId]) return;
@@ -229,20 +283,44 @@ export default function Home() {
     [loadCardAudit],
   );
 
-  const loadDashboard = useCallback(async (options?: { force?: boolean }) => {
+  // Fluxo de carga: banco primeiro, cache local como contingência, Pipefy só quando precisa atualizar.
+  const loadDashboard = useCallback(async (options?: { force?: boolean; background?: boolean }) => {
     const forceSync = options?.force === true;
+    const backgroundSync = options?.background === true;
 
+    // Abertura normal: usa Neon como fonte compartilhada entre usuários/sessões.
     if (!forceSync) {
+      const persisted = await fetchPersistedDashboardCache().catch(() => null);
+      if (persisted) {
+        setRows(persisted.rows);
+        setPesquisaSnapshot(persisted.pesquisaSnapshot);
+        setTotals(persisted.totals);
+        setAuditByCard({});
+        setLastUpdatedAt(persisted.updatedAt);
+        setConnection({
+          status: "connected",
+          message: "Dados carregados do banco. Atualização automática ativa.",
+        });
+        saveCache({
+          rows: persisted.rows,
+          totals: persisted.totals,
+          pesquisaSnapshot: persisted.pesquisaSnapshot,
+        });
+        setLoading(false);
+        return;
+      }
+
+      // Fallback local para continuar operando caso o banco esteja indisponível.
       const cached = getFreshCache();
       if (cached) {
         setRows(cached.rows);
         setPesquisaSnapshot(cached.pesquisaSnapshot);
         setTotals(cached.totals);
-        setCardErrors({});
         setAuditByCard({});
+        setLastUpdatedAt(new Date(cached.savedAt).toISOString());
         setConnection({
-          status: "connected",
-          message: `Dados em cache local (${cached.ageLabel}). Clique em Sincronizar para atualizar.`,
+          status: "degraded",
+          message: `Dados em cache local (${cached.ageLabel}). A próxima atualização será automática.`,
         });
         setLoading(false);
         return;
@@ -251,17 +329,52 @@ export default function Home() {
 
     const runId = runRef.current + 1;
     runRef.current = runId;
+    lastAutoSyncAttemptRef.current = Date.now();
+
+    // Em background, só uma sessão deve bater no Pipefy. As demais seguem com o snapshot salvo.
+    if (backgroundSync) {
+      const claimed = await claimPersistedDashboardRefresh();
+      if (!claimed) {
+        const persisted = await fetchPersistedDashboardCache().catch(() => null);
+        if (persisted) {
+          setRows(persisted.rows);
+          setPesquisaSnapshot(persisted.pesquisaSnapshot);
+          setTotals(persisted.totals);
+          setLastUpdatedAt(persisted.updatedAt);
+          saveCache({
+            rows: persisted.rows,
+            totals: persisted.totals,
+            pesquisaSnapshot: persisted.pesquisaSnapshot,
+          });
+        }
+        setLoading(false);
+        setConnection({
+          status: "degraded",
+          message: "Outra sessão já está atualizando. Mantendo último snapshot salvo.",
+        });
+        return;
+      }
+    }
+
     const collectedRows: DashboardRow[] = [];
     let collectedTotals = { scanned: 0, filtered: 0, detailed: 0 };
     let collectedPesquisaSnapshot: PesquisaSnapshot | null = null;
     let syncSucceeded = false;
 
-    setRows([]);
-    setCardErrors({});
-    setAuditByCard({});
-    setPesquisaSnapshot(null);
-    setTotals({ scanned: 0, filtered: 0, detailed: 0 });
+    // Carga manual/inicial limpa a tela; atualização de fundo preserva a tela até terminar.
+    if (!backgroundSync) {
+      setRows([]);
+      setAuditByCard({});
+      setPesquisaSnapshot(null);
+      setTotals({ scanned: 0, filtered: 0, detailed: 0 });
+    }
     setLoading(true);
+    if (backgroundSync) {
+      setConnection({
+        status: "degraded",
+        message: "Atualizando dados em segundo plano...",
+      });
+    }
 
     try {
       await syncDashboardUseCase({
@@ -273,21 +386,18 @@ export default function Home() {
         onTotals: (nextTotals) => {
           if (runRef.current !== runId) return;
           collectedTotals = nextTotals;
-          setTotals(nextTotals);
+          if (!backgroundSync) setTotals(nextTotals);
         },
         onRow: (row) => {
           if (runRef.current !== runId) return;
           collectedRows.push(row);
-          setRows((prev) => [...prev, row]);
+          if (!backgroundSync) setRows((prev) => [...prev, row]);
         },
-        onCardError: (cardId, message) => {
-          if (runRef.current !== runId) return;
-          setCardErrors((prev) => ({ ...prev, [cardId]: message }));
-        },
+        onCardError: () => undefined,
         onPesquisaSnapshot: (snapshot) => {
           if (runRef.current !== runId) return;
           collectedPesquisaSnapshot = snapshot;
-          setPesquisaSnapshot(snapshot);
+          if (!backgroundSync) setPesquisaSnapshot(snapshot);
         },
       });
       syncSucceeded = true;
@@ -295,46 +405,63 @@ export default function Home() {
       const message =
         error instanceof Error ? error.message : "Falha de conexão com a API do Pipefy. Tente novamente.";
       setConnection({
-        status: "error",
-        message: `Conexão instável: ${message}`,
+        status: backgroundSync ? "degraded" : "error",
+        message: backgroundSync
+          ? `Última tentativa automática falhou: ${message}`
+          : `Conexão instável: ${message}`,
       });
     } finally {
       if (runRef.current === runId) {
         setLoading(false);
         if (syncSucceeded) {
-          saveCache({
+          const updatedAt = new Date().toISOString();
+          // Só publicamos o snapshot novo depois da sincronização inteira concluir.
+          const payload = {
             rows: collectedRows,
             totals: collectedTotals,
             pesquisaSnapshot: collectedPesquisaSnapshot,
+          };
+          setRows(collectedRows);
+          setTotals(collectedTotals);
+          setPesquisaSnapshot(collectedPesquisaSnapshot);
+          setAuditByCard({});
+          setLastUpdatedAt(updatedAt);
+          setConnection({
+            status: "connected",
+            message: backgroundSync ? "Atualização automática concluída." : "Dados atualizados com sucesso.",
           });
+          saveCache(payload);
+          void savePersistedDashboardCache(payload);
         }
       }
     }
   }, [getFreshCache, saveCache]);
 
-  const reloadOneCard = useCallback(async (row: DashboardRow) => {
-    try {
-      const details = await fetchCardDetailsRepo(row.id);
-      const rebuilt = buildDashboardRowService(
-        { id: row.id, title: row.empresa, fields: [] },
-        details,
-      );
-      setRows((prev) => prev.map((item) => (item.id === row.id ? { ...item, ...rebuilt } : item)));
-      setCardErrors((prev) => {
-        const next = { ...prev };
-        delete next[row.id];
-        return next;
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Erro ao recarregar card.";
-      setCardErrors((prev) => ({ ...prev, [row.id]: message }));
-    }
-  }, []);
-
+  // Primeira carga da página.
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
 
+  // Agenda a próxima atualização. A tela fica utilizável enquanto o Pipefy é consultado.
+  useEffect(() => {
+    if (loading || !lastUpdatedAt) return;
+
+    const lastSuccess = Date.parse(lastUpdatedAt);
+    const msSinceSuccess = Number.isFinite(lastSuccess) ? Date.now() - lastSuccess : AUTO_SYNC_INTERVAL_MS;
+    const msSinceAttempt = Date.now() - lastAutoSyncAttemptRef.current;
+    const waitForNextSuccessWindow = Math.max(AUTO_SYNC_INTERVAL_MS - msSinceSuccess, 30_000);
+    const waitForNextAttemptWindow = Math.max(AUTO_SYNC_INTERVAL_MS - msSinceAttempt, 0);
+    const delay = Math.max(waitForNextSuccessWindow, waitForNextAttemptWindow);
+
+    const timer = window.setTimeout(() => {
+      if (document.visibilityState !== "visible") return;
+      void loadDashboard({ force: true, background: true });
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [lastUpdatedAt, loadDashboard, loading]);
+
+  // Dados complementares do modal: auditoria do card e árvore Roadmap + COPSOQ.
   const selectedAudit = selected ? auditByCard[selected.id] : null;
   const selectedFlowTree = useMemo(() => {
     if (!selected) return null;
@@ -347,9 +474,10 @@ export default function Home() {
 
   const syncPercent =
     totals.filtered > 0 ? Math.min(100, Math.round((totals.detailed / totals.filtered) * 100)) : 0;
-  const syncLabel = loading ? `Sincronizando ${syncPercent}%...` : "Sincronizar";
+  const syncLabel = loading ? `Sincronizando ${syncPercent}%...` : "Atualização automática ativa";
   const chartsLoading = loading && syncPercent < 100;
 
+  // Renderização: header com última atualização, filtros, KPIs, tabela e modal de rastreabilidade.
   return (
     <main className="min-h-screen bg-background">
       {initialBootLoading ? (
@@ -368,9 +496,7 @@ export default function Home() {
             connection={connection}
             loading={loading}
             syncLabel={syncLabel}
-            onSync={() => {
-              void loadDashboard({ force: true });
-            }}
+            lastUpdatedAt={lastUpdatedAt}
           />
 
           <DashboardFilters

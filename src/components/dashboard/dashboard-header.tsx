@@ -1,4 +1,3 @@
-import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/lib/utils";
 import type { ConnectionStatus } from "@/src/types/dashboard";
 
@@ -6,10 +5,15 @@ type Props = {
   connection: { status: ConnectionStatus; message: string };
   loading: boolean;
   syncLabel: string;
-  onSync: () => void;
+  lastUpdatedAt: string | null;
 };
 
-export function DashboardHeader({ connection, loading, syncLabel, onSync }: Props) {
+export function DashboardHeader({ connection, loading, syncLabel, lastUpdatedAt }: Props) {
+  // Horário vem do snapshot salvo no banco ou da última sincronização concluída no navegador.
+  const lastUpdateLabel = lastUpdatedAt
+    ? new Date(lastUpdatedAt).toLocaleString("pt-BR")
+    : "aguardando primeira carga";
+
   return (
     <header className="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -27,6 +31,11 @@ export function DashboardHeader({ connection, loading, syncLabel, onSync }: Prop
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
+          {/* Mostra ao usuário a idade operacional dos dados sem exigir botão manual de sync. */}
+          <span className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-1 text-xs text-muted-foreground">
+            Última atualização: {lastUpdateLabel}
+          </span>
+          {/* Mensagem curta de saúde: banco, Pipefy ou atualização em background. */}
           <span
             className={cn(
               "inline-flex items-center rounded-md border px-2 py-1 text-xs",
@@ -38,6 +47,7 @@ export function DashboardHeader({ connection, loading, syncLabel, onSync }: Prop
           >
             {connection.message}
           </span>
+          {/* Só aparece durante uma carga ativa; fora disso o painel fica em modo automático silencioso. */}
           {loading ? (
             <span
               className={cn(
@@ -47,14 +57,9 @@ export function DashboardHeader({ connection, loading, syncLabel, onSync }: Prop
             >
               {syncLabel}
             </span>
-          ) : (
-            <Button size="sm" onClick={onSync}>
-              Sincronizar
-            </Button>
-          )}
+          ) : null}
         </div>
       </div>
     </header>
   );
 }
-

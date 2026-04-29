@@ -22,6 +22,7 @@ const DEMAND_LABELS: Record<FlowDemandType, string> = {
 const DEMAND_ORDER: FlowDemandType[] = ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"];
 const DEMAND_SET = new Set<FlowDemandType>(DEMAND_ORDER);
 
+// Macrofases exibidas no modal. Elas agrupam várias fases reais do Pipefy em uma leitura operacional.
 const ROADMAP_STAGE_DEFS = [
   { id: "kickoff", label: "Kick-off", match: (name: string) => name.includes("triagem") || name.includes("analise") },
   { id: "visita", label: "Agendamento de Visita", match: (name: string) => name.includes("agend") || name.includes("visita") },
@@ -39,6 +40,7 @@ const ROADMAP_STAGE_DEFS = [
   { id: "pgr", label: "PGR / Aprovação", match: (name: string) => name.includes("pgr") || name.includes("aprov") },
 ] as const;
 
+// Subfluxo COPSOQ que aparece aninhado dentro da macroetapa Pesquisa.
 const COPSOQ_STAGE_DEFS = [
   { id: "em-pesquisa", label: "Em Pesquisa", match: (name: string) => name.includes("em pesquisa") },
   { id: "checklist", label: "Checklist", match: (name: string) => name.includes("checklist") },
@@ -51,6 +53,7 @@ function isDoneHistory(item: PhaseHistory | undefined) {
   return Boolean(item?.lastTimeOut || (item?.duration ?? 0) > 0);
 }
 
+// O modal usa dias corridos do histórico apenas como pista visual de permanência na etapa.
 function stageDays(item: PhaseHistory | undefined) {
   if (!item?.firstTimeIn) return null;
   const end = item.lastTimeOut ?? new Date().toISOString();
@@ -71,6 +74,7 @@ function flowKeyFromPesquisa(item: PesquisaSnapshotItem) {
   return flowKeyFromValues(item.empresa, item.grupoEmpresa);
 }
 
+// A seleção do modal deve reunir linhas da mesma empresa/grupo sem misturar empresas homônimas de outro grupo.
 function matchesSelected(row: DashboardRow, selected: DashboardRow) {
   const selectedEmpresa = normalizeText(selected.empresa);
   const selectedGroup = normalizeText(selected.grupoEmpresa);
@@ -79,11 +83,12 @@ function matchesSelected(row: DashboardRow, selected: DashboardRow) {
   return rowEmpresa === selectedEmpresa || (Boolean(selectedGroup) && rowGroup === selectedGroup && rowEmpresa === selectedEmpresa);
 }
 
+// Pesquisa COPSOQ só entra no modal quando está vinculada a algum card da jornada selecionada.
 function matchesSelectedPesquisa(item: PesquisaSnapshotItem, selected: DashboardRow, selectedRowIds: Set<string>) {
-  if (item.parentIds.some((id) => selectedRowIds.has(id))) return true;
-  return flowKeyFromPesquisa(item) === flowKeyFromRow(selected) || normalizeText(item.empresa) === normalizeText(selected.empresa);
+  return item.parentIds.some((id) => selectedRowIds.has(id));
 }
 
+// Calcula o estado visual das macrofases do Roadmap a partir de histórico, fase atual e vínculo COPSOQ.
 function buildRoadmapStages(rows: DashboardRow[], copsoqItems: PesquisaSnapshotItem[]): Nr1FlowStage[] {
   const histories = rows.flatMap((row) => row.phasesHistory ?? []);
   const currentPhaseNames = new Set(rows.map((row) => normalizeText(row.faseAtual)).filter(Boolean));
@@ -109,6 +114,7 @@ function buildRoadmapStages(rows: DashboardRow[], copsoqItems: PesquisaSnapshotI
   });
 }
 
+// Calcula o estado visual do subfluxo COPSOQ. Finalizado libera todas as etapas anteriores.
 function buildCopsoqStages(items: PesquisaSnapshotItem[]): Nr1FlowStage[] {
   const histories = items.flatMap((item) => item.phasesHistory ?? []);
   const currentPhaseNames = items.map((item) => normalizeText(item.faseAtual)).filter(Boolean);
@@ -130,16 +136,19 @@ function buildCopsoqStages(items: PesquisaSnapshotItem[]): Nr1FlowStage[] {
   });
 }
 
+// Status do ramo: atual ganha prioridade; se não há atual mas há histórico, tratamos como concluído/iniciado.
 function demandStatus(roadmapStages: Nr1FlowStage[], copsoqStages: Nr1FlowStage[]): FlowStageStatus {
   if ([...roadmapStages, ...copsoqStages].some((stage) => stage.status === "current")) return "current";
   if ([...roadmapStages, ...copsoqStages].some((stage) => stage.status === "done")) return "done";
   return "pending";
 }
 
+// Protege o modal contra snapshots antigos sem serviceDemandTypes ou com tipos fora do contrato conhecido.
 function normalizeDemandType(value: unknown): FlowDemandType {
   return typeof value === "string" && DEMAND_SET.has(value as FlowDemandType) ? (value as FlowDemandType) : "OUTROS";
 }
 
+// Rótulo humano do pacote contratado exibido no topo do modal.
 function serviceLabel(demands: FlowDemandType[]) {
   if (demands.includes("AEP") && demands.includes("AET")) return "Pacote AEP -> AET";
   if (demands.length === 1) return DEMAND_LABELS[demands[0]];
@@ -147,6 +156,7 @@ function serviceLabel(demands: FlowDemandType[]) {
   return DEMAND_LABELS.OUTROS;
 }
 
+// Resolve o plano de serviço a partir da linha já consolidada, com fallback para cache antigo.
 function resolveRowServicePlan(row: DashboardRow) {
   const runtimeRow = row as Partial<DashboardRow>;
   const explicitDemands = Array.isArray(runtimeRow.serviceDemandTypes)
@@ -171,6 +181,7 @@ function resolveRowServicePlan(row: DashboardRow) {
   };
 }
 
+// Junta evidências das linhas da empresa para decidir quais ramos devem aparecer na árvore.
 function servicePlanFromRows(rows: DashboardRow[], fallback: DashboardRow) {
   const baseRows = rows.length ? rows : [fallback];
   const rowPlans = baseRows.map(resolveRowServicePlan);
@@ -189,6 +200,7 @@ function servicePlanFromRows(rows: DashboardRow[], fallback: DashboardRow) {
   };
 }
 
+// Monta a árvore do modal a partir do snapshot já filtrado no front.
 export function buildNr1FlowTree({
   selected,
   rows,
@@ -205,7 +217,9 @@ export function buildNr1FlowTree({
   const plannedDemandTypes = new Set(servicePlan.demands);
   const demandTypes = new Set<FlowDemandType>();
 
+  // Primeiro entram os ramos previstos pelo serviço contratado.
   servicePlan.demands.forEach((type) => demandTypes.add(type));
+  // Depois entram ramos que aparecem na execução, respeitando o pacote quando ele está claro.
   selectedRows.forEach((row) => {
     if (plannedDemandTypes.size > 0 && !plannedDemandTypes.has("OUTROS")) {
       const rowDemand = normalizeDemandType(row.tipoDemanda);
@@ -214,6 +228,7 @@ export function buildNr1FlowTree({
     }
     demandTypes.add(normalizeDemandType(row.tipoDemanda));
   });
+  // Por fim, COPSOQ relacionado pode revelar uma demanda que ainda não apareceu na linha principal.
   selectedPesquisaItems.forEach((item) => demandTypes.add(pesquisaTipoToDemandType(item.tipo)));
   if (demandTypes.size === 0) demandTypes.add(selected.tipoDemanda);
 
@@ -224,11 +239,23 @@ export function buildNr1FlowTree({
       const demandCopsoq = selectedPesquisaItems.filter((item) => pesquisaTipoToDemandType(item.tipo) === type);
       const roadmapStages = buildRoadmapStages(demandRows, demandCopsoq);
       const copsoqStages = buildCopsoqStages(demandCopsoq);
+      const rootCardIds = new Set<string>();
+      const executionCardIds = new Set<string>();
+
+      // IDs ficam separados para o modal mostrar avô, filho e pesquisa nos lugares corretos.
+      demandRows.forEach((row) => {
+        rootCardIds.add(row.rootCardId);
+        executionCardIds.add(row.executionCardId);
+      });
+
       return {
         type,
         label: DEMAND_LABELS[type],
         status: demandStatus(roadmapStages, copsoqStages),
         planned: plannedDemandTypes.has(type),
+        rootCardIds: Array.from(rootCardIds),
+        executionCardIds: Array.from(executionCardIds),
+        copsoqCardIds: Array.from(new Set(demandCopsoq.map((item) => item.id))),
         roadmapStages,
         copsoqStages,
         currentRoadmapPhase: demandRows.find((row) => row.faseAtual)?.faseAtual ?? null,

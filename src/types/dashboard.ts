@@ -1,12 +1,17 @@
 export type Primitive = string | null;
 
+export type CardRelation<TCard> = {
+  name?: string | null;
+  cards: TCard[];
+};
+
 export type CardNode = {
   id: string;
   title: string;
   pipe?: { id: string } | null;
   current_phase?: { name: string | null } | null;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
-  parent_relations?: { cards: Array<{ id: string }> } | null;
+  parent_relations?: CardRelation<{ id: string }> | Array<CardRelation<{ id: string }>> | null;
 };
 
 export type PhaseHistory = {
@@ -25,15 +30,19 @@ export type ChildCard = {
   pipe: { id: string };
   current_phase: { name: string | null } | null;
   fields: Array<{ field: { id: string; label: string }; report_value: Primitive }>;
-  parent_relations?: { cards: Array<{ id: string }> } | null;
+  parent_relations?: CardRelation<{ id: string }> | Array<CardRelation<{ id: string }>> | null;
+  child_relations?: CardRelation<ChildCard> | Array<CardRelation<ChildCard>> | null;
 };
 
 export type CardDetails = {
   id: string;
   title: string;
+  pipe?: { id: string } | null;
+  current_phase?: { name: string | null } | null;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
   phases_history: PhaseHistory[];
-  child_relations: { cards: ChildCard[] } | null;
+  parent_relations?: CardRelation<{ id: string }> | Array<CardRelation<{ id: string }>> | null;
+  child_relations: CardRelation<ChildCard> | Array<CardRelation<ChildCard>> | null;
 };
 
 export type StepStatus = "concluido" | "em_andamento" | "gargalo" | "pendente";
@@ -195,6 +204,9 @@ export type Nr1FlowDemand = {
   label: string;
   status: FlowStageStatus;
   planned: boolean;
+  rootCardIds: string[];
+  executionCardIds: string[];
+  copsoqCardIds: string[];
   roadmapStages: Nr1FlowStage[];
   copsoqStages: Nr1FlowStage[];
   currentRoadmapPhase: string | null;

@@ -7,12 +7,14 @@ import type { CardNode, FlowDemandType, PesquisaSnapshotPayload, PesquisaTipo, P
 
 type FetchHistory = (cardId: string) => Promise<{ title: string; phases_history: PhaseHistory[] } | null>;
 
+// Média simples usada pelos KPIs COPSOQ já consolidados.
 function avgNumbers(values: Array<number | null | undefined>) {
   const valid = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
   if (!valid.length) return null;
   return Math.round(valid.reduce((acc, value) => acc + value, 0) / valid.length);
 }
 
+// SLAs e tempos de laudo são lidos em dias úteis.
 function diffBusinessDays(startValue: string | null | undefined, endValue: string | null | undefined) {
   if (!startValue || !endValue) return null;
   const startDate = new Date(startValue);
@@ -33,10 +35,17 @@ function diffBusinessDays(startValue: string | null | undefined, endValue: strin
   return days;
 }
 
+// Normalização agressiva para comparar nomes de fase vindos do Pipefy.
 function normalizePhaseText(value: string | null | undefined) {
   return normalizeText(value).replace(/[^a-z0-9]/g, "");
 }
 
+function relationCards<T>(relations: { cards?: T[] } | Array<{ cards?: T[] }> | null | undefined): T[] {
+  if (!relations) return [];
+  return (Array.isArray(relations) ? relations : [relations]).flatMap((relation) => relation.cards ?? []);
+}
+
+// Coleta ativa é o recorte operacional de pesquisa ainda em resposta/checklist.
 export function isCopsoqColetaAtiva(faseAtual: string | null) {
   const normalizedPhaseName = normalizePhaseText(faseAtual);
   return COPSOQ_ACTIVE_PHASE_HINTS.map((hint) => normalizePhaseText(hint)).some((hint) =>
@@ -44,22 +53,26 @@ export function isCopsoqColetaAtiva(faseAtual: string | null) {
   );
 }
 
+// Em andamento inclui etapas técnicas até antes de finalizado/arquivo.
 export function isCopsoqEmAndamento(faseAtual: string | null) {
   const normalizedPhaseName = normalizePhaseText(faseAtual);
   return ["empesquisa", "checklist", "avaliacao", "laudo"].some((hint) => normalizedPhaseName.includes(hint));
 }
 
+// Para não estourar chamadas, buscamos histórico completo só quando ele é necessário para TM Laudo.
 function shouldFetchHistoryForTmLaudo(faseAtual: string | null) {
   const normalizedPhaseName = normalizePhaseText(faseAtual);
   return normalizedPhaseName.includes("finalizado") || normalizedPhaseName.includes("arquivo");
 }
 
+// O painel só separa pesquisas em AEP, AET e Psicossocial.
 function toPesquisaTipo(tipo: FlowDemandType | null | undefined): PesquisaTipo | null {
   if (tipo === "AEP" || tipo === "AET") return tipo;
   if (tipo === "MAPEAMENTO PSIC.") return "PSICOSSOCIAL";
   return null;
 }
 
+// Metadados herdados do root/filho SST deixam a pesquisa filtrável por squad, tier, grupo e responsáveis.
 function extractMeta(rootCard: CardNode, executionCard: CardNode) {
   const rootFields = rootCard.fields ?? [];
   const executionFields = executionCard.fields ?? [];
@@ -76,6 +89,7 @@ function extractMeta(rootCard: CardNode, executionCard: CardNode) {
   };
 }
 
+// Fallback para COPSOQ sem vínculo explícito. Ele entra no diagnóstico, mas sem enriquecer por root SST.
 function extractCopsoqMeta(card: CardNode) {
   const fields = card.fields ?? [];
   const grupoRaw = pickFieldById(fields, FIELD_IDS.grupoEmpresa);
@@ -90,6 +104,7 @@ function extractCopsoqMeta(card: CardNode) {
   };
 }
 
+// Mapa rápido para saber qual root/filho SST pertence a cada card COPSOQ.
 function linkedCopsoqContext(graph: Nr1CaseGraph) {
   const linkedByCopsoqId = new Map<string, { rootCard: CardNode; executionCard: CardNode }>();
 
@@ -109,6 +124,7 @@ function linkedCopsoqContext(graph: Nr1CaseGraph) {
   return linkedByCopsoqId;
 }
 
+// Converte um card COPSOQ bruto em item de snapshot usado por KPIs, tabela e modal.
 async function buildCopsoqItem({
   card,
   rootCard,
@@ -127,8 +143,9 @@ async function buildCopsoqItem({
     .sort((a, b) => new Date(a.firstTimeIn ?? "").getTime() - new Date(b.firstTimeIn ?? "").getTime());
   const avaliacaoStart = sortedPhases.find((phase) => normalizeText(phase.phase?.name).includes("avali"))?.firstTimeIn;
   const finalStart = sortedPhases.find((phase) => normalizeText(phase.phase?.name).includes("finalizado"))?.firstTimeIn;
+  // TM Elaboração Laudo COPSOQ = entrada em Avaliação até entrada em Finalizado.
   const tmLaudoCopsoqDias = avaliacaoStart && finalStart ? diffBusinessDays(avaliacaoStart, finalStart) : null;
-  const rawParentIds = (card.parent_relations?.cards ?? []).map((parent) => parent.id);
+  const rawParentIds = relationCards(card.parent_relations).map((parent) => parent.id);
   const linkedIds = [rootCard?.id, executionCard?.id].filter((id): id is string => Boolean(id));
   const parentIds = Array.from(new Set([...rawParentIds, ...linkedIds]));
   const executionDemand = executionCard
@@ -163,6 +180,7 @@ async function buildCopsoqItem({
   };
 }
 
+// Snapshot COPSOQ único: junta pesquisas vinculadas ao grafo e pesquisas órfãs para diagnóstico.
 export async function buildPesquisaSnapshot({
   graph,
   fetchHistory,

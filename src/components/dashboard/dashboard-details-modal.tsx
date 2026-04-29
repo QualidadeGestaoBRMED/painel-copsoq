@@ -61,6 +61,24 @@ function demandSummary(demand: Nr1FlowDemand) {
   return `Roadmap: ${roadmap} - COPSOQ: ${copsoq}`;
 }
 
+function pipefyCardUrl(cardId: string) {
+  return `https://app.pipefy.com/open-cards/${cardId}`;
+}
+
+function IdLink({ label, id }: { label: string; id: string }) {
+  return (
+    <a
+      className="inline-flex items-center rounded-md border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:border-primary/50 hover:bg-primary/10 hover:text-primary"
+      href={pipefyCardUrl(id)}
+      target="_blank"
+      rel="noreferrer"
+      title={`Abrir card ${id} no Pipefy`}
+    >
+      {label}: {id}
+    </a>
+  );
+}
+
 function CopsoqInline({ stages }: { stages: Nr1FlowStage[] }) {
   if (!stages.length) return <p className="mt-2 text-[11px] text-muted-foreground">Sem COPSOQ vinculado.</p>;
 
@@ -108,6 +126,8 @@ function stageRowClass(status: FlowStageStatus, blocked = false) {
 }
 
 function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: boolean }) {
+  const copsoqCardId = demand.copsoqCardIds[0] ?? null;
+
   return (
     <Accordion className="space-y-2">
       {demand.roadmapStages.map((stage, index) => {
@@ -123,6 +143,7 @@ function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bo
                 <AccordionTrigger className="px-3 py-2">
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold">{stage.label}</span>
+                    {stage.id === "pesquisa" && copsoqCardId ? <IdLink label="Pesquisa" id={copsoqCardId} /> : null}
                     <Badge variant={badgeVariant(stage.status, stageBlocked)}>
                       {stageBlocked ? "bloqueado" : statusLabel(stage.status)}
                     </Badge>
@@ -199,6 +220,9 @@ export function DashboardDetailsModal({
     (selected?.nr1Milestones.slaAtualDias ?? 0) > (selected?.nr1Milestones.slaAtualLimiteDias ?? 0);
   const slaLabel = slaExceeded ? "SLA estourado" : "Dentro do SLA atual";
   const quorum = selected ? quorumProgress(selected) : { value: 0, label: "-" };
+  const flowCopsoqPhase = flowTree?.demands.find((demand) => demand.currentCopsoqPhase)?.currentCopsoqPhase ?? null;
+  const displayedCopsoqPhase = selected?.statusCopsoq || flowCopsoqPhase || null;
+  const rootCardId = selected?.rootCardId || flowTree?.demands.flatMap((demand) => demand.rootCardIds)[0] || null;
 
   const attentionItems = useMemo(() => {
     if (!selected) return [];
@@ -275,7 +299,7 @@ export function DashboardDetailsModal({
             <CardContent className="space-y-1 p-3 text-sm">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Estado atual</p>
               <p><strong>Roadmap:</strong> {selected.faseAtual || "-"}</p>
-              <p><strong>COPSOQ:</strong> {selected.statusCopsoq || "Sem vínculo"}</p>
+              <p><strong>COPSOQ:</strong> {displayedCopsoqPhase || "Sem vínculo"}</p>
               <p className="text-xs text-muted-foreground">Lead time: {flowTree?.leadTimeDays ?? selected.leadTimeTotalDays} dias</p>
             </CardContent>
           </Card>
@@ -286,7 +310,7 @@ export function DashboardDetailsModal({
                 SLA: {selected.nr1Milestones.slaAtualDias ?? "-"} / {selected.nr1Milestones.slaAtualLimiteDias ?? "-"} dias úteis
               </p>
               <p>{quorum.label}</p>
-              {selected.statusCopsoq ? <Progress className="mt-2" value={quorum.value} /> : null}
+              {displayedCopsoqPhase ? <Progress className="mt-2" value={quorum.value} /> : null}
             </AlertDescription>
           </Alert>
         </div>
@@ -314,7 +338,10 @@ export function DashboardDetailsModal({
               <div className="mb-3 flex items-start gap-3">
                 <span className="mt-1 h-3 w-3 rounded-full border border-primary bg-primary" />
                 <div>
-                  <p className="font-semibold">{flowTree?.title ?? selected.empresa}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold">{flowTree?.title ?? selected.empresa}</p>
+                    {rootCardId ? <IdLink label="Card avô" id={rootCardId} /> : null}
+                  </div>
                   <p className="text-xs text-muted-foreground">
                     Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} - Ativos ADM/OP: {selected.ativosAdm || "-"} /{" "}
                     {selected.ativosOp || "-"}
@@ -336,6 +363,7 @@ export function DashboardDetailsModal({
                                   {index + 1}
                                 </span>
                                 <CardTitle className="text-base">{demand.label}</CardTitle>
+                                {demand.executionCardIds[0] ? <IdLink label="Card filho" id={demand.executionCardIds[0]} /> : null}
                                 <Badge variant={badgeVariant(demand.status, blocked)}>
                                   {blocked ? "COPSOQ bloqueando" : statusLabel(demand.status)}
                                 </Badge>
