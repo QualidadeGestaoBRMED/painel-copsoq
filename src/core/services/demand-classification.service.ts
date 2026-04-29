@@ -147,7 +147,7 @@ export function inferCopsoqTipoDemanda(card: { title: string; fields?: FieldLike
   return classifyText(source) ?? fallback;
 }
 
-export function inferRoadmapTipoDemanda(card: { title: string; fields?: FieldLike[] }): FlowDemandType {
+export function resolveDemandTypeFromExecutionCard(card: { title: string; fields?: FieldLike[] }): FlowDemandType {
   const fieldType = classifyFields(card.fields ?? []);
   if (fieldType === "PSICOSSOCIAL") return "MAPEAMENTO PSIC.";
   if (fieldType) return fieldType;
@@ -171,7 +171,7 @@ export function inferRoadmapTipoDemanda(card: { title: string; fields?: FieldLik
   return "OUTROS";
 }
 
-export function inferRoadmapServicePlan(card: { title: string; fields?: FieldLike[] }): RoadmapServicePlan {
+export function resolveServicePlanFromRootCard(card: { title: string; fields?: FieldLike[] }): RoadmapServicePlan {
   const serviceDemandSet = new Set<FlowDemandType>();
   let source = "heuristica";
 
@@ -183,9 +183,9 @@ export function inferRoadmapServicePlan(card: { title: string; fields?: FieldLik
     const value = normalizeClassText(item.report_value);
     if (SERVICE_FIELD_IDS.has(id)) {
       const valueDemands = classifyServiceText(value);
-      const labelDemands = valueDemands.length > 0 ? valueDemands : classifyServiceText(`${label} ${value}`);
-      labelDemands.forEach((demand) => appendDemand(serviceDemandSet, demand));
+      valueDemands.forEach((demand) => appendDemand(serviceDemandSet, demand));
       source = `campo:${id}`;
+      return;
     }
 
     if (RDT_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "RDT");
@@ -215,6 +215,9 @@ export function inferRoadmapServicePlan(card: { title: string; fields?: FieldLik
     source,
   };
 }
+
+export const inferRoadmapTipoDemanda = resolveDemandTypeFromExecutionCard;
+export const inferRoadmapServicePlan = resolveServicePlanFromRootCard;
 
 export function pesquisaTipoToDemandType(tipo: PesquisaTipo): FlowDemandType {
   return tipo === "PSICOSSOCIAL" ? "MAPEAMENTO PSIC." : tipo;

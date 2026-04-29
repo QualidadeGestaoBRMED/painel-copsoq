@@ -39,10 +39,10 @@ export const KPI_DEFINITIONS: Record<string, KpiDefinition> = {
   tmElaboracaoLaudo: {
     key: "tmElaboracaoLaudo",
     title: "TM Elaboração Laudo",
-    shortDescription: "Tempo médio de etapas de laudo/relatório.",
-    definition: "Média em dias úteis do pipe COPSOQ entre entrada em Laudo e Finalizado (ou hoje, quando ainda em aberto).",
-    formula: "diffBusinessDays(firstTimeIn fase 'Laudo', firstTimeIn fase 'Finalizado' ou hoje).",
-    dataSource: "phases_history dos cards COPSOQ vinculados ao recorte.",
+    shortDescription: "Tempo médio de elaboração técnica do laudo COPSOQ.",
+    definition: "Média em dias úteis do pipe COPSOQ entre a entrada em Avaliação e a entrada em Finalizado.",
+    formula: "diffBusinessDays(firstTimeIn fase 'Avaliação', firstTimeIn fase 'Finalizado').",
+    dataSource: "phases_history dos cards COPSOQ do recorte.",
     emptyState: "Exibe '-' quando não houver base suficiente.",
   },
   tmElaboracaoAetAep: {

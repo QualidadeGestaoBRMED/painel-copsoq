@@ -174,13 +174,13 @@ export default function Home() {
       quorumAtingido: items.filter((item) => item.quorumAtingido === true).length,
       quorumTotal: items.length,
       tmLaudoCopsoqDias:
-        activeItems.filter((item) => item.tmLaudoCopsoqDias !== null).length > 0
+        items.filter((item) => item.tmLaudoCopsoqDias !== null).length > 0
           ? Math.round(
-              activeItems
+              items
                 .map((item) => item.tmLaudoCopsoqDias)
                 .filter((value): value is number => typeof value === "number")
                 .reduce((acc, value) => acc + value, 0) /
-                activeItems.filter((item) => item.tmLaudoCopsoqDias !== null).length,
+                items.filter((item) => item.tmLaudoCopsoqDias !== null).length,
             )
           : null,
       items,

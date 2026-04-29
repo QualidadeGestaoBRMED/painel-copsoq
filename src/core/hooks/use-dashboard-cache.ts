@@ -4,7 +4,7 @@ import { useCallback } from "react";
 
 import type { DashboardRow, PesquisaSnapshotPayload } from "@/src/types/dashboard";
 
-const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v7";
+const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v11";
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export type PesquisaSnapshot = PesquisaSnapshotPayload;
@@ -30,7 +30,11 @@ function isCurrentCacheShape(payload: DashboardCachePayload) {
     (row) =>
       Array.isArray(row.serviceDemandTypes) &&
       typeof row.servicePackageLabel === "string" &&
-      typeof row.servicePackageSource === "string",
+      typeof row.servicePackageSource === "string" &&
+      typeof row.rootCardId === "string" &&
+      typeof row.executionCardId === "string" &&
+      Array.isArray(row.relatedCopsoqCardIds) &&
+      typeof row.relationSource === "string",
   );
 }
 

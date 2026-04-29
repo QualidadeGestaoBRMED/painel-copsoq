@@ -5,7 +5,10 @@ import {
   FIELD_IDS,
   NR1_SLA_DAYS,
 } from "@/src/core/constants/pipefy.constants";
-import { inferRoadmapServicePlan, inferRoadmapTipoDemanda } from "@/src/core/services/demand-classification.service";
+import {
+  resolveDemandTypeFromExecutionCard,
+  resolveServicePlanFromRootCard,
+} from "@/src/core/services/demand-classification.service";
 import type {
   AuditData,
   CardDetails,
@@ -26,6 +29,21 @@ type LinkedCopsoqCard = {
   current_phase?: { name: string | null } | null;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
 };
+
+export type DashboardRowBuildContext = {
+  rootCard?: CardNode | null;
+  rootDetails?: CardDetails | null;
+  linkedCopsoqCards?: LinkedCopsoqCard[];
+  relationSource?: DashboardRow["relationSource"];
+};
+
+function isDashboardRowBuildContext(value: DashboardRowBuildContext | LinkedCopsoqCard | null | undefined): value is DashboardRowBuildContext {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      ("rootCard" in value || "rootDetails" in value || "linkedCopsoqCards" in value || "relationSource" in value),
+  );
+}
 
 export function normalize(value: Primitive | undefined) {
   return String(value ?? "").trim().toUpperCase();
@@ -102,7 +120,7 @@ function parseFields(fields: Array<{ field: { id: string; label?: string | null 
   return out;
 }
 
-function extractGroupName(raw: string | null, companyTitle: string | null): string | null {
+export function extractGroupName(raw: string | null, companyTitle: string | null): string | null {
   const clean = (value: string | null | undefined) => {
     const v = String(value ?? "").trim();
     return v.length > 0 ? v : null;
@@ -426,15 +444,25 @@ export function buildAudit(phasesHistory: PhaseHistory[], diaVisitaPlanejadaRaw?
 export function buildDashboardRow(
   card: CardNode,
   details: CardDetails | null,
-  linkedCopsoqCard?: LinkedCopsoqCard | null,
+  contextOrLinkedCopsoqCard?: DashboardRowBuildContext | LinkedCopsoqCard | null,
 ): DashboardRow {
-  const parentRawFields = (details?.fields?.length ? details.fields : card.fields) ?? [];
+  const context = isDashboardRowBuildContext(contextOrLinkedCopsoqCard) ? contextOrLinkedCopsoqCard : null;
+  const legacyLinkedCopsoqCard: LinkedCopsoqCard | null = isDashboardRowBuildContext(contextOrLinkedCopsoqCard)
+    ? null
+    : contextOrLinkedCopsoqCard ?? null;
+  const rootCard = context?.rootCard ?? card;
+  const rootDetails = context?.rootDetails ?? null;
+  const executionRawFields = (details?.fields?.length ? details.fields : card.fields) ?? [];
+  const rootRawFields = (rootDetails?.fields?.length ? rootDetails.fields : rootCard.fields) ?? [];
+  const parentRawFields = [...executionRawFields, ...rootRawFields];
+  const rootMap = parseFields(rootRawFields);
   const parentEntries = parseFieldEntries(parentRawFields);
-  const parentMap = parseFields(parentRawFields);
+  const parentMap = parseFields([...rootRawFields, ...executionRawFields]);
   const childCards = details?.child_relations?.cards ?? [];
   const copsoqCard =
+    context?.linkedCopsoqCards?.[0] ??
     childCards.find((c) => String(c?.pipe?.id ?? "") === COPSOQ_PIPE_ID) ??
-    linkedCopsoqCard ??
+    legacyLinkedCopsoqCard ??
     childCards.find((c) => {
       const childMap = parseFields(c?.fields ?? []);
       const hasQuorumField = Object.keys(childMap).some((id) => (FIELD_IDS.quorum as readonly string[]).includes(id));
@@ -452,15 +480,15 @@ export function buildDashboardRow(
 
   const { faseAtual, agingDias } = calcCurrentPhase(details?.phases_history ?? []);
 
-  const tier = pickField(parentMap, FIELD_IDS.tier);
-  const squad = pickField(parentMap, FIELD_IDS.squad);
+  const tier = pickField(rootMap, FIELD_IDS.tier) ?? pickField(parentMap, FIELD_IDS.tier);
+  const squad = pickField(rootMap, FIELD_IDS.squad) ?? pickField(parentMap, FIELD_IDS.squad);
   const grupoEmpresaResolved = resolveField(parentEntries, FIELD_IDS.grupoEmpresa, [
     "empresa (br net)",
     "group_name",
     "grupo",
   ]);
-  const grupoEmpresaRaw = grupoEmpresaResolved?.value ?? pickField(parentMap, FIELD_IDS.grupoEmpresa);
-  const grupoEmpresa = extractGroupName(grupoEmpresaRaw, details?.title || card.title);
+  const grupoEmpresaRaw = grupoEmpresaResolved?.value ?? pickField(rootMap, FIELD_IDS.grupoEmpresa) ?? pickField(parentMap, FIELD_IDS.grupoEmpresa);
+  const grupoEmpresa = extractGroupName(grupoEmpresaRaw, rootDetails?.title || rootCard.title || details?.title || card.title);
   const etiqueta = pickField(parentMap, FIELD_IDS.etiqueta);
   const entregaPrevistaAep = pickField(parentMap, FIELD_IDS.prazoAep);
   const quadroAtivosNr1 = pickField(parentMap, FIELD_IDS.quadroAtivosNr1);
@@ -529,14 +557,14 @@ export function buildDashboardRow(
   ]
     .filter((value): value is string => Boolean(value && value.trim()))
     .join(" | ");
-  const inferredTipo = inferRoadmapTipoDemanda({
+  const inferredTipo = resolveDemandTypeFromExecutionCard({
     title: details?.title || card.title,
-    fields: parentRawFields,
+    fields: executionRawFields,
   });
   const tipoDemanda: DashboardRow["tipoDemanda"] = inferredTipo === "PGR" ? "OUTROS" : inferredTipo;
-  const servicePlan = inferRoadmapServicePlan({
-    title: details?.title || card.title,
-    fields: parentRawFields,
+  const servicePlan = resolveServicePlanFromRootCard({
+    title: rootDetails?.title || rootCard.title || details?.title || card.title,
+    fields: rootRawFields.length > 0 ? rootRawFields : executionRawFields,
   });
 
   const relatorioAep = pickField(parentMap, FIELD_IDS.relatorioAep);
@@ -802,6 +830,12 @@ export function buildDashboardRow(
     visitaObrigatoriaFonte,
     dataApresentacao,
     dataFinalizacaoCliente: finalClienteStart ?? null,
+    rootCardId: rootCard.id,
+    executionCardId: card.id,
+    relatedCopsoqCardIds:
+      context?.linkedCopsoqCards?.map((item) => String(item.id ?? "")).filter(Boolean) ??
+      (copsoqCard?.id ? [copsoqCard.id] : []),
+    relationSource: context?.relationSource ?? (copsoqCard ? "legacy-diagnostic" : "none"),
     gestorConta: gestorContaFromField || DEFAULT_GESTOR_CONTA,
     responsavelElaboracao,
     ativosAdm,

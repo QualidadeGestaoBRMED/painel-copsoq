@@ -3,6 +3,7 @@ export type Primitive = string | null;
 export type CardNode = {
   id: string;
   title: string;
+  pipe?: { id: string } | null;
   current_phase?: { name: string | null } | null;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
   parent_relations?: { cards: Array<{ id: string }> } | null;
@@ -20,9 +21,11 @@ export type FlowDemandType = "AEP" | "AET" | "RDT" | "MAPEAMENTO PSIC." | "PGR" 
 
 export type ChildCard = {
   id: string;
+  title: string;
   pipe: { id: string };
   current_phase: { name: string | null } | null;
   fields: Array<{ field: { id: string; label: string }; report_value: Primitive }>;
+  parent_relations?: { cards: Array<{ id: string }> } | null;
 };
 
 export type CardDetails = {
@@ -116,6 +119,10 @@ export type DashboardRow = {
   visitaObrigatoriaFonte: Nr1Milestones["visitaObrigatoriaFonte"];
   dataApresentacao: string | null;
   dataFinalizacaoCliente: string | null;
+  rootCardId: string;
+  executionCardId: string;
+  relatedCopsoqCardIds: string[];
+  relationSource: "pipefy-relation" | "legacy-diagnostic" | "none";
   gestorConta: string;
   responsavelElaboracao: string | null;
   ativosAdm: string | null;

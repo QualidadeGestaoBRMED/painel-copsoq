@@ -108,6 +108,7 @@ query getCardsByPhase($phaseId: ID!, $after: String) {
         node {
           id
           title
+          pipe { id }
           current_phase {
             name
           }
@@ -143,6 +144,7 @@ query getCardDetails($cardId: ID!) {
     child_relations {
       cards {
         id
+        title
         pipe { id }
         current_phase { name }
         fields {

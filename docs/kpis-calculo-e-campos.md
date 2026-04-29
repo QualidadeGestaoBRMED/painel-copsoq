@@ -175,15 +175,15 @@ Quanto tempo, em média, o COPSOQ leva na etapa de laudo.
 
 ```text
 diffBusinessDays(
-  entrada na fase "Laudo",
-  entrada na fase "Finalizado" ou hoje
+  entrada na fase "Avaliação",
+  entrada na fase "Finalizado"
 )
 ```
 
 Depois disso, o painel tira a média entre os cards com base suficiente.
 
 **Quando aparece "-"**  
-Quando o card não tem uma entrada confiável em `Laudo`.
+Quando o card não tem entrada confiável em `Avaliação` e também entrada em `Finalizado`. Cards ainda abertos não usam "hoje" nesse cálculo, para não inflar a média.
 
 ### TM visita externa
 
