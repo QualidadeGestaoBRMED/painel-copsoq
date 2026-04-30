@@ -6,8 +6,7 @@ export function normalizeDemandKey(value: string) {
 
 export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
   const demandValues = {
-    ...metrics.volumeTipoDemanda,
-    "NÃO CLASSIFICADO": (metrics.volumeTipoDemanda.OUTROS ?? 0) + (metrics.volumeTipoDemanda.PGR ?? 0),
+    ...metrics.volumeTipoDemanda
   };
 
   return {
@@ -45,7 +44,6 @@ export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
       aet: "AET",
       rdt: "RDT",
       mapeamento_psic_: "Mapeamento Psic.",
-      n_o_classificado: "Não classificado",
     } as Record<string, string>,
   };
 }
