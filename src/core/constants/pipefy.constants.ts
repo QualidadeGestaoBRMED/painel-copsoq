@@ -9,6 +9,7 @@ export const PHASE_IDS = [
   "340702428", // Aguardando Apresentação ao Cliente - NR1
   "315351874", // Aguardando Aprovação (PGR)
 ];
+export const ROADMAP_PIPE_IDS = ["302370343"] as const; // Solicitação de Serviços - SST
 export const COPSOQ_PIPE_ID = "306675128";
 export const COPSOQ_ACTIVE_PHASE_HINTS = ["em pesquisa", "checklist"] as const;
 export const DOC_TYPE_FIELD = "tipo_de_documento";

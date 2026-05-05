@@ -161,6 +161,8 @@ function extractCompanyName(raw: string | null, fallbackTitle: string | null): s
     const v = String(value ?? "").trim();
     return v.length > 0 ? v : null;
   };
+  const dedupeRepeatedGroupSuffix = (value: string) =>
+    value.replace(/\s+\(([^()]+)\)\s+\(\1\)\s*$/i, " ($1)").trim();
 
   const fromParsed = (value: unknown): string | null => {
     if (!value || typeof value !== "object") return null;
@@ -204,9 +206,11 @@ function extractCompanyName(raw: string | null, fallbackTitle: string | null): s
 
     const titleMatch = rawClean.match(/\b(?:title|name)\s*[:=]\s*["']?([^\n,"'}\]]+)/i);
     if (titleMatch?.[1]) return clean(titleMatch[1]) ?? (fallbackTitle ?? "-");
+
+    return dedupeRepeatedGroupSuffix(rawClean);
   }
 
-  return clean(fallbackTitle) ?? "-";
+  return dedupeRepeatedGroupSuffix(clean(fallbackTitle) ?? "-");
 }
 
 function pickField(map: Record<string, Primitive>, possibleIds: readonly string[]) {

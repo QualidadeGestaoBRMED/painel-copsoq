@@ -19,26 +19,74 @@ const DEMAND_LABELS: Record<FlowDemandType, string> = {
   PGR: "PGR",
   OUTROS: "Não classificado",
 };
-const DEMAND_ORDER: FlowDemandType[] = ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"];
+const DEMAND_ORDER: FlowDemandType[] = ["RDT", "AEP", "AET", "PGR", "MAPEAMENTO PSIC.", "OUTROS"];
 const DEMAND_SET = new Set<FlowDemandType>(DEMAND_ORDER);
 
-// Macrofases exibidas no modal. Elas agrupam várias fases reais do Pipefy em uma leitura operacional.
-const ROADMAP_STAGE_DEFS = [
-  { id: "kickoff", label: "Kick-off", match: (name: string) => name.includes("triagem") || name.includes("analise") },
-  { id: "visita", label: "Agendamento de Visita", match: (name: string) => name.includes("agend") || name.includes("visita") },
-  { id: "pesquisa", label: "Pesquisa COPSOQ", match: (name: string) => name.includes("pesquisa") || name.includes("copsoq") },
-  {
-    id: "laudo",
-    label: "Laudo / Relatório",
-    match: (name: string) =>
-      name.includes("relatorio") ||
+type RoadmapStageDef = {
+  id: string;
+  label: string;
+  match: (name: string) => boolean;
+};
+
+const TRIAGEM_STAGE: RoadmapStageDef = {
+  id: "triagem",
+  label: "Triagem ST",
+  match: (name) => name.includes("triagem") || name.includes("analise"),
+};
+const VISITA_STAGE: RoadmapStageDef = {
+  id: "visita",
+  label: "Agendamento de Visita",
+  match: (name) => name.includes("agend") || name.includes("visita"),
+};
+const PESQUISA_STAGE: RoadmapStageDef = {
+  id: "pesquisa",
+  label: "Pesquisa COPSOQ",
+  match: (name) => name.includes("pesquisa") || name.includes("copsoq"),
+};
+const AGUARDANDO_RELATORIOS_STAGE: RoadmapStageDef = {
+  id: "aguardando-relatorios",
+  label: "Aguardando Relatórios",
+  match: (name) => name.includes("aguardando relatorio") || name.includes("aguardando relatorios"),
+};
+const LAUDO_STAGE: RoadmapStageDef = {
+  id: "laudo",
+  label: "Laudo / Relatório",
+  match: (name) =>
+    !name.includes("aguardando relatorio") &&
+    (name.includes("relatorio") ||
       name.includes("laudo") ||
       name.includes("elaboracao") ||
-      name.includes("controle de qualidade") ||
-      name.includes("apresentacao"),
-  },
-  { id: "pgr", label: "PGR / Aprovação", match: (name: string) => name.includes("pgr") || name.includes("aprov") },
-] as const;
+      name.includes("controle de qualidade")),
+};
+const APROVACAO_STAGE: RoadmapStageDef = {
+  id: "aprovacao",
+  label: "Aprovação",
+  match: (name) => name.includes("aprov") || name.includes("apresentacao") || name.includes("arquivo"),
+};
+const APRESENTACAO_STAGE: RoadmapStageDef = {
+  id: "apresentacao",
+  label: "Apresentação",
+  match: (name) => name.includes("apresentacao") || name.includes("aprov") || name.includes("arquivo"),
+};
+
+// Macrofases exibidas no modal. Cada serviço tem uma jornada própria.
+const ROADMAP_STAGE_DEFS_BY_DEMAND: Record<FlowDemandType, RoadmapStageDef[]> = {
+  RDT: [TRIAGEM_STAGE, AGUARDANDO_RELATORIOS_STAGE, LAUDO_STAGE, APRESENTACAO_STAGE],
+  AEP: [TRIAGEM_STAGE, VISITA_STAGE, PESQUISA_STAGE, LAUDO_STAGE, APROVACAO_STAGE],
+  AET: [TRIAGEM_STAGE, VISITA_STAGE, PESQUISA_STAGE, LAUDO_STAGE, APRESENTACAO_STAGE],
+  PGR: [
+    TRIAGEM_STAGE,
+    {
+      id: "pgr",
+      label: "PGR / Aprovação",
+      match: (name) => name.includes("pgr") || name.includes("aprov") || name.includes("arquivo"),
+    },
+  ],
+  "MAPEAMENTO PSIC.": [TRIAGEM_STAGE, VISITA_STAGE, PESQUISA_STAGE, LAUDO_STAGE, APRESENTACAO_STAGE],
+  OUTROS: [TRIAGEM_STAGE, VISITA_STAGE, PESQUISA_STAGE, LAUDO_STAGE, APRESENTACAO_STAGE],
+};
+
+const DEMANDS_WITH_COPSOQ = new Set<FlowDemandType>(["AEP", "AET", "MAPEAMENTO PSIC."]);
 
 // Subfluxo COPSOQ que aparece aninhado dentro da macroetapa Pesquisa.
 const COPSOQ_STAGE_DEFS = [
@@ -89,21 +137,38 @@ function matchesSelectedPesquisa(item: PesquisaSnapshotItem, selected: Dashboard
 }
 
 // Calcula o estado visual das macrofases do Roadmap a partir de histórico, fase atual e vínculo COPSOQ.
-function buildRoadmapStages(rows: DashboardRow[], copsoqItems: PesquisaSnapshotItem[]): Nr1FlowStage[] {
+function buildRoadmapStages(
+  type: FlowDemandType,
+  rows: DashboardRow[],
+  copsoqItems: PesquisaSnapshotItem[],
+): Nr1FlowStage[] {
+  const stageDefs = ROADMAP_STAGE_DEFS_BY_DEMAND[type] ?? ROADMAP_STAGE_DEFS_BY_DEMAND.OUTROS;
   const histories = rows.flatMap((row) => row.phasesHistory ?? []);
-  const currentPhaseNames = new Set(rows.map((row) => normalizeText(row.faseAtual)).filter(Boolean));
+  const currentPhaseNames = rows.map((row) => normalizeText(row.faseAtual)).filter(Boolean);
   const hasCopsoq = copsoqItems.length > 0 || rows.some((row) => row.statusCopsoq);
   const copsoqDone = copsoqItems.some((item) => normalizeText(item.faseAtual).includes("final"));
+  const roadmapArchived =
+    currentPhaseNames.length > 0 && currentPhaseNames.every((phaseName) => phaseName.includes("arquivo"));
+  const currentStageIndex = roadmapArchived
+    ? -1
+    : stageDefs.findIndex((stage) => currentPhaseNames.some((phaseName) => stage.match(phaseName)));
+  const latestReachedIndex = stageDefs.reduce((latest, stage, index) => {
+    const reachedByHistory = histories.some((item) => item.firstTimeIn && stage.match(normalizeText(item.phase?.name)));
+    const reachedByCurrent = currentPhaseNames.some((phaseName) => stage.match(phaseName));
+    const reachedByCopsoq = stage.id === "pesquisa" && hasCopsoq;
+    return reachedByHistory || reachedByCurrent || reachedByCopsoq ? Math.max(latest, index) : latest;
+  }, -1);
 
-  return ROADMAP_STAGE_DEFS.map((stage, index) => {
+  return stageDefs.map((stage, index) => {
     const matching = histories.find((item) => stage.match(normalizeText(item.phase?.name)));
     const isCurrent =
-      Array.from(currentPhaseNames).some((phaseName) => stage.match(phaseName)) ||
+      (!roadmapArchived && currentStageIndex === index) ||
       (stage.id === "pesquisa" && copsoqItems.some((item) => item.isEmAndamento));
     const isDone =
       isDoneHistory(matching) ||
       (stage.id === "pesquisa" && hasCopsoq && (copsoqDone || !isCurrent)) ||
-      rows.some((row) => row.operational.stepper[index]?.status === "concluido");
+      roadmapArchived ||
+      (currentStageIndex > index && latestReachedIndex >= index);
     const status: FlowStageStatus = isCurrent ? "current" : isDone ? "done" : "pending";
     return {
       id: stage.id,
@@ -228,16 +293,32 @@ export function buildNr1FlowTree({
     }
     demandTypes.add(normalizeDemandType(row.tipoDemanda));
   });
-  // Por fim, COPSOQ relacionado pode revelar uma demanda que ainda não apareceu na linha principal.
-  selectedPesquisaItems.forEach((item) => demandTypes.add(pesquisaTipoToDemandType(item.tipo)));
+  // Por fim, COPSOQ relacionado pode revelar uma demanda quando o pacote previsto ainda não está claro.
+  selectedPesquisaItems.forEach((item) => {
+    const demand = pesquisaTipoToDemandType(item.tipo);
+    if (plannedDemandTypes.size > 0 && !plannedDemandTypes.has("OUTROS") && !plannedDemandTypes.has(demand)) return;
+    demandTypes.add(demand);
+  });
   if (demandTypes.size === 0) demandTypes.add(selected.tipoDemanda);
 
   const demands: Nr1FlowDemand[] = Array.from(demandTypes)
     .sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b))
     .map((type) => {
-      const demandRows = selectedRows.filter((row) => normalizeDemandType(row.tipoDemanda) === type);
-      const demandCopsoq = selectedPesquisaItems.filter((item) => pesquisaTipoToDemandType(item.tipo) === type);
-      const roadmapStages = buildRoadmapStages(demandRows, demandCopsoq);
+      const rowsByType = selectedRows.filter((row) => normalizeDemandType(row.tipoDemanda) === type);
+      const linkedCopsoqIdsByRows = new Set(rowsByType.flatMap((row) => row.relatedCopsoqCardIds));
+      const demandCopsoq = DEMANDS_WITH_COPSOQ.has(type)
+        ? selectedPesquisaItems.filter(
+            (item) => pesquisaTipoToDemandType(item.tipo) === type || linkedCopsoqIdsByRows.has(item.id),
+          )
+        : [];
+      const demandCopsoqIds = new Set(demandCopsoq.map((item) => item.id));
+      const linkedRows = selectedRows.filter(
+        (row) =>
+          normalizeDemandType(row.tipoDemanda) === type ||
+          row.relatedCopsoqCardIds.some((id) => demandCopsoqIds.has(id)),
+      );
+      const demandRows = rowsByType.length > 0 ? rowsByType : linkedRows;
+      const roadmapStages = buildRoadmapStages(type, demandRows, demandCopsoq);
       const copsoqStages = buildCopsoqStages(demandCopsoq);
       const rootCardIds = new Set<string>();
       const executionCardIds = new Set<string>();

@@ -1,4 +1,10 @@
-import { COPSOQ_PIPE_ID, DOC_TYPE_FIELD, DOC_TYPE_VALUE, PHASE_IDS } from "@/src/core/constants/pipefy.constants";
+import {
+  COPSOQ_PIPE_ID,
+  DOC_TYPE_FIELD,
+  DOC_TYPE_VALUE,
+  PHASE_IDS,
+  ROADMAP_PIPE_IDS,
+} from "@/src/core/constants/pipefy.constants";
 import {
   fetchAllCardsByPhase,
   fetchCardDetails,
@@ -28,10 +34,14 @@ type SyncDashboardParams = {
   shouldStop?: () => boolean;
 };
 
+function isRoadmapPipe(pipeId: string | null | undefined) {
+  return ROADMAP_PIPE_IDS.some((allowedPipeId) => allowedPipeId === String(pipeId ?? ""));
+}
+
 // Identifica cards do serviço NR-01 dentro do pipe SST.
 function isRoadmapNr1Card(card: CardNode | CardDetails | null | undefined) {
   const map = parseFields(card?.fields ?? []);
-  return normalize(map[DOC_TYPE_FIELD]) === DOC_TYPE_VALUE;
+  return isRoadmapPipe(card?.pipe?.id) && normalize(map[DOC_TYPE_FIELD]) === DOC_TYPE_VALUE;
 }
 
 // Reaproveita um card detalhado como CardNode para entrar no grafo.
@@ -135,7 +145,7 @@ function addExecutionChildrenFromDetails(cards: CardNode[], detailsById: Map<str
   const cardsById = new Map(cards.map((card) => [card.id, card]));
   detailsById.forEach((details) => {
     relationCards(details.child_relations)
-      .filter((child) => String(child.pipe?.id ?? "") !== COPSOQ_PIPE_ID)
+      .filter((child) => isRoadmapPipe(child.pipe?.id))
       .forEach((child) => appendUniqueCard(cardsById, childToCardNode(child, details.id)));
   });
   return Array.from(cardsById.values());

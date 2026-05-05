@@ -33,6 +33,50 @@ type PersistedDashboardCache = {
   updatedAt: string;
 };
 
+function isNr1RootTag(row: DashboardRow) {
+  return (row.etiqueta ?? "")
+    .split(/[;,|]/)
+    .map((tag) => normalizeText(tag))
+    .some((tag) => tag === "nr1");
+}
+
+function normalizeCompanyDisplayName(value: string) {
+  return value.replace(/\s+\(([^()]+)\)\s+\(\1\)\s*$/i, " ($1)").trim();
+}
+
+function normalizeRowDisplay(row: DashboardRow): DashboardRow {
+  return {
+    ...row,
+    empresa: normalizeCompanyDisplayName(row.empresa),
+  };
+}
+
+function uniqueRowsByRootCard(rows: DashboardRow[]) {
+  const rowsByRootCard = new Map<string, DashboardRow>();
+  rows.forEach((row) => {
+    const key = row.rootCardId || row.id;
+    const current = rowsByRootCard.get(key);
+    if (!current || tableRepresentativeScore(row) > tableRepresentativeScore(current)) {
+      rowsByRootCard.set(key, row);
+    }
+  });
+  return Array.from(rowsByRootCard.values());
+}
+
+function tableRepresentativeScore(row: DashboardRow) {
+  const normalizedPhase = normalizeText(row.faseAtual);
+  const isRelationOnlyPhase = normalizedPhase === "start form" || normalizedPhase === "ativo";
+  let score = 0;
+
+  if (row.id === row.rootCardId) score += 100;
+  if (row.tipoDemanda !== "OUTROS") score += 60;
+  if (row.relatedCopsoqCardIds.length > 0) score += 30;
+  if (!isRelationOnlyPhase) score += 20;
+  if (isNr1RootTag(row)) score += 10;
+
+  return score;
+}
+
 // Lê a última fotografia consolidada do dashboard no Neon.
 async function fetchPersistedDashboardCache() {
   const response = await fetch("/api/dashboard-cache", { cache: "no-store" });
@@ -145,6 +189,8 @@ export default function Home() {
       .filter((r) => (gestorFilter === "todos" ? true : (r.gestorConta ?? "").trim() === gestorFilter))
       .sort((a, b) => b.leadTimeTotalDays - a.leadTimeTotalDays);
   }, [rows, companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
+
+  const tableRows = useMemo(() => uniqueRowsByRootCard(filteredRows.filter(isNr1RootTag)), [filteredRows]);
 
   // Quando há filtro ativo, também recortamos o snapshot COPSOQ para não misturar pesquisas fora do contexto.
   const hasPesquisaScopeFilter = useMemo(() => {
@@ -292,7 +338,8 @@ export default function Home() {
     if (!forceSync) {
       const persisted = await fetchPersistedDashboardCache().catch(() => null);
       if (persisted) {
-        setRows(persisted.rows);
+        const normalizedRows = persisted.rows.map(normalizeRowDisplay);
+        setRows(normalizedRows);
         setPesquisaSnapshot(persisted.pesquisaSnapshot);
         setTotals(persisted.totals);
         setAuditByCard({});
@@ -302,7 +349,7 @@ export default function Home() {
           message: "Dados carregados do banco. Atualização automática ativa.",
         });
         saveCache({
-          rows: persisted.rows,
+          rows: normalizedRows,
           totals: persisted.totals,
           pesquisaSnapshot: persisted.pesquisaSnapshot,
         });
@@ -313,7 +360,7 @@ export default function Home() {
       // Fallback local para continuar operando caso o banco esteja indisponível.
       const cached = getFreshCache();
       if (cached) {
-        setRows(cached.rows);
+        setRows(cached.rows.map(normalizeRowDisplay));
         setPesquisaSnapshot(cached.pesquisaSnapshot);
         setTotals(cached.totals);
         setAuditByCard({});
@@ -337,12 +384,13 @@ export default function Home() {
       if (!claimed) {
         const persisted = await fetchPersistedDashboardCache().catch(() => null);
         if (persisted) {
-          setRows(persisted.rows);
+          const normalizedRows = persisted.rows.map(normalizeRowDisplay);
+          setRows(normalizedRows);
           setPesquisaSnapshot(persisted.pesquisaSnapshot);
           setTotals(persisted.totals);
           setLastUpdatedAt(persisted.updatedAt);
           saveCache({
-            rows: persisted.rows,
+            rows: normalizedRows,
             totals: persisted.totals,
             pesquisaSnapshot: persisted.pesquisaSnapshot,
           });
@@ -390,8 +438,9 @@ export default function Home() {
         },
         onRow: (row) => {
           if (runRef.current !== runId) return;
-          collectedRows.push(row);
-          if (!backgroundSync) setRows((prev) => [...prev, row]);
+          const normalizedRow = normalizeRowDisplay(row);
+          collectedRows.push(normalizedRow);
+          if (!backgroundSync) setRows((prev) => [...prev, normalizedRow]);
         },
         onCardError: () => undefined,
         onPesquisaSnapshot: (snapshot) => {
@@ -522,7 +571,7 @@ export default function Home() {
           <DashboardBigNumbers metrics={bigNumbers} loading={chartsLoading} />
 
           <DashboardTable
-            rows={filteredRows}
+            rows={tableRows}
             onOpenRow={openRow}
             semaforoClass={semaforoClass}
             formatDays={formatDays}

@@ -57,6 +57,7 @@ function isCopsoqBlocking(demand: Nr1FlowDemand) {
 
 function demandSummary(demand: Nr1FlowDemand) {
   const roadmap = demand.currentRoadmapPhase ?? "sem fase Roadmap atual";
+  if (!demand.roadmapStages.some((stage) => stage.id === "pesquisa")) return `Roadmap: ${roadmap}`;
   const copsoq = demand.copsoqCount > 0 ? (demand.currentCopsoqPhase ?? "sem fase atual") : "sem card COPSOQ";
   return `Roadmap: ${roadmap} - COPSOQ: ${copsoq}`;
 }
@@ -324,13 +325,6 @@ export function DashboardDetailsModal({
                   Uma jornada por empresa. O COPSOQ aparece dentro do passo Pesquisa, sem virar um segundo processo concorrente.
                 </CardDescription>
               </div>
-              {selected.quadroAtivosNr1 ? (
-                <Button variant="outline" size="sm" asChild>
-                  <a href={selected.quadroAtivosNr1} target="_blank" rel="noreferrer">
-                    Quadro NR1
-                  </a>
-                </Button>
-              ) : null}
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -343,8 +337,7 @@ export function DashboardDetailsModal({
                     {rootCardId ? <IdLink label="Card" id={rootCardId} /> : null}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} - Ativos ADM/OP: {selected.ativosAdm || "-"} /{" "}
-                    {selected.ativosOp || "-"}
+                    Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"}
                   </p>
                 </div>
               </div>

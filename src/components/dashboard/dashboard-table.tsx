@@ -50,7 +50,7 @@ export function DashboardTable({
                     <div className="mt-2 flex flex-wrap gap-1">
                       {row.tier ? (
                         <span className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-xs text-primary">
-                          Tier {row.tier}
+                          {row.tier}
                         </span>
                       ) : null}
                       {row.squad ? (
