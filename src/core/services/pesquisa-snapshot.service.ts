@@ -59,6 +59,12 @@ export function isCopsoqEmAndamento(faseAtual: string | null) {
   return ["empesquisa", "checklist", "avaliacao", "laudo"].some((hint) => normalizedPhaseName.includes(hint));
 }
 
+// Laudo em elaboração: COPSOQ já saiu da coleta e está em análise técnica/elaboração do laudo.
+export function isCopsoqLaudoEmElaboracao(faseAtual: string | null) {
+  const normalizedPhaseName = normalizePhaseText(faseAtual);
+  return ["avaliacao", "laudo"].some((hint) => normalizedPhaseName.includes(hint));
+}
+
 // Para não estourar chamadas, buscamos histórico completo só quando ele é necessário para TM Laudo.
 function shouldFetchHistoryForTmLaudo(faseAtual: string | null) {
   const normalizedPhaseName = normalizePhaseText(faseAtual);
@@ -165,6 +171,7 @@ async function buildCopsoqItem({
     isAtiva: isCopsoqColetaAtiva(card.current_phase?.name ?? null),
     isColetaAtiva: isCopsoqColetaAtiva(card.current_phase?.name ?? null),
     isEmAndamento: isCopsoqEmAndamento(card.current_phase?.name ?? null),
+    isLaudoEmElaboracao: isCopsoqLaudoEmElaboracao(card.current_phase?.name ?? null),
     tipo,
     faseAtual: card.current_phase?.name ?? null,
     quorumAtingido: toBoolLike(quorumRaw ?? null),

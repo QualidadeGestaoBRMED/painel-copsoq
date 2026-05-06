@@ -21,10 +21,10 @@ export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
       { tipo: "AET", qtd: metrics.pesquisasAtivasPorTipo.AET },
       { tipo: "PSICOSSOCIAL", qtd: metrics.pesquisasAtivasPorTipo.PSICOSSOCIAL },
     ],
-    copsoqEmAndamentoTipoData: [
-      { tipo: "AEP", qtd: metrics.copsoqEmAndamentoPorTipo.AEP },
-      { tipo: "AET", qtd: metrics.copsoqEmAndamentoPorTipo.AET },
-      { tipo: "PSICOSSOCIAL", qtd: metrics.copsoqEmAndamentoPorTipo.PSICOSSOCIAL },
+    laudosEmElaboracaoTipoData: [
+      { tipo: "AEP", qtd: metrics.laudosEmElaboracaoPorTipo.AEP },
+      { tipo: "AET", qtd: metrics.laudosEmElaboracaoPorTipo.AET },
+      { tipo: "PSICOSSOCIAL", qtd: metrics.laudosEmElaboracaoPorTipo.PSICOSSOCIAL },
     ],
     demandData: Object.entries(demandValues)
       .map(([key, value]) => ({

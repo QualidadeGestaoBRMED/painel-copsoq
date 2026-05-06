@@ -18,12 +18,13 @@ export const KPI_DEFINITIONS: Record<string, KpiDefinition> = {
     dataSource: "Pipe COPSOQ.",
     emptyState: "Quando a leitura do COPSOQ falhar, o indicador fica indisponível.",
   },
-  copsoqEmAndamento: {
-    key: "copsoqEmAndamento",
-    title: "COPSOQ em andamento",
-    shortDescription: "Cards COPSOQ ainda não finalizados.",
-    definition: "Quantidade de cards COPSOQ que ainda estão no fluxo técnico antes de Finalizado/Arquivo.",
-    formula: "Cards em fases 'Em Pesquisa', 'Checklist', 'Avaliação' ou 'Laudo'.",
+  laudosEmElaboracao: {
+    key: "laudosEmElaboracao",
+    title: "Laudos de FRPS em elaboração",
+    shortDescription: "Cards COPSOQ na etapa técnica de avaliação ou elaboração do laudo.",
+    definition:
+      "Quantidade de cards COPSOQ que já saíram da coleta e estão em análise técnica ou elaboração do laudo, antes de Finalizado/Arquivo.",
+    formula: "Cards em fases 'Avaliação' ou 'Laudo' no pipe COPSOQ (COPSOQ em andamento menos Pesquisas ativas).",
     dataSource: "Pipe COPSOQ.",
     emptyState: "Quando a leitura do COPSOQ falhar, o indicador fica indisponível.",
   },

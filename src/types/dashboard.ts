@@ -170,6 +170,7 @@ export type PesquisaSnapshotItem = {
   isAtiva: boolean;
   isColetaAtiva: boolean;
   isEmAndamento: boolean;
+  isLaudoEmElaboracao: boolean;
   tipo: PesquisaTipo;
   faseAtual: string | null;
   quorumAtingido: boolean | null;

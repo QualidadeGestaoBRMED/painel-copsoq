@@ -148,23 +148,23 @@ visitaRealizada = false
 - se a visita já aconteceu, mas o COPSOQ ainda está pendente, o card não entra aqui;
 - a visita realizada pode ser confirmada por data de visita ou por anexo de relatório elaborado.
 
-### COPSOQ em andamento
+### Laudos de FRPS em elaboração
 
 **O que responde**  
-Quantos cards COPSOQ ainda estão vivos no fluxo técnico.
+Quantos cards COPSOQ já saíram da coleta e estão em análise técnica ou elaboração de laudo.
 
 **Como o painel calcula**  
 Conta cards COPSOQ em:
 
-- `Em Pesquisa`
-- `Checklist`
 - `Avaliação`
 - `Laudo`
 
 **Diferença para pesquisas ativas**
 
-- `Pesquisas ativas` olha apenas coleta;
-- `COPSOQ em andamento` olha coleta + etapa técnica.
+- `Pesquisas ativas` olha apenas a coleta (`Em Pesquisa`/`Checklist`);
+- `Laudos de FRPS em elaboração` olha apenas as etapas técnicas posteriores à coleta.
+
+Equivale conceitualmente a `COPSOQ em andamento − Pesquisas ativas`, mas a contagem é feita por flag direta (`isCopsoqLaudoEmElaboracao`) para evitar divergência caso a definição de "ativas" mude.
 
 ### TM Elaboração Laudo
 

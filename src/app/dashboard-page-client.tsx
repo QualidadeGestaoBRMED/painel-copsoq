@@ -299,8 +299,8 @@ export default function Home() {
         status: "degraded",
         total: 0,
         porTipo: { AEP: 0, AET: 0, PSICOSSOCIAL: 0 },
-        emAndamentoTotal: 0,
-        emAndamentoPorTipo: { AEP: 0, AET: 0, PSICOSSOCIAL: 0 },
+        laudosEmElaboracaoTotal: 0,
+        laudosEmElaboracaoPorTipo: { AEP: 0, AET: 0, PSICOSSOCIAL: 0 },
         quorumAtingido: 0,
         quorumTotal: 0,
         tmLaudoCopsoqDias: null,
@@ -340,7 +340,7 @@ export default function Home() {
         })
       : pesquisaSnapshot.items;
     const activeItems = items.filter((item) => item.isColetaAtiva ?? item.isAtiva);
-    const ongoingItems = items.filter((item) => item.isEmAndamento ?? item.isAtiva);
+    const laudoItems = items.filter((item) => item.isLaudoEmElaboracao);
     return {
       status: "ready",
       total: activeItems.length,
@@ -349,11 +349,11 @@ export default function Home() {
         AET: activeItems.filter((item) => item.tipo === "AET").length,
         PSICOSSOCIAL: activeItems.filter((item) => item.tipo === "PSICOSSOCIAL").length,
       },
-      emAndamentoTotal: ongoingItems.length,
-      emAndamentoPorTipo: {
-        AEP: ongoingItems.filter((item) => item.tipo === "AEP").length,
-        AET: ongoingItems.filter((item) => item.tipo === "AET").length,
-        PSICOSSOCIAL: ongoingItems.filter((item) => item.tipo === "PSICOSSOCIAL").length,
+      laudosEmElaboracaoTotal: laudoItems.length,
+      laudosEmElaboracaoPorTipo: {
+        AEP: laudoItems.filter((item) => item.tipo === "AEP").length,
+        AET: laudoItems.filter((item) => item.tipo === "AET").length,
+        PSICOSSOCIAL: laudoItems.filter((item) => item.tipo === "PSICOSSOCIAL").length,
       },
       quorumAtingido: items.filter((item) => item.quorumAtingido === true).length,
       quorumTotal: items.length,

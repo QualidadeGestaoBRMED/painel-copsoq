@@ -202,18 +202,18 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
         </MetricCard>
         <MetricCard>
           <MetricCard.Title className="inline-flex items-center gap-2">
-            {KPI_DEFINITIONS.copsoqEmAndamento.title}
+            {KPI_DEFINITIONS.laudosEmElaboracao.title}
             <KpiInfoTooltip
-              title={KPI_DEFINITIONS.copsoqEmAndamento.title}
-              description={KPI_DEFINITIONS.copsoqEmAndamento.definition}
-              formula={KPI_DEFINITIONS.copsoqEmAndamento.formula}
-              dataSource={KPI_DEFINITIONS.copsoqEmAndamento.dataSource}
-              emptyState={KPI_DEFINITIONS.copsoqEmAndamento.emptyState}
+              title={KPI_DEFINITIONS.laudosEmElaboracao.title}
+              description={KPI_DEFINITIONS.laudosEmElaboracao.definition}
+              formula={KPI_DEFINITIONS.laudosEmElaboracao.formula}
+              dataSource={KPI_DEFINITIONS.laudosEmElaboracao.dataSource}
+              emptyState={KPI_DEFINITIONS.laudosEmElaboracao.emptyState}
             />
           </MetricCard.Title>
-          <MetricCard.Value>{viewModel.pesquisaUnavailable ? "-" : metrics.qtdCopsoqEmAndamento}</MetricCard.Value>
+          <MetricCard.Value>{viewModel.pesquisaUnavailable ? "-" : metrics.qtdLaudosEmElaboracao}</MetricCard.Value>
           <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-3 h-24 w-full">
-            <BarChart accessibilityLayer data={viewModel.copsoqEmAndamentoTipoData} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
+            <BarChart accessibilityLayer data={viewModel.laudosEmElaboracaoTipoData} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
               <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={26} />
@@ -221,7 +221,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                 cursor={false}
                 content={
                   <ChartTooltipContent
-                    labelFormatter={() => "COPSOQ em andamento"}
+                    labelFormatter={() => "Laudos de FRPS em elaboração"}
                     formatter={(value, _name, item) => [
                       `${value.toLocaleString("pt-BR")} cards`,
                       String(item.payload?.tipo ?? "Tipo"),

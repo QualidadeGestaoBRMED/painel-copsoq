@@ -11,8 +11,8 @@ export type PesquisaMetricsSnapshot = {
   status: "ready" | "degraded";
   total: number;
   porTipo: PesquisaCounts;
-  emAndamentoTotal: number;
-  emAndamentoPorTipo: PesquisaCounts;
+  laudosEmElaboracaoTotal: number;
+  laudosEmElaboracaoPorTipo: PesquisaCounts;
   quorumAtingido: number;
   quorumTotal: number;
   tmLaudoCopsoqDias: number | null;
@@ -274,7 +274,7 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
     PSICOSSOCIAL: 0,
   };
   const pesquisasAtivasPorTipo: PesquisaCounts = pesquisaSnapshot?.porTipo ?? emptyCounts;
-  const copsoqEmAndamentoPorTipo: PesquisaCounts = pesquisaSnapshot?.emAndamentoPorTipo ?? emptyCounts;
+  const laudosEmElaboracaoPorTipo: PesquisaCounts = pesquisaSnapshot?.laudosEmElaboracaoPorTipo ?? emptyCounts;
   const cardsAguardandoVisita = rows.filter((row) => {
     return row.nr1Milestones.visitaObrigatoria && !row.nr1Milestones.visitaRealizada;
   });
@@ -399,8 +399,8 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
     qtdAepOuAtsElaboracao: rowsEmElaboracao.length,
     qtdPesquisasAtivas: pesquisaStatus === "ready" ? (pesquisaSnapshot?.total ?? 0) : null,
     pesquisasAtivasPorTipo,
-    qtdCopsoqEmAndamento: pesquisaStatus === "ready" ? (pesquisaSnapshot?.emAndamentoTotal ?? 0) : null,
-    copsoqEmAndamentoPorTipo,
+    qtdLaudosEmElaboracao: pesquisaStatus === "ready" ? (pesquisaSnapshot?.laudosEmElaboracaoTotal ?? 0) : null,
+    laudosEmElaboracaoPorTipo,
     qtdAguardandoVisita: cardsAguardandoVisita.length,
     tmElaboracaoLaudo: tmLaudoCopsoqDias,
     tmElaboracaoAetAep: avgNumbers(rows.map((row) => row.tmElaboracaoAetAepDias)),
