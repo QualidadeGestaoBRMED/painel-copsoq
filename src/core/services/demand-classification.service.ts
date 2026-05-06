@@ -16,14 +16,16 @@ const AET_FIELD_IDS = new Set([
   "criar_cards_filhos_solu_o_direcionada_aet",
 ]);
 
-const AEP_FIELD_IDS = new Set(["laudo_copsoq_aep"]);
+const AEP_FIELD_IDS = new Set(["laudo_copsoq_aep", "confirmar_cria_o_de_card_aep"]);
 const PSIC_FIELD_IDS = new Set([
   "laudo_copsoq_mapeamento_psicossocial",
   "servi_o_solicitado_mapeamento_psicossocial_nr1",
 ]);
-const RDT_FIELD_IDS = new Set(["servi_o_solicitado_rdt"]);
-const PGR_FIELD_IDS = new Set(["servi_o_solicitado_pgr"]);
+const RDT_FIELD_IDS = new Set(["servi_o_solicitado_rdt", "confirmar_cria_o_de_card_rdt"]);
+const PGR_FIELD_IDS = new Set(["servi_o_solicitado_pgr", "confirmar_cria_o_de_card_pgr"]);
 const SERVICE_FIELD_IDS = new Set([
+  "criar_cards_filhos_nr1_oficial",
+  "criar_cards_filhos_nr1",
   "servi_o_solicitado_aet_aep",
   "servi_o_solicitado_rdt",
   "servi_o_solicitado_mapeamento_psicossocial_nr1",
@@ -35,6 +37,8 @@ const SERVICE_FIELD_IDS = new Set([
   "tipo_de_documento_secundario",
   "etiqueta_de_servi_o",
   "etiqueta_de_checklist",
+  "etiqueta_st",
+  "etiquetas_ajuste",
 ]);
 
 const DEMAND_ORDER: FlowDemandType[] = ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"];
@@ -184,15 +188,30 @@ export function resolveServicePlanFromRootCard(card: { title: string; fields?: F
     if (SERVICE_FIELD_IDS.has(id)) {
       const valueDemands = classifyServiceText(value);
       valueDemands.forEach((demand) => appendDemand(serviceDemandSet, demand));
-      source = `campo:${id}`;
+      if (valueDemands.length > 0) source = `campo:${id}`;
       return;
     }
 
-    if (RDT_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "RDT");
-    if (PGR_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "PGR");
-    if (PSIC_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "MAPEAMENTO PSIC.");
-    if (AET_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "AET");
-    if (AEP_FIELD_IDS.has(id)) appendDemand(serviceDemandSet, "AEP");
+    if (RDT_FIELD_IDS.has(id)) {
+      appendDemand(serviceDemandSet, "RDT");
+      source = `campo:${id}`;
+    }
+    if (PGR_FIELD_IDS.has(id)) {
+      appendDemand(serviceDemandSet, "PGR");
+      source = `campo:${id}`;
+    }
+    if (PSIC_FIELD_IDS.has(id)) {
+      appendDemand(serviceDemandSet, "MAPEAMENTO PSIC.");
+      source = `campo:${id}`;
+    }
+    if (AET_FIELD_IDS.has(id)) {
+      appendDemand(serviceDemandSet, "AET");
+      source = `campo:${id}`;
+    }
+    if (AEP_FIELD_IDS.has(id)) {
+      appendDemand(serviceDemandSet, "AEP");
+      source = `campo:${id}`;
+    }
   });
 
   if (serviceDemandSet.size === 0) {

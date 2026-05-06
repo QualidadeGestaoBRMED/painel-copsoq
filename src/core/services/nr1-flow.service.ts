@@ -124,6 +124,10 @@ function flowKeyFromPesquisa(item: PesquisaSnapshotItem) {
 
 // A seleção do modal deve reunir linhas da mesma empresa/grupo sem misturar empresas homônimas de outro grupo.
 function matchesSelected(row: DashboardRow, selected: DashboardRow) {
+  const selectedRootId = selected.rootCardId || selected.id;
+  const rowRootId = row.rootCardId || row.id;
+  if (selectedRootId && rowRootId && selectedRootId === rowRootId) return true;
+
   const selectedEmpresa = normalizeText(selected.empresa);
   const selectedGroup = normalizeText(selected.grupoEmpresa);
   const rowEmpresa = normalizeText(row.empresa);

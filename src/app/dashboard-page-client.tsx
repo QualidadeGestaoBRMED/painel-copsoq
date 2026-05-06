@@ -6,7 +6,7 @@ import { DashboardBigNumbers } from "@/src/components/dashboard/dashboard-big-nu
 import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-details-modal";
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
-import { DashboardTable } from "@/src/components/dashboard/dashboard-table";
+import { DashboardTable, type DashboardGlobalStatusView } from "@/src/components/dashboard/dashboard-table";
 import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { useDashboardCache } from "@/src/core/hooks/use-dashboard-cache";
 import type { PesquisaSnapshot } from "@/src/core/hooks/use-dashboard-cache";
@@ -20,7 +20,7 @@ import {
 } from "@/src/core/services/pipefy-row.service";
 import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
-import type { AuditData, ConnectionStatus, DashboardRow } from "@/src/types/dashboard";
+import type { AuditData, ConnectionStatus, DashboardRow, FlowStageStatus, Nr1FlowDemand } from "@/src/types/dashboard";
 
 type DashboardTotals = { scanned: number; filtered: number; detailed: number };
 const AUTO_SYNC_INTERVAL_MS = 10 * 60 * 1000;
@@ -38,6 +38,13 @@ function isNr1RootTag(row: DashboardRow) {
     .split(/[;,|]/)
     .map((tag) => normalizeText(tag))
     .some((tag) => tag === "nr1");
+}
+
+function isNr1JourneyTag(row: DashboardRow) {
+  return (row.etiqueta ?? "")
+    .split(/[;,|]/)
+    .map((tag) => normalizeText(tag))
+    .some((tag) => tag === "nr1" || tag.startsWith("nr1 "));
 }
 
 function normalizeCompanyDisplayName(value: string) {
@@ -68,13 +75,90 @@ function tableRepresentativeScore(row: DashboardRow) {
   const isRelationOnlyPhase = normalizedPhase === "start form" || normalizedPhase === "ativo";
   let score = 0;
 
-  if (row.id === row.rootCardId) score += 100;
+  if (row.id === row.rootCardId) score += 1000;
+  if (isNr1RootTag(row)) score += 200;
   if (row.tipoDemanda !== "OUTROS") score += 60;
   if (row.relatedCopsoqCardIds.length > 0) score += 30;
   if (!isRelationOnlyPhase) score += 20;
-  if (isNr1RootTag(row)) score += 10;
 
   return score;
+}
+
+function flowStatusToSemaforo(status: FlowStageStatus): DashboardRow["operational"]["stepper"][number]["semaforo"] {
+  if (status === "done") return "verde";
+  if (status === "current") return "amarelo";
+  return "cinza";
+}
+
+function aggregateKickoffSemaforo(demands: Nr1FlowDemand[]) {
+  const kickoffStatuses = demands
+    .map((demand) => demand.roadmapStages[0]?.status)
+    .filter((status): status is FlowStageStatus => Boolean(status));
+
+  if (kickoffStatuses.some((status) => status === "current")) return "amarelo";
+  if (kickoffStatuses.some((status) => status === "done")) return "verde";
+  return "cinza";
+}
+
+function currentFlowPhase(demands: Nr1FlowDemand[]) {
+  for (const demand of demands) {
+    const roadmapStage = demand.roadmapStages.find((stage) => stage.status === "current");
+    if (roadmapStage) {
+      return {
+        label: `${demand.label} - ${roadmapStage.label}`,
+        days: roadmapStage.days,
+      };
+    }
+
+    const copsoqStage = demand.copsoqStages.find((stage) => stage.status === "current");
+    if (copsoqStage) {
+      return {
+        label: `${demand.label} - Pesquisa COPSOQ / ${copsoqStage.label}`,
+        days: copsoqStage.days,
+      };
+    }
+  }
+
+  if (demands.length > 0 && demands.every((demand) => demand.status === "done")) {
+    return { label: "Concluído", days: null };
+  }
+
+  return null;
+}
+
+function buildTableGlobalStatusView({
+  row,
+  rows,
+  pesquisaItems,
+}: {
+  row: DashboardRow;
+  rows: DashboardRow[];
+  pesquisaItems: PesquisaSnapshot["items"];
+}): DashboardGlobalStatusView {
+  const tree = buildNr1FlowTree({
+    selected: row,
+    rows,
+    pesquisaItems,
+  });
+  const demands = tree.demands;
+  const current = currentFlowPhase(demands);
+
+  return {
+    steps: [
+      {
+        key: `${row.id}-kickoff`,
+        label: "Kick-off",
+        semaforo: aggregateKickoffSemaforo(demands),
+      },
+      ...demands.map((demand) => ({
+        key: `${row.id}-${demand.type}`,
+        label: demand.label,
+        semaforo: flowStatusToSemaforo(demand.status),
+      })),
+    ],
+    currentPhaseLabel: current?.label ?? row.faseAtual,
+    currentPhaseDays: current ? current.days : row.agingDias,
+  };
 }
 
 // Lê a última fotografia consolidada do dashboard no Neon.
@@ -190,7 +274,7 @@ export default function Home() {
       .sort((a, b) => b.leadTimeTotalDays - a.leadTimeTotalDays);
   }, [rows, companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
 
-  const tableRows = useMemo(() => uniqueRowsByRootCard(filteredRows.filter(isNr1RootTag)), [filteredRows]);
+  const tableRows = useMemo(() => uniqueRowsByRootCard(filteredRows.filter(isNr1JourneyTag)), [filteredRows]);
 
   // Quando há filtro ativo, também recortamos o snapshot COPSOQ para não misturar pesquisas fora do contexto.
   const hasPesquisaScopeFilter = useMemo(() => {
@@ -300,6 +384,17 @@ export default function Home() {
     () => calculateBigNumbers(filteredRows, pesquisaSnapshotFiltrado),
     [filteredRows, pesquisaSnapshotFiltrado],
   );
+
+  const tableGlobalStatusByRowId = useMemo(() => {
+    return tableRows.reduce<Record<string, DashboardGlobalStatusView>>((acc, row) => {
+      acc[row.id] = buildTableGlobalStatusView({
+        row,
+        rows: filteredRows,
+        pesquisaItems: pesquisaSnapshotFiltrado?.items ?? [],
+      });
+      return acc;
+    }, {});
+  }, [tableRows, filteredRows, pesquisaSnapshotFiltrado]);
 
   // Histórico de fase é caro, então só buscamos quando o usuário abre uma empresa no modal.
   const loadCardAudit = useCallback(
@@ -576,6 +671,7 @@ export default function Home() {
             semaforoClass={semaforoClass}
             formatDays={formatDays}
             normalizeText={normalizeText}
+            globalStatusByRowId={tableGlobalStatusByRowId}
           />
         </div>
       </div>
