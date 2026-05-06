@@ -31,6 +31,21 @@ export function DashboardTable({
   normalizeText,
   globalStatusByRowId = {},
 }: Props) {
+  const displayTagsForRow = (row: DashboardRow) => {
+    const seen = new Set<string>();
+    return (row.etiqueta ?? "")
+      .split(/[;,|]/)
+      .map((tag) => tag.trim())
+      .filter((tag) => tag.length > 0)
+      .map((tag) => (normalizeText(tag).startsWith("nr1") ? "NR1" : tag))
+      .filter((tag) => {
+        const key = normalizeText(tag);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+  };
+
   return (
     <Card>
       <CardContent className="p-0">
@@ -76,10 +91,7 @@ export function DashboardTable({
                         {row.squad ? (
                           <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs">{row.squad}</span>
                         ) : null}
-                        {(row.etiqueta ?? "")
-                          .split(/[;,|]/)
-                          .map((tag) => tag.trim())
-                          .filter((tag) => tag.length > 0)
+                        {displayTagsForRow(row)
                           .map((tag) => (
                             <span
                               key={`${row.id}-${tag}`}
