@@ -45,16 +45,6 @@ export function DashboardFilters({
     <Card>
       <CardContent className="grid gap-3 pt-6 sm:grid-cols-2 xl:grid-cols-6">
         <div className="space-y-2">
-          <Label htmlFor="company-search">Empresa</Label>
-          <Input
-            id="company-search"
-            type="text"
-            value={companySearch}
-            onChange={(e) => onCompanySearch(e.target.value)}
-            placeholder="Buscar por nome da empresa"
-          />
-        </div>
-        <div className="space-y-2">
           <Label>Grupo (BR NET)</Label>
           <select
             className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
@@ -67,6 +57,16 @@ export function DashboardFilters({
               </option>
             ))}
           </select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="company-search">Empresa</Label>
+          <Input
+            id="company-search"
+            type="text"
+            value={companySearch}
+            onChange={(e) => onCompanySearch(e.target.value)}
+            placeholder="Buscar por nome da empresa"
+          />
         </div>
         <div className="space-y-2">
           <Label>Squad</Label>

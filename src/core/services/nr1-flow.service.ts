@@ -17,7 +17,7 @@ const DEMAND_LABELS: Record<FlowDemandType, string> = {
   RDT: "RDT",
   "MAPEAMENTO PSIC.": "Mapeamento Psicossocial",
   PGR: "PGR",
-  OUTROS: "Não classificado",
+  OUTROS: "Aguardando definição",
 };
 const DEMAND_ORDER: FlowDemandType[] = ["RDT", "AEP", "AET", "PGR", "MAPEAMENTO PSIC.", "OUTROS"];
 const DEMAND_SET = new Set<FlowDemandType>(DEMAND_ORDER);
@@ -96,6 +96,11 @@ const COPSOQ_STAGE_DEFS = [
   { id: "laudo", label: "Laudo", match: (name: string) => name.includes("laudo") },
   { id: "finalizado", label: "Finalizado", match: (name: string) => name.includes("final") },
 ] as const;
+
+function copsoqStageDefsForDemand(type: FlowDemandType) {
+  if (type === "AET") return COPSOQ_STAGE_DEFS.filter((stage) => stage.id !== "checklist");
+  return COPSOQ_STAGE_DEFS;
+}
 
 function isDoneHistory(item: PhaseHistory | undefined) {
   return Boolean(item?.lastTimeOut || (item?.duration ?? 0) > 0);
@@ -184,12 +189,12 @@ function buildRoadmapStages(
 }
 
 // Calcula o estado visual do subfluxo COPSOQ. Finalizado libera todas as etapas anteriores.
-function buildCopsoqStages(items: PesquisaSnapshotItem[]): Nr1FlowStage[] {
+function buildCopsoqStages(type: FlowDemandType, items: PesquisaSnapshotItem[]): Nr1FlowStage[] {
   const histories = items.flatMap((item) => item.phasesHistory ?? []);
   const currentPhaseNames = items.map((item) => normalizeText(item.faseAtual)).filter(Boolean);
   const isFinalized = currentPhaseNames.some((name) => name.includes("final"));
 
-  return COPSOQ_STAGE_DEFS.map((stage) => {
+  return copsoqStageDefsForDemand(type).map((stage) => {
     const matching = histories.find((item) => stage.match(normalizeText(item.phase?.name)));
     const isCurrent = !isFinalized && currentPhaseNames.some((phaseName) => stage.match(phaseName));
     const isDone =
@@ -234,9 +239,11 @@ function resolveRowServicePlan(row: DashboardRow) {
   const fallbackDemand = normalizeDemandType(runtimeRow.tipoDemanda);
   const demands = explicitDemands.length > 0 ? explicitDemands : [fallbackDemand];
   const uniqueDemands = Array.from(new Set(demands)).sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b));
+  const cachedLabel =
+    typeof runtimeRow.servicePackageLabel === "string" ? runtimeRow.servicePackageLabel.trim() : "";
   const label =
-    typeof runtimeRow.servicePackageLabel === "string" && runtimeRow.servicePackageLabel.trim()
-      ? runtimeRow.servicePackageLabel
+    cachedLabel && cachedLabel !== "Não classificado"
+      ? cachedLabel
       : serviceLabel(uniqueDemands);
   const source =
     typeof runtimeRow.servicePackageSource === "string" && runtimeRow.servicePackageSource.trim()
@@ -256,7 +263,7 @@ function servicePlanFromRows(rows: DashboardRow[], fallback: DashboardRow) {
   const rowPlans = baseRows.map(resolveRowServicePlan);
   const servicePlans = rowPlans.filter((plan) => plan.demands.some((demand) => demand !== "OUTROS"));
   const sourcePlan =
-    servicePlans.find((plan) => plan.label && plan.label !== "Não classificado") ?? resolveRowServicePlan(fallback);
+    servicePlans.find((plan) => plan.label && plan.label !== DEMAND_LABELS.OUTROS) ?? resolveRowServicePlan(fallback);
   const demands = new Set<FlowDemandType>();
 
   servicePlans.forEach((plan) => plan.demands.forEach((demand) => demands.add(demand)));
@@ -286,24 +293,18 @@ export function buildNr1FlowTree({
   const plannedDemandTypes = new Set(servicePlan.demands);
   const demandTypes = new Set<FlowDemandType>();
 
-  // Primeiro entram os ramos previstos pelo serviço contratado.
-  servicePlan.demands.forEach((type) => demandTypes.add(type));
-  // Depois entram ramos que aparecem na execução, respeitando o pacote quando ele está claro.
+  // O status global mostra ramos que já existem na execução. O pacote contratado só marca o ramo como previsto.
   selectedRows.forEach((row) => {
-    if (plannedDemandTypes.size > 0 && !plannedDemandTypes.has("OUTROS")) {
-      const rowDemand = normalizeDemandType(row.tipoDemanda);
-      if (plannedDemandTypes.has(rowDemand)) demandTypes.add(rowDemand);
-      return;
-    }
-    demandTypes.add(normalizeDemandType(row.tipoDemanda));
+    const rowDemand = normalizeDemandType(row.tipoDemanda);
+    if (rowDemand !== "OUTROS") demandTypes.add(rowDemand);
   });
-  // Por fim, COPSOQ relacionado pode revelar uma demanda quando o pacote previsto ainda não está claro.
+  // COPSOQ relacionado pode revelar uma demanda quando ainda não há filho explícito daquele tipo.
   selectedPesquisaItems.forEach((item) => {
     const demand = pesquisaTipoToDemandType(item.tipo);
     if (plannedDemandTypes.size > 0 && !plannedDemandTypes.has("OUTROS") && !plannedDemandTypes.has(demand)) return;
     demandTypes.add(demand);
   });
-  if (demandTypes.size === 0) demandTypes.add(selected.tipoDemanda);
+  if (demandTypes.size === 0) demandTypes.add(normalizeDemandType(selected.tipoDemanda));
 
   const demands: Nr1FlowDemand[] = Array.from(demandTypes)
     .sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b))
@@ -323,7 +324,7 @@ export function buildNr1FlowTree({
       );
       const demandRows = rowsByType.length > 0 ? rowsByType : linkedRows;
       const roadmapStages = buildRoadmapStages(type, demandRows, demandCopsoq);
-      const copsoqStages = buildCopsoqStages(demandCopsoq);
+      const copsoqStages = buildCopsoqStages(type, demandCopsoq);
       const rootCardIds = new Set<string>();
       const executionCardIds = new Set<string>();
 

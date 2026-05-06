@@ -672,9 +672,7 @@ export function buildDashboardRow(
   const slaAtualLimiteDias =
     visitaObrigatoria && !visitaDone
       ? NR1_SLA_DAYS.visita
-      : copsoqPendente
-        ? NR1_SLA_DAYS.copsoqResposta
-        : emElaboracaoAetAep && !laudoDone
+      : emElaboracaoAetAep && !laudoDone
           ? NR1_SLA_DAYS.elaboracao
           : faseAtualEhApresentacao && !isFilled(dataApresentacao)
             ? NR1_SLA_DAYS.apresentacao

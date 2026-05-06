@@ -77,9 +77,21 @@ export function AccordionTrigger({ className, children, ...props }: AccordionTri
       {...props}
     >
       {children}
-      <span className="text-sm text-muted-foreground transition-transform data-[open=true]:rotate-180" data-open={isOpen}>
-        v
-      </span>
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        className="h-4 w-4 shrink-0 text-muted-foreground transition-transform data-[open=true]:rotate-180"
+        data-open={isOpen}
+      >
+        <path
+          d="M5.5 7.5 10 12l4.5-4.5"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth="1.8"
+        />
+      </svg>
     </button>
   );
 }

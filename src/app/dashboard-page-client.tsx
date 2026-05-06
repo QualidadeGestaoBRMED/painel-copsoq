@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { DashboardBigNumbers } from "@/src/components/dashboard/dashboard-big-numbers";
+import { DashboardBigNumbers, type DashboardKpiPage } from "@/src/components/dashboard/dashboard-big-numbers";
 import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-details-modal";
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
@@ -225,6 +225,7 @@ export default function Home() {
   const [auditLoadingCardId, setAuditLoadingCardId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
+  const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
 
   // Mantém a splash só no boot inicial; depois o painel atualiza sem bloquear a tela inteira.
   useEffect(() => {
@@ -663,16 +664,23 @@ export default function Home() {
             tiers={tiers}
           />
 
-          <DashboardBigNumbers metrics={bigNumbers} loading={chartsLoading} />
-
-          <DashboardTable
-            rows={tableRows}
-            onOpenRow={openRow}
-            semaforoClass={semaforoClass}
-            formatDays={formatDays}
-            normalizeText={normalizeText}
-            globalStatusByRowId={tableGlobalStatusByRowId}
+          <DashboardBigNumbers
+            metrics={bigNumbers}
+            loading={chartsLoading}
+            page={kpiPage}
+            onPageChange={setKpiPage}
           />
+
+          {kpiPage === "original" ? (
+            <DashboardTable
+              rows={tableRows}
+              onOpenRow={openRow}
+              semaforoClass={semaforoClass}
+              formatDays={formatDays}
+              normalizeText={normalizeText}
+              globalStatusByRowId={tableGlobalStatusByRowId}
+            />
+          ) : null}
         </div>
       </div>
 

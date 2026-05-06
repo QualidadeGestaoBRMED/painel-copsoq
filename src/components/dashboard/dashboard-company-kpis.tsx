@@ -3,6 +3,7 @@
 import { KpiInfoTooltip } from "@/src/components/dashboard/kpi-info-tooltip";
 import { MetricCard } from "@/src/components/dashboard/metric-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import type { DashboardBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import { cn } from "@/src/lib/utils";
 
@@ -56,6 +57,37 @@ function Sheet2Info({
   );
 }
 
+function ApplicabilityValue({
+  applicable,
+  value,
+  title,
+  falseLabel = "Não",
+}: {
+  applicable: boolean;
+  value: boolean;
+  title?: string;
+  falseLabel?: string;
+}) {
+  if (!applicable) {
+    return (
+      <span className="text-muted-foreground" title={title}>
+        N/A
+      </span>
+    );
+  }
+
+  return (
+    <span className={!value && falseLabel !== "Não" ? "text-muted-foreground" : undefined} title={title}>
+      {value ? "Sim" : falseLabel}
+    </span>
+  );
+}
+
+const phaseFormula =
+  "Agrupa a fase atual do Pipefy por palavras-chave: formulário/solicitação, análise contratual, triagem, agendamento/visita, aguardando relatórios, elaboração, controle de qualidade, retorno/pendência/cliente, arquivo e finalizado. O restante aparece como Outras.";
+
+const prazoFormula = `Atraso quando prazo do relatório venceu sem laudo, situação operacional está travada ou fase atual excedeu o SLA. SLAs: visita ${NR1_SLA_DAYS.visita} dias úteis; elaboração ${NR1_SLA_DAYS.elaboracao}; apresentação ${NR1_SLA_DAYS.apresentacao}; PGR ${NR1_SLA_DAYS.pgrElaboracao}. COPSOQ não compõe SLA.`;
+
 export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
   return (
     <div
@@ -70,8 +102,8 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Visita agendada
             <Sheet2Info
               title="Visita agendada"
-              description="Quantidade de empresas com visita planejada ou visita obrigatória ainda não realizada."
-              formula="diaVisitaPlanejada preenchido OU (visitaObrigatoria=true E visitaRealizada=false)"
+              description="Quantidade de linhas operacionais com etapa de visita aplicável e visita planejada ou obrigatória ainda não realizada."
+              formula="Aplicável para AEP, AET e Mapeamento Psicossocial. Conta diaVisitaPlanejada preenchido OU (visitaObrigatoria=true E visitaRealizada=false). Se houver visita realizada sem data planejada, a linha mostra Sem registro."
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.visitaAgendada}</MetricCard.Value>
@@ -81,8 +113,8 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Visita realizada
             <Sheet2Info
               title="Visita realizada"
-              description="Quantidade de empresas com visita técnica realizada ou confirmada por relatório anexado."
-              formula="visitaTecnica preenchida OU anexar_relat_rio_elaborado preenchido"
+              description="Quantidade de linhas operacionais com etapa de visita aplicável e visita técnica realizada ou confirmada por relatório anexado."
+              formula="Aplicável para AEP, AET e Mapeamento Psicossocial. Conta visitaTecnica preenchida OU anexar_relat_rio_elaborado preenchido."
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.visitaRealizada}</MetricCard.Value>
@@ -92,7 +124,7 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Laudo emitido
             <Sheet2Info
               title="Laudo emitido"
-              description="Quantidade de empresas com relatório/laudo anexado no card."
+              description="Quantidade de linhas operacionais com relatório/laudo anexado no card."
               formula="Campos de laudo/anexo preenchidos: relatório elaborado, laudos COPSOQ ou anexar laudo"
             />
           </MetricCard.Title>
@@ -103,8 +135,8 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Em dia
             <Sheet2Info
               title="Em dia"
-              description="Empresas sem sinal de atraso por prazo AEP, sem situação operacional travada e dentro do SLA atual."
-              formula="NOT aepAtrasado E situacao != 'TRAVADO' E slaAtualDias <= slaAtualLimiteDias"
+              description="Jornadas sem prazo de relatório vencido, sem situação operacional travada e dentro do SLA aplicável à fase atual."
+              formula={`NOT atraso. ${prazoFormula}`}
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.emDia}</MetricCard.Value>
@@ -114,8 +146,8 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Atraso
             <Sheet2Info
               title="Atraso"
-              description="Empresas com prazo vencido no AEP, situação operacional travada ou SLA atual excedido."
-              formula="aepAtrasado OU situacao == 'TRAVADO' OU slaAtualDias > slaAtualLimiteDias"
+              description="Jornadas com algum sinal objetivo de atraso no prazo do relatório, status operacional ou SLA da fase atual."
+              formula={prazoFormula}
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.atraso}</MetricCard.Value>
@@ -158,6 +190,10 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
       </div>
 
       <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Linhas operacionais</CardTitle>
+          <CardDescription>Esta visão é por card/demanda.</CardDescription>
+        </CardHeader>
         <CardContent className="pt-6">
           <div className="max-h-[440px] overflow-auto">
             <table className="w-full text-sm">
@@ -165,29 +201,78 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
                 <tr className="border-b text-left text-muted-foreground">
                   <th className="px-2 py-2">Empresa</th>
                   <th className="px-2 py-2">Grupo</th>
-                  <th className="px-2 py-2">Fase</th>
+                  <th className="px-2 py-2">Serviço</th>
+                  <th className="px-2 py-2">
+                    <span className="inline-flex items-center gap-1">
+                      Fase
+                      <Sheet2Info
+                        title="Fase"
+                        description="Macrofase calculada a partir da fase atual do card no Pipefy. Quando a fase bruta não encaixa em nenhuma regra conhecida, aparece como Outras."
+                        formula={phaseFormula}
+                      />
+                    </span>
+                  </th>
                   <th className="px-2 py-2">Tempo na fase</th>
                   <th className="px-2 py-2">Visita agendada</th>
                   <th className="px-2 py-2">Visita realizada</th>
                   <th className="px-2 py-2">Laudo emitido</th>
-                  <th className="px-2 py-2">Prazo</th>
+                  <th className="px-2 py-2">
+                    <span className="inline-flex items-center gap-1">
+                      Prazo
+                      <Sheet2Info
+                        title="Prazo"
+                        description="Classifica a jornada como Em dia ou Atraso conforme prazo do relatório, situação operacional e SLA aplicável à etapa atual."
+                        formula={prazoFormula}
+                      />
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {metrics.companyKpis.map((item) => (
                   <tr key={item.id} className="border-b">
-                    <td className="px-2 py-2 font-medium text-foreground">{item.empresa}</td>
+                    <td className="px-2 py-2 font-medium">
+                      <a
+                        href={item.pipefyUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-foreground underline-offset-2 hover:text-primary hover:underline"
+                        title={`Abrir card ${item.id} no Pipefy`}
+                      >
+                        {item.empresa}
+                      </a>
+                    </td>
                     <td className="px-2 py-2">{item.grupoEmpresa ?? "-"}</td>
-                    <td className="px-2 py-2">{item.faseProjeto}</td>
+                    <td className="px-2 py-2">{item.servico}</td>
+                    <td className="px-2 py-2">
+                      <div>{item.faseProjeto}</div>
+                      {item.faseProjeto === "Outras" && item.faseAtual ? (
+                        <div className="mt-0.5 text-xs text-muted-foreground">{item.faseAtual}</div>
+                      ) : null}
+                    </td>
                     <td className="px-2 py-2">
                       {item.tempoNaFaseDias ?? "-"}
                       {item.tempoNaFaseDias !== null ? " dias úteis" : ""}
                     </td>
-                    <td className="px-2 py-2">{item.visitaAgendada ? "Sim" : "Não"}</td>
-                    <td className="px-2 py-2">{item.visitaRealizada ? "Sim" : "Não"}</td>
+                    <td className="px-2 py-2">
+                      <ApplicabilityValue
+                        applicable={item.visitaAplicavel}
+                        value={item.visitaAgendada}
+                        title={item.visitaAgendadaMotivo}
+                        falseLabel={item.visitaRealizada ? "Sem registro" : "Não"}
+                      />
+                    </td>
+                    <td className="px-2 py-2">
+                      <ApplicabilityValue
+                        applicable={item.visitaAplicavel}
+                        value={item.visitaRealizada}
+                        title={item.visitaRealizadaMotivo}
+                      />
+                    </td>
                     <td className="px-2 py-2">{item.laudoEmitido ? "Sim" : "Não"}</td>
                     <td className="px-2 py-2">
                       <span
+                        title={item.prazoMotivo}
                         className={cn(
                           "inline-flex rounded px-2 py-0.5 text-xs",
                           item.statusPrazo === "Em dia" ? "bg-primary/15 text-primary" : "bg-destructive/15 text-destructive",
@@ -195,6 +280,11 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
                       >
                         {item.statusPrazo}
                       </span>
+                      {item.slaAtualDias !== null && item.slaAtualLimiteDias !== null ? (
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          SLA {item.slaAtualDias}/{item.slaAtualLimiteDias} dias úteis
+                        </div>
+                      ) : null}
                     </td>
                   </tr>
                 ))}

@@ -107,7 +107,7 @@ function serviceLabel(demands: FlowDemandType[]) {
   if (demands.includes("AEP") && demands.includes("AET")) return "Pacote AEP -> AET";
   if (demands.length === 1) return demands[0] === "MAPEAMENTO PSIC." ? "Mapeamento Psicossocial" : demands[0];
   if (demands.length > 1) return demands.map((demand) => (demand === "MAPEAMENTO PSIC." ? "Mapeamento Psicossocial" : demand)).join(" -> ");
-  return "Não classificado";
+  return "Aguardando definição";
 }
 
 function classifyFields(fields: FieldLike[]) {

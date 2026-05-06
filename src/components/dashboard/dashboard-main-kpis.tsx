@@ -1,7 +1,15 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from "recharts";
 
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/src/components/ui/accordion";
+import { Badge } from "@/src/components/ui/badge";
 import { KpiInfoTooltip } from "@/src/components/dashboard/kpi-info-tooltip";
 import { MetricCard } from "@/src/components/dashboard/metric-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
@@ -19,13 +27,28 @@ import {
   type DashboardBigNumberViewModel,
 } from "@/src/core/services/dashboard-big-number-view-model.service";
 import type { DashboardBigNumbers } from "@/src/core/services/dashboard-metrics.service";
+import type { FlowDemandType } from "@/src/types/dashboard";
 
 type Props = {
   metrics: DashboardBigNumbers;
   viewModel: DashboardBigNumberViewModel;
 };
 
+type FlowStatusFilter = "Todos" | "Iniciado" | "Completo";
+type DemandFilter = "Todos" | FlowDemandType;
+type MonthFilter = "Todos" | string;
+
+function formatEventDate(value: string | null) {
+  if (!value) return "-";
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }).format(new Date(value));
+}
+
 export function DashboardMainKpis({ metrics, viewModel }: Props) {
+  const [flowMonthFilter, setFlowMonthFilter] = useState<MonthFilter>("Todos");
+  const [flowStatusFilter, setFlowStatusFilter] = useState<FlowStatusFilter>("Todos");
+  const [flowDemandFilter, setFlowDemandFilter] = useState<DemandFilter>("Todos");
+  const [flowGroupFilter, setFlowGroupFilter] = useState("Todos");
+
   const monthlyConfig = {
     iniciados: {
       label: "Iniciados",
@@ -53,9 +76,77 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
     aet: { label: "AET", color: "hsl(var(--secondary))" },
     rdt: { label: "RDT", color: "hsl(var(--accent))" },
     mapeamento_psic_: { label: "Mapeamento Psic.", color: "hsl(var(--destructive))" },
-    n_o_classificado: { label: "Não classificado", color: "hsl(var(--muted-foreground))" },
+    pgr: { label: "PGR", color: "hsl(var(--foreground))" },
+    outros: { label: "Aguardando definição", color: "hsl(var(--muted-foreground))" },
     value: { label: "Quantidade" },
   } satisfies ChartConfig;
+
+  const demandData = useMemo(() => {
+    const counts = new Map<FlowDemandType, number>();
+
+    metrics.fluxoComposicao
+      .filter((item) => item.status === "Iniciado")
+      .filter((item) => flowMonthFilter === "Todos" || item.monthKey === flowMonthFilter)
+      .forEach((item) => {
+        item.servicos.forEach((service) => {
+          counts.set(service, (counts.get(service) ?? 0) + 1);
+        });
+      });
+
+    return Array.from(counts.entries())
+      .map(([key, value]) => ({
+        key,
+        keyId: normalizeDemandKey(key),
+        value,
+        fill: `var(--color-${normalizeDemandKey(key)})`,
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [flowMonthFilter, metrics.fluxoComposicao]);
+
+  const demandFilters = demandData.filter((item) => item.value > 0).map((item) => item.key as FlowDemandType);
+
+  const monthOptions = metrics.fluxoMensal.map((item) => ({
+    key: item.monthKey,
+    label: item.month,
+  }));
+
+  const selectedMonthLabel =
+    flowMonthFilter === "Todos" ? "últimos 6 meses" : monthOptions.find((item) => item.key === flowMonthFilter)?.label ?? flowMonthFilter;
+
+  const groupOptions = useMemo(() => {
+    const groups = metrics.fluxoComposicao
+      .filter((item) => flowMonthFilter === "Todos" || item.monthKey === flowMonthFilter)
+      .filter((item) => flowStatusFilter === "Todos" || item.status === flowStatusFilter)
+      .filter((item) => flowDemandFilter === "Todos" || item.servicos.includes(flowDemandFilter))
+      .map((item) => item.grupoEmpresa ?? "-")
+      .filter((value) => value.trim().length > 0);
+
+    return Array.from(new Set(groups)).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [flowDemandFilter, flowMonthFilter, flowStatusFilter, metrics.fluxoComposicao]);
+
+  const flowComposition = useMemo(() => {
+    return metrics.fluxoComposicao.filter((item) => {
+      const monthMatches = flowMonthFilter === "Todos" || item.monthKey === flowMonthFilter;
+      const statusMatches = flowStatusFilter === "Todos" || item.status === flowStatusFilter;
+      const demandMatches = flowDemandFilter === "Todos" || item.servicos.includes(flowDemandFilter);
+      const groupMatches = flowGroupFilter === "Todos" || (item.grupoEmpresa ?? "-") === flowGroupFilter;
+      return monthMatches && statusMatches && demandMatches && groupMatches;
+    });
+  }, [flowDemandFilter, flowGroupFilter, flowMonthFilter, flowStatusFilter, metrics.fluxoComposicao]);
+
+  const flowCompositionPreview = flowComposition.slice(0, 12);
+
+  useEffect(() => {
+    if (flowDemandFilter !== "Todos" && !demandFilters.includes(flowDemandFilter)) {
+      setFlowDemandFilter("Todos");
+    }
+  }, [demandFilters, flowDemandFilter]);
+
+  useEffect(() => {
+    if (flowGroupFilter !== "Todos" && !groupOptions.includes(flowGroupFilter)) {
+      setFlowGroupFilter("Todos");
+    }
+  }, [flowGroupFilter, groupOptions]);
 
   return (
     <>
@@ -288,22 +379,41 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
         </Card>
 
         <Card className="flex flex-col">
-          <CardHeader className="items-center pb-0">
-            <CardTitle className="inline-flex items-center gap-2">
-              {KPI_DEFINITIONS.volumeTipoDemanda.title}
-              <KpiInfoTooltip
-                title={KPI_DEFINITIONS.volumeTipoDemanda.title}
-                description={KPI_DEFINITIONS.volumeTipoDemanda.definition}
-                formula={KPI_DEFINITIONS.volumeTipoDemanda.formula}
-                dataSource={KPI_DEFINITIONS.volumeTipoDemanda.dataSource}
-                emptyState={KPI_DEFINITIONS.volumeTipoDemanda.emptyState}
-              />
-            </CardTitle>
-            <CardDescription>Demandas por jornada unificada</CardDescription>
+          <CardHeader className="gap-3 pb-0">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <CardTitle className="inline-flex items-center gap-2">
+                  {KPI_DEFINITIONS.volumeTipoDemanda.title}
+                  <KpiInfoTooltip
+                    title={KPI_DEFINITIONS.volumeTipoDemanda.title}
+                    description={KPI_DEFINITIONS.volumeTipoDemanda.definition}
+                    formula={KPI_DEFINITIONS.volumeTipoDemanda.formula}
+                    dataSource={KPI_DEFINITIONS.volumeTipoDemanda.dataSource}
+                    emptyState={KPI_DEFINITIONS.volumeTipoDemanda.emptyState}
+                  />
+                </CardTitle>
+                <CardDescription>Serviços dos iniciados em {selectedMonthLabel}</CardDescription>
+              </div>
+              <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                Mês
+                <select
+                  className="block h-9 min-w-32 rounded-md border border-input bg-background px-2 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  value={flowMonthFilter}
+                  onChange={(event) => setFlowMonthFilter(event.target.value)}
+                >
+                  <option value="Todos">Todos</option>
+                  {monthOptions.map((item) => (
+                    <option key={item.key} value={item.key}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </CardHeader>
           <CardContent className="flex-1 space-y-3 pb-0">
             <ChartContainer config={demandPieConfig} className="h-[300px] w-full">
-              <BarChart accessibilityLayer data={viewModel.demandData} layout="vertical" margin={{ left: 28, right: 10 }}>
+              <BarChart accessibilityLayer data={demandData} layout="vertical" margin={{ left: 28, right: 10 }}>
                 <CartesianGrid horizontal={false} />
                 <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} />
                 <YAxis
@@ -328,7 +438,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                   }
                 />
                 <Bar dataKey="value" radius={6}>
-                  {viewModel.demandData.map((entry) => (
+                  {demandData.map((entry) => (
                     <Cell key={entry.key} fill={entry.fill} />
                   ))}
                 </Bar>
@@ -337,6 +447,154 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
           </CardContent>
         </Card>
       </div>
+
+      <Accordion>
+        <AccordionItem value="flow-composition">
+          <Card>
+            <CardHeader>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <AccordionTrigger className="w-auto justify-start gap-2">
+                    <span className="text-lg font-semibold leading-none tracking-tight">
+                      Composição dos últimos 6 meses
+                    </span>
+                  </AccordionTrigger>
+                  <KpiInfoTooltip
+                    title="Composição dos últimos 6 meses"
+                    description="Lista os cards avô que entram nos gráficos de iniciados/completos e no volume por tipo de demanda."
+                    formula="Uma linha por card avô e evento. Iniciado usa a primeira data entre dataInicioFluxo/dataSolicitacao. Completo usa dataFinalizacaoCliente. Serviço vem do tipoDemanda da jornada; se não houver, usa serviceDemandTypes do card avô. Mapeamento Psic. é inferido por campos/textos com mapeamento ou psicossocial."
+                    dataSource="Cards do Roadmap NR-01 no Pipefy"
+                    emptyState="Quando não houver cards no recorte, a lista fica vazia."
+                  />
+                </div>
+                <CardDescription>
+                  {flowComposition.length} cards no recorte atual. Abra para filtrar por mês, evento, serviço e grupo.
+                </CardDescription>
+              </div>
+            </CardHeader>
+            <AccordionContent className="pt-0">
+              <CardContent className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    Serviço
+                    <select
+                      className="block h-9 w-full rounded-md border border-input bg-background px-2 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      value={flowDemandFilter}
+                      onChange={(event) => setFlowDemandFilter(event.target.value as DemandFilter)}
+                    >
+                      <option value="Todos">Todos</option>
+                      {demandFilters.map((demand) => (
+                        <option key={demand} value={demand}>
+                          {viewModel.demandLabels[normalizeDemandKey(demand)] ?? demand}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    Evento
+                    <select
+                      className="block h-9 w-full rounded-md border border-input bg-background px-2 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      value={flowStatusFilter}
+                      onChange={(event) => setFlowStatusFilter(event.target.value as FlowStatusFilter)}
+                    >
+                      <option value="Todos">Todos</option>
+                      <option value="Iniciado">Iniciado</option>
+                      <option value="Completo">Completo</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    Mês
+                    <select
+                      className="block h-9 w-full rounded-md border border-input bg-background px-2 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      value={flowMonthFilter}
+                      onChange={(event) => setFlowMonthFilter(event.target.value)}
+                    >
+                      <option value="Todos">Todos</option>
+                      {monthOptions.map((item) => (
+                        <option key={item.key} value={item.key}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                    Grupo
+                    <select
+                      className="block h-9 w-full rounded-md border border-input bg-background px-2 text-sm font-normal text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      value={flowGroupFilter}
+                      onChange={(event) => setFlowGroupFilter(event.target.value)}
+                    >
+                      <option value="Todos">Todos</option>
+                      {groupOptions.map((group) => (
+                        <option key={group} value={group}>
+                          {group}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <div className="overflow-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b text-left text-muted-foreground">
+                        <th className="px-2 py-2">Empresa</th>
+                        <th className="px-2 py-2">Serviço</th>
+                        <th className="px-2 py-2">Evento</th>
+                        <th className="px-2 py-2">Mês</th>
+                        <th className="px-2 py-2">Data</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {flowCompositionPreview.map((item) => (
+                        <tr key={item.id} className="border-b">
+                          <td className="px-2 py-2 font-medium">
+                            <a
+                              href={item.pipefyUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-foreground underline-offset-2 hover:text-primary hover:underline"
+                              title={`Abrir card ${item.cardId} no Pipefy`}
+                            >
+                              {item.empresa}
+                            </a>
+                          </td>
+                          <td className="px-2 py-2">
+                            <div className="flex flex-wrap gap-1">
+                              {item.servicos.map((service) => (
+                                <Badge key={service} variant={service === "OUTROS" ? "muted" : "outline"}>
+                                  {viewModel.demandLabels[normalizeDemandKey(service)] ?? service}
+                                </Badge>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-2 py-2">
+                            <Badge variant={item.status === "Completo" ? "default" : "secondary"}>{item.status}</Badge>
+                          </td>
+                          <td className="px-2 py-2">{item.monthLabel}</td>
+                          <td className="px-2 py-2">{formatEventDate(item.eventDate)}</td>
+                        </tr>
+                      ))}
+                      {flowCompositionPreview.length === 0 ? (
+                        <tr>
+                          <td className="px-2 py-6 text-center text-muted-foreground" colSpan={5}>
+                            Nenhum card encontrado para esse recorte.
+                          </td>
+                        </tr>
+                      ) : null}
+                    </tbody>
+                  </table>
+                </div>
+                {flowComposition.length > flowCompositionPreview.length ? (
+                  <p className="text-xs text-muted-foreground">
+                    Mostrando {flowCompositionPreview.length} de {flowComposition.length} cards no recorte.
+                  </p>
+                ) : null}
+              </CardContent>
+            </AccordionContent>
+          </Card>
+        </AccordionItem>
+      </Accordion>
     </>
   );
 }

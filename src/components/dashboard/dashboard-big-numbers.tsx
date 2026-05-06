@@ -12,7 +12,11 @@ import type { DashboardBigNumbers } from "@/src/core/services/dashboard-metrics.
 type Props = {
   metrics: DashboardBigNumbers;
   loading?: boolean;
+  page: DashboardKpiPage;
+  onPageChange: (page: DashboardKpiPage) => void;
 };
+
+export type DashboardKpiPage = "empresa" | "original";
 
 function ChartSkeleton({ className }: { className: string }) {
   return (
@@ -63,8 +67,7 @@ function OriginalSkeleton() {
   );
 }
 
-export function DashboardBigNumbers({ metrics, loading = false }: Props) {
-  const [page, setPage] = useState<"original" | "empresa">("original");
+export function DashboardBigNumbers({ metrics, loading = false, page, onPageChange }: Props) {
   const [sheet2Animating, setSheet2Animating] = useState(false);
   const viewModel = useMemo(() => buildDashboardBigNumberViewModel(metrics), [metrics]);
 
@@ -95,8 +98,8 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
       <div className="flex justify-end gap-2">
         <button
           type="button"
-          onClick={() => setPage("original")}
-          disabled={page === "original"}
+          onClick={() => onPageChange("empresa")}
+          disabled={page === "empresa"}
           className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label="Ir para folha anterior"
         >
@@ -104,8 +107,8 @@ export function DashboardBigNumbers({ metrics, loading = false }: Props) {
         </button>
         <button
           type="button"
-          onClick={() => setPage("empresa")}
-          disabled={page === "empresa"}
+          onClick={() => onPageChange("original")}
+          disabled={page === "original"}
           className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
           aria-label="Ir para próxima folha"
         >

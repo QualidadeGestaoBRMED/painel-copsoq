@@ -27,7 +27,6 @@ export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
       { tipo: "PSICOSSOCIAL", qtd: metrics.copsoqEmAndamentoPorTipo.PSICOSSOCIAL },
     ],
     demandData: Object.entries(demandValues)
-      .filter(([key]) => key !== "OUTROS" && key !== "PGR")
       .map(([key, value]) => ({
         key,
         keyId: normalizeDemandKey(key),
@@ -44,6 +43,8 @@ export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
       aet: "AET",
       rdt: "RDT",
       mapeamento_psic_: "Mapeamento Psic.",
+      pgr: "PGR",
+      outros: "Aguardando definição",
     } as Record<string, string>,
   };
 }

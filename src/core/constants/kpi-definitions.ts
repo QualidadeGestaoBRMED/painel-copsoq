@@ -102,11 +102,11 @@ export const KPI_DEFINITIONS: Record<string, KpiDefinition> = {
   volumeTipoDemanda: {
     key: "volumeTipoDemanda",
     title: "Volume por Tipo de Demanda",
-    shortDescription: "Distribuição de tipo de demanda no recorte atual.",
-    definition: "Mostra participação de demandas pela jornada unificada, partindo do tipo de serviço do card e somando evidências do COPSOQ.",
+    shortDescription: "Distribuição de tipo de demanda dos iniciados nos últimos 6 meses.",
+    definition: "Mostra quais serviços compõem as jornadas iniciadas na mesma janela mensal exibida no gráfico ao lado.",
     formula:
-      "Contagem única por empresa/grupo + tipo. O serviço do card define ramos previstos; tipo explícito do COPSOQ adiciona evidência quando necessário.",
-    dataSource: "Roadmap NR-01 + snapshot COPSOQ do mesmo recorte.",
+      "Agrupa por card avô/jornada, filtra jornadas iniciadas nos últimos 6 meses por dataInicioFluxo/dataSolicitacao e soma os serviceDemandTypes identificados. Jornadas com pacote múltiplo podem somar em mais de um tipo.",
+    dataSource: "Roadmap NR-01 do mesmo recorte e mesma janela do gráfico Iniciados x Completos.",
     emptyState: "Exibe zero para tipos sem ocorrência.",
   },
 };

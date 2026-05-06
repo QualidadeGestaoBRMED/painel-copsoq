@@ -1,6 +1,5 @@
 import { isFilled, normalizeText } from "@/src/core/services/pipefy-row.service";
-import { buildDemandVolumeByJourney } from "@/src/core/services/nr1-flow.service";
-import type { DashboardRow, PesquisaSnapshotItem } from "@/src/types/dashboard";
+import type { DashboardRow, FlowDemandType, PesquisaSnapshotItem } from "@/src/types/dashboard";
 
 type PesquisaCounts = {
   AEP: number;
@@ -30,18 +29,44 @@ type ProjectPhaseGroup =
   | "Controle de Qualidade"
   | "Aguardando Cliente"
   | "Demanda Finalizada"
+  | "Arquivado"
   | "Outras";
 
 export type CompanyKpi = {
   id: string;
+  pipefyUrl: string;
   empresa: string;
   grupoEmpresa: string | null;
+  servico: string;
+  faseAtual: string | null;
   faseProjeto: ProjectPhaseGroup;
   tempoNaFaseDias: number | null;
+  visitaAplicavel: boolean;
   visitaAgendada: boolean;
+  visitaAgendadaMotivo: string;
   visitaRealizada: boolean;
+  visitaRealizadaMotivo: string;
   laudoEmitido: boolean;
   statusPrazo: "Em dia" | "Atraso";
+  prazoMotivo: string;
+  slaAtualDias: number | null;
+  slaAtualLimiteDias: number | null;
+};
+
+export type FlowCompositionItem = {
+  id: string;
+  rootCardId: string;
+  cardId: string;
+  pipefyUrl: string;
+  empresa: string;
+  grupoEmpresa: string | null;
+  servicos: FlowDemandType[];
+  servicoLabel: string;
+  status: "Iniciado" | "Completo";
+  monthKey: string;
+  monthLabel: string;
+  eventDate: string | null;
+  faseAtual: string | null;
 };
 
 function avgNumbers(values: Array<number | null | undefined>) {
@@ -71,6 +96,126 @@ function lastMonths(amount: number) {
   return out;
 }
 
+function emptyDemandVolume(): Record<FlowDemandType, number> {
+  return {
+    AEP: 0,
+    AET: 0,
+    RDT: 0,
+    "MAPEAMENTO PSIC.": 0,
+    PGR: 0,
+    OUTROS: 0,
+  };
+}
+
+function validDate(value: string | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function firstValidDate(values: Array<string | null | undefined>) {
+  return values
+    .map(validDate)
+    .filter((date): date is Date => Boolean(date))
+    .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+}
+
+function demandTypesForJourney(rows: DashboardRow[]) {
+  const explicitDemands = new Set<FlowDemandType>();
+  rows.forEach((row) => {
+    if (row.tipoDemanda !== "OUTROS") explicitDemands.add(row.tipoDemanda);
+  });
+  if (explicitDemands.size > 0) return Array.from(explicitDemands);
+
+  const demands = new Set<FlowDemandType>();
+  rows.forEach((row) => {
+    row.serviceDemandTypes?.filter((demand) => demand !== "OUTROS").forEach((demand) => demands.add(demand));
+  });
+
+  if (demands.size === 0) {
+    rows.forEach((row) => demands.add(row.tipoDemanda));
+  }
+
+  return Array.from(demands);
+}
+
+function groupRowsByRootCard(rows: DashboardRow[]) {
+  return rows.reduce<Map<string, DashboardRow[]>>((acc, row) => {
+    const key = row.rootCardId || row.id;
+    acc.set(key, [...(acc.get(key) ?? []), row]);
+    return acc;
+  }, new Map());
+}
+
+function buildMonthlyFlowAndDemandVolume(rows: DashboardRow[], monthlyWindow: Array<{ key: string; label: string }>) {
+  const monthKeys = new Set(monthlyWindow.map((item) => item.key));
+  const monthLabels = new Map(monthlyWindow.map((item) => [item.key, item.label]));
+  const iniciadosPorMes: Record<string, number> = {};
+  const completosPorMes: Record<string, number> = {};
+  const volumeTipoDemanda = emptyDemandVolume();
+  const fluxoComposicao: FlowCompositionItem[] = [];
+
+  groupRowsByRootCard(rows).forEach((journeyRows) => {
+    const representative = journeyRows.find((row) => row.id === row.rootCardId) ?? journeyRows[0];
+    const rootCardId = representative?.rootCardId || representative?.id;
+    const servicos = demandTypesForJourney(journeyRows);
+    const servicoLabel = servicos.map(demandLabel).join(" + ");
+
+    function addCompositionItem(status: FlowCompositionItem["status"], date: Date | null) {
+      const monthKey = toMonthKey(date?.toISOString());
+      if (!representative || !rootCardId || !monthKey || !monthKeys.has(monthKey)) return;
+
+      fluxoComposicao.push({
+        id: `${rootCardId}-${status.toLowerCase()}`,
+        rootCardId,
+        cardId: rootCardId,
+        pipefyUrl: pipefyCardUrl(rootCardId),
+        empresa: representative.empresa,
+        grupoEmpresa: representative.grupoEmpresa,
+        servicos,
+        servicoLabel,
+        status,
+        monthKey,
+        monthLabel: monthLabels.get(monthKey) ?? monthKey,
+        eventDate: date?.toISOString() ?? null,
+        faseAtual: representative.faseAtual,
+      });
+    }
+
+    const startDate = firstValidDate(journeyRows.map((row) => row.dataInicioFluxo ?? row.dataSolicitacao));
+    const startMonth = toMonthKey(startDate?.toISOString());
+    if (startMonth && monthKeys.has(startMonth)) {
+      iniciadosPorMes[startMonth] = (iniciadosPorMes[startMonth] ?? 0) + 1;
+      demandTypesForJourney(journeyRows).forEach((demand) => {
+        volumeTipoDemanda[demand] += 1;
+      });
+      addCompositionItem("Iniciado", startDate);
+    }
+
+    const completionDate = firstValidDate(journeyRows.map((row) => row.dataFinalizacaoCliente));
+    const completionMonth = toMonthKey(completionDate?.toISOString());
+    if (completionMonth && monthKeys.has(completionMonth)) {
+      completosPorMes[completionMonth] = (completosPorMes[completionMonth] ?? 0) + 1;
+      addCompositionItem("Completo", completionDate);
+    }
+  });
+
+  return {
+    volumeTipoDemanda,
+    fluxoComposicao: fluxoComposicao.sort((a, b) => {
+      const dateA = a.eventDate ? new Date(a.eventDate).getTime() : 0;
+      const dateB = b.eventDate ? new Date(b.eventDate).getTime() : 0;
+      return dateB - dateA;
+    }),
+    fluxoMensal: monthlyWindow.map(({ key, label }) => ({
+      monthKey: key,
+      month: label,
+      iniciados: iniciadosPorMes[key] ?? 0,
+      completos: completosPorMes[key] ?? 0,
+    })),
+  };
+}
+
 function mapProjectPhaseGroup(faseAtual: string | null): ProjectPhaseGroup {
   const fase = normalizeText(faseAtual);
 
@@ -82,7 +227,15 @@ function mapProjectPhaseGroup(faseAtual: string | null): ProjectPhaseGroup {
   if (fase.includes("elaboracao") || fase.includes("demanda em elaboracao")) return "Demanda em Elaboração";
   if (fase.includes("controle de qualidade") || fase.includes("rejeitado")) return "Controle de Qualidade";
   if (fase.includes("retorno") || fase.includes("pendencia") || fase.includes("cliente")) return "Aguardando Cliente";
-  if (fase.includes("finalizada") || fase.includes("finalizacao") || fase.includes("finalizado")) return "Demanda Finalizada";
+  if (fase.includes("arquivo")) return "Arquivado";
+  if (
+    fase.includes("finalizada") ||
+    fase.includes("finalizacao") ||
+    fase.includes("finalizado") ||
+    fase.includes("concluido")
+  ) {
+    return "Demanda Finalizada";
+  }
 
   return "Outras";
 }
@@ -92,6 +245,20 @@ function countBy<T extends string>(items: T[]) {
     acc[item] = (acc[item] ?? 0) + 1;
     return acc;
   }, {} as Record<T, number>);
+}
+
+function demandLabel(demand: FlowDemandType) {
+  if (demand === "MAPEAMENTO PSIC.") return "Mapeamento Psic.";
+  if (demand === "OUTROS") return "Aguardando definição";
+  return demand;
+}
+
+function hasVisitStep(demand: FlowDemandType) {
+  return demand === "AEP" || demand === "AET" || demand === "MAPEAMENTO PSIC.";
+}
+
+function pipefyCardUrl(cardId: string) {
+  return `https://app.pipefy.com/open-cards/${cardId}`;
 }
 
 export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: PesquisaMetricsSnapshot | null) {
@@ -118,35 +285,17 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
       .split(/[;,|]/)
       .map((tag) => tag.trim())
       .find((tag) => tag.length > 0);
-    const key = row.tipoAnalise?.trim() || fallbackEtiqueta || "Não classificado";
+    const key = row.tipoAnalise?.trim() || fallbackEtiqueta || "Aguardando definição";
     volumeTipoAnaliseMap[key] = (volumeTipoAnaliseMap[key] ?? 0) + 1;
   });
   const volumeTipoAnalise = Object.entries(volumeTipoAnaliseMap).sort((a, b) => b[1] - a[1]);
-
-  const volumeTipoDemanda = buildDemandVolumeByJourney(rows, pesquisaSnapshot?.items ?? []);
 
   const quorumAtingido = pesquisaSnapshot?.quorumAtingido ?? 0;
   const quorumTotal = pesquisaSnapshot?.quorumTotal ?? 0;
   const tmLaudoCopsoqDias = pesquisaSnapshot?.tmLaudoCopsoqDias ?? null;
   const quorumPercent = quorumTotal > 0 ? Math.round((quorumAtingido / quorumTotal) * 100) : 0;
   const monthlyWindow = lastMonths(6);
-  const iniciadosPorMes = rows.reduce<Record<string, number>>((acc, row) => {
-    const key = toMonthKey(row.dataInicioFluxo ?? row.dataSolicitacao);
-    if (!key) return acc;
-    acc[key] = (acc[key] ?? 0) + 1;
-    return acc;
-  }, {});
-  const completosPorMes = rows.reduce<Record<string, number>>((acc, row) => {
-    const key = toMonthKey(row.dataFinalizacaoCliente);
-    if (!key) return acc;
-    acc[key] = (acc[key] ?? 0) + 1;
-    return acc;
-  }, {});
-  const fluxoMensal = monthlyWindow.map(({ key, label }) => ({
-    month: label,
-    iniciados: iniciadosPorMes[key] ?? 0,
-    completos: completosPorMes[key] ?? 0,
-  }));
+  const { fluxoMensal, volumeTipoDemanda, fluxoComposicao } = buildMonthlyFlowAndDemandVolume(rows, monthlyWindow);
 
   const gruposValidos = new Set(
     rows.map((row) => String(row.grupoEmpresa ?? "").trim()).filter((value) => value.length > 0),
@@ -183,10 +332,25 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
 
   const companyKpis: CompanyKpi[] = rows
     .map((row) => {
+      const visitaAplicavel = hasVisitStep(row.tipoDemanda);
       const visitaAgendada =
         isFilled(row.diaVisitaPlanejada) ||
         (row.nr1Milestones.visitaObrigatoria && !row.nr1Milestones.visitaRealizada);
       const visitaRealizada = row.nr1Milestones.visitaRealizada;
+      const visitaAgendadaMotivo = !visitaAplicavel
+        ? "Visita não se aplica a este tipo de serviço."
+        : isFilled(row.diaVisitaPlanejada)
+          ? "Há data planejada de visita no card."
+          : visitaRealizada
+            ? "Visita consta como realizada, mas não há data planejada registrada."
+            : row.nr1Milestones.visitaObrigatoria
+              ? "Visita obrigatória pendente de realização."
+              : "Não há data planejada nem visita obrigatória identificada.";
+      const visitaRealizadaMotivo = !visitaAplicavel
+        ? "Visita não se aplica a este tipo de serviço."
+        : visitaRealizada
+          ? "Há data de visita realizada ou relatório anexado que confirma a visita."
+          : "Não há data de visita realizada nem confirmação por relatório anexado.";
       const laudoEmitido = row.nr1Milestones.laudoEmitido;
       const atraso =
         row.aepAtrasado ||
@@ -195,16 +359,32 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
           row.nr1Milestones.slaAtualLimiteDias !== null &&
           row.nr1Milestones.slaAtualDias > row.nr1Milestones.slaAtualLimiteDias);
       const statusPrazo: CompanyKpi["statusPrazo"] = atraso ? "Atraso" : "Em dia";
+      const prazoMotivo = row.aepAtrasado
+        ? "Prazo de entrega do relatório vencido sem laudo emitido."
+        : row.operational.situacao === "TRAVADO"
+          ? "Situação operacional travada."
+          : row.nr1Milestones.slaAtualDias !== null && row.nr1Milestones.slaAtualLimiteDias !== null
+            ? `Fase atual com ${row.nr1Milestones.slaAtualDias} de ${row.nr1Milestones.slaAtualLimiteDias} dias úteis de SLA.`
+            : "Sem SLA aplicável para a fase atual.";
       return {
         id: row.id,
+        pipefyUrl: pipefyCardUrl(row.executionCardId || row.id),
         empresa: row.empresa,
         grupoEmpresa: row.grupoEmpresa,
+        servico: demandLabel(row.tipoDemanda),
+        faseAtual: row.faseAtual,
         faseProjeto: mapProjectPhaseGroup(row.faseAtual),
         tempoNaFaseDias: row.agingDias,
+        visitaAplicavel,
         visitaAgendada,
+        visitaAgendadaMotivo,
         visitaRealizada,
+        visitaRealizadaMotivo,
         laudoEmitido,
         statusPrazo,
+        prazoMotivo,
+        slaAtualDias: row.nr1Milestones.slaAtualDias,
+        slaAtualLimiteDias: row.nr1Milestones.slaAtualLimiteDias,
       };
     })
     .sort((a, b) => {
@@ -233,6 +413,7 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
     volumeTipoAnalise,
     volumeTipoDemanda,
     fluxoMensal,
+    fluxoComposicao,
     qtdGrupos: gruposValidos.size,
     qtdEmpresas: empresasValidas.size,
     tierDistribution,
@@ -241,8 +422,8 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
     faseProjetoDistribution,
     companyKpis,
     companyTotals: {
-      visitaAgendada: companyKpis.filter((item) => item.visitaAgendada).length,
-      visitaRealizada: companyKpis.filter((item) => item.visitaRealizada).length,
+      visitaAgendada: companyKpis.filter((item) => item.visitaAplicavel && item.visitaAgendada).length,
+      visitaRealizada: companyKpis.filter((item) => item.visitaAplicavel && item.visitaRealizada).length,
       laudoEmitido: companyKpis.filter((item) => item.laudoEmitido).length,
       emDia: companyKpis.filter((item) => item.statusPrazo === "Em dia").length,
       atraso: companyKpis.filter((item) => item.statusPrazo === "Atraso").length,

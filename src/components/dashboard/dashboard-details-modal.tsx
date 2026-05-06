@@ -234,7 +234,7 @@ export function DashboardDetailsModal({
       );
     }
     if (selected.nr1Milestones.copsoqPendente) {
-      list.push("Dependência COPSOQ ativa: acompanhar quórum/checklist para liberar avanço.");
+      list.push("Dependência COPSOQ ativa: acompanhar a etapa atual da pesquisa para liberar avanço.");
     }
     if (selected.nr1Milestones.visitaObrigatoria && !selected.nr1Milestones.visitaRealizada) {
       list.push("Visita externa obrigatória ainda não realizada.");
@@ -253,12 +253,6 @@ export function DashboardDetailsModal({
       .sort((a, b) => b.days - a.days)
       .slice(0, 4);
   }, [selectedAudit]);
-
-  const defaultOpenDemands = useMemo(() => {
-    const demands = flowTree?.demands ?? [];
-    const open = demands.filter((demand) => demand.status === "current" || demand.planned).map((demand) => demand.type);
-    return open.length > 0 ? open : demands.slice(0, 1).map((demand) => demand.type);
-  }, [flowTree]);
 
   if (!selected) return null;
 
@@ -342,7 +336,7 @@ export function DashboardDetailsModal({
                 </div>
               </div>
 
-              <Accordion key={selected.id} defaultValue={defaultOpenDemands} className="space-y-3">
+              <Accordion key={selected.id} className="space-y-3">
                 {(flowTree?.demands ?? []).map((demand, index) => {
                   const blocked = isCopsoqBlocking(demand);
                   return (
