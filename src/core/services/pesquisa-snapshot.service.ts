@@ -65,10 +65,32 @@ export function isCopsoqLaudoEmElaboracao(faseAtual: string | null) {
   return ["avaliacao", "laudo"].some((hint) => normalizedPhaseName.includes(hint));
 }
 
-// Para não estourar chamadas, buscamos histórico completo só quando ele é necessário para TM Laudo.
-function shouldFetchHistoryForTmLaudo(faseAtual: string | null) {
+// Buscamos histórico para todos os cards em fases técnicas (coleta, análise, laudo, finalização).
+// Necessário tanto para o KPI TM Laudo (Avaliação→Finalizado) quanto para informar o tempo
+// que cada card está parado na fase atual — pergunta frequente no chat assistente.
+function shouldFetchHistoryForCopsoq(faseAtual: string | null) {
   const normalizedPhaseName = normalizePhaseText(faseAtual);
-  return normalizedPhaseName.includes("finalizado") || normalizedPhaseName.includes("arquivo");
+  return [
+    "empesquisa",
+    "checklist",
+    "avaliacao",
+    "laudo",
+    "finalizado",
+    "arquivo",
+  ].some((hint) => normalizedPhaseName.includes(hint));
+}
+
+// Calcula quantos dias úteis o card já está na fase atual.
+// Estratégia: o item mais recente do phases_history (maior firstTimeIn) corresponde à fase atual,
+// independente de o nome bater exatamente com card.current_phase.name (Pipefy às vezes varia).
+function calcTempoNaFaseAtualDias(phasesHistory: PhaseHistory[] | null | undefined): number | null {
+  if (!phasesHistory || phasesHistory.length === 0) return null;
+  const sorted = [...phasesHistory]
+    .filter((phase) => phase.firstTimeIn)
+    .sort((a, b) => new Date(b.firstTimeIn ?? "").getTime() - new Date(a.firstTimeIn ?? "").getTime());
+  const latest = sorted[0];
+  if (!latest?.firstTimeIn) return null;
+  return diffBusinessDays(latest.firstTimeIn, new Date().toISOString());
 }
 
 // O painel só separa pesquisas em AEP, AET e Psicossocial.
@@ -142,8 +164,9 @@ async function buildCopsoqItem({
   executionCard?: CardNode;
   fetchHistory: FetchHistory;
 }) {
-  const shouldFetchHistory = shouldFetchHistoryForTmLaudo(card.current_phase?.name ?? null);
+  const shouldFetchHistory = shouldFetchHistoryForCopsoq(card.current_phase?.name ?? null);
   const history = shouldFetchHistory ? await fetchHistory(card.id).catch(() => null) : null;
+  const tempoNaFaseAtualDias = calcTempoNaFaseAtualDias(history?.phases_history ?? null);
   const sortedPhases = [...(history?.phases_history ?? [])]
     .filter((phase) => phase.firstTimeIn)
     .sort((a, b) => new Date(a.firstTimeIn ?? "").getTime() - new Date(b.firstTimeIn ?? "").getTime());
@@ -183,6 +206,7 @@ async function buildCopsoqItem({
     gestorConta: meta.gestorConta,
     linkedParentId: executionCard?.id ?? null,
     tmLaudoCopsoqDias,
+    tempoNaFaseAtualDias,
     phasesHistory: history?.phases_history ?? [],
   };
 }

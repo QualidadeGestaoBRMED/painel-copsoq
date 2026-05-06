@@ -1619,6 +1619,45 @@ Este painel implementa um **modelo sofisticado de rastreamento de demandas NR-01
 
 ---
 
+## Seção 16 — Assistente do Painel (Chat IA)
+
+### 16.1 Propósito
+
+Permite ao usuário fazer perguntas em linguagem natural sobre o **recorte filtrado** que está vendo no painel. O ícone (sparkle, à direita do header) abre um sheet lateral; o assistente responde com base no JSON enviado pelo cliente, citando empresas, datas e valores.
+
+### 16.2 Pontos-chave
+
+- **Provider**: OpenAI (modelo padrão `gpt-4o`, parametrizável via `OPENAI_CHAT_MODEL`).
+- **Arquitetura**: **tool calling**. O snapshot inteiro do recorte filtrado fica no servidor; o LLM acessa via funções (contar/agregar/listar). O modelo NÃO recebe o JSON cru — só system prompt + um pequeno resumo + definições de tools. Isso permite enxergar 100% do recorte sem estourar TPM.
+- **Auth**: rota `POST /api/chat-dashboard` exige sessão NextAuth (mesma regra de domínio `@grupobrmed.com.br`).
+- **Escopo de dados**: `filteredRows` + `pesquisaSnapshotFiltrado` + `bigNumbers`, processados por `dashboard-snapshot-compactor.service.ts`. Campos `debugFields` e `phasesHistory` cru não são serializados.
+- **Tools disponíveis** (`dashboard-chat-tools.service.ts`):
+  - `obter_resumo_geral` — totalizadores e bigNumbers do recorte.
+  - `contar_pesquisas_por_fase` — agrupa cards COPSOQ por `faseAtual`.
+  - `contar_demandas_por_fase` — agrupa demandas Roadmap por `faseAtual`.
+  - `agregar_demandas_por_campo` — groupby genérico (empresa, tier, squad, responsável, etc.).
+  - `listar_demandas` / `listar_pesquisas` — filtros + ordenação + limite.
+- **Loop de tool calling**: até 6 iterações por request. O servidor executa as tools, devolve o resultado ao modelo, e o modelo decide se continua ou responde.
+- **Streaming**: SSE com três tipos de evento: `{ delta }` (token de texto), `{ tool }` (nome da tool sendo executada — exibido como status no UI), `{ done }` / `[DONE]` (fim).
+- **Regras de negócio**: o system prompt resume tipos de demanda, visita obrigatória, quórum, pesquisas ativas, laudos de FRPS em elaboração, classificação de saúde, dias úteis.
+
+### 16.3 Arquivos
+
+- `src/components/chat/dashboard-chat-sheet.tsx` — sheet lateral (overlay + drawer + indicador de tool em uso).
+- `src/components/chat/chat-message.tsx`, `chat-input.tsx`, `chat-empty-state.tsx`.
+- `src/core/services/dashboard-snapshot-compactor.service.ts` — compactador (cliente → servidor).
+- `src/core/services/dashboard-chat-tools.service.ts` — definições e execução das tools.
+- `src/app/api/chat-dashboard/route.ts` — rota OpenAI com loop de tool calling + streaming.
+
+### 16.4 Limitações conhecidas
+
+- Sem histórico persistido entre aberturas (cada sessão começa do zero).
+- Sem rate-limit no servidor além do `max_tokens: 1024` por resposta e `MAX_TOOL_LOOPS=6` por turno.
+- Renderização de markdown leve (negrito, itálico, `code`, links, listas) — sem tabelas.
+- Snapshot trafega cliente → servidor a cada turno (não há cache). Recortes muito grandes (10k+ demandas) podem atrasar o request HTTP, mas não afetam o limite da OpenAI graças às tools.
+
+---
+
 **Fim do Relatório**
 
 Este documento consolida todas as regras de negócio, cálculos, fluxos e decisões arquiteturais do Painel NR-01. Serve como referência técnica e operacional para manutenção, expansão e treinamento de novos desenvolvedores.

@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Painel NR-01",
-  description: "Painel operacional NR-01 com rastreabilidade e auditoria",
+  description: "Painel operacional NR-01",
   icons: {
     icon: "/logo_metadado.png",
     shortcut: "/logo_metadado.png",

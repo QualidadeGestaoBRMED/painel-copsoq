@@ -1,14 +1,32 @@
-import { cn } from "@/src/lib/utils";
-import type { ConnectionStatus } from "@/src/types/dashboard";
+import { Sparkles } from "lucide-react";
 
 type Props = {
-  connection: { status: ConnectionStatus; message: string };
-  loading: boolean;
-  syncLabel: string;
   lastUpdatedAt: string | null;
+  onOpenChat?: () => void;
 };
 
-export function DashboardHeader({ connection, loading, syncLabel, lastUpdatedAt }: Props) {
+function AiAssistantButton({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="group relative">
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label="Abrir assistente de IA"
+        className="ai-chip"
+        data-aura="true"
+      >
+        <Sparkles className="relative z-10 h-4 w-4" />
+        <span className="relative z-10">Assistente de IA</span>
+      </button>
+
+      <div className="pointer-events-none absolute right-0 top-full z-10 mt-2 hidden w-[260px] rounded-[10px] bg-popover p-3 text-[12px] text-popover-foreground shadow-[0px_8px_20px_rgba(25,59,79,0.15)] group-hover:block">
+        Use o assistente de IA da BR MED para responder as perguntas que o painel não consegue.
+      </div>
+    </div>
+  );
+}
+
+export function DashboardHeader({ lastUpdatedAt, onOpenChat }: Props) {
   // Horário vem do snapshot salvo no banco ou da última sincronização concluída no navegador.
   const lastUpdateLabel = lastUpdatedAt
     ? new Date(lastUpdatedAt).toLocaleString("pt-BR")
@@ -25,9 +43,7 @@ export function DashboardHeader({ connection, loading, syncLabel, lastUpdatedAt 
           />
           <div className="min-w-0 sm:pl-2">
             <p className="text-lg font-semibold text-foreground sm:text-xl">Painel NR-01</p>
-            <p className="text-sm text-muted-foreground">
-              Gestão por exceção com rastreabilidade.
-            </p>
+            
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
@@ -35,29 +51,7 @@ export function DashboardHeader({ connection, loading, syncLabel, lastUpdatedAt 
           <span className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-1 text-xs text-muted-foreground">
             Última atualização: {lastUpdateLabel}
           </span>
-          {/* Mensagem curta de saúde: banco, Pipefy ou atualização em background. */}
-          <span
-            className={cn(
-              "inline-flex items-center rounded-md border px-2 py-1 text-xs",
-              connection.status === "connected" && "border-primary/40 bg-primary/10 text-primary",
-              connection.status === "degraded" && "border-secondary/50 bg-secondary/20 text-foreground",
-              connection.status === "error" && "border-destructive/50 bg-destructive/10 text-destructive",
-              connection.status === "idle" && "border-border bg-muted text-muted-foreground",
-            )}
-          >
-            {connection.message}
-          </span>
-          {/* Só aparece durante uma carga ativa; fora disso o painel fica em modo automático silencioso. */}
-          {loading ? (
-            <span
-              className={cn(
-                "inline-flex items-center rounded-md border px-2 py-1 text-xs",
-                "border-primary/40 bg-primary/10 text-primary animate-pulse [animation-duration:2.4s] [animation-timing-function:ease-in-out]",
-              )}
-            >
-              {syncLabel}
-            </span>
-          ) : null}
+          {onOpenChat ? <AiAssistantButton onClick={onOpenChat} /> : null}
         </div>
       </div>
     </header>

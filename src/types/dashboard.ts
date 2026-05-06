@@ -182,6 +182,7 @@ export type PesquisaSnapshotItem = {
   gestorConta: string | null;
   linkedParentId: string | null;
   tmLaudoCopsoqDias: number | null;
+  tempoNaFaseAtualDias: number | null;
   phasesHistory: PhaseHistory[];
 };
 

@@ -7,6 +7,7 @@ import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-deta
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
 import { DashboardTable, type DashboardGlobalStatusView } from "@/src/components/dashboard/dashboard-table";
+import { DashboardChatSheet } from "@/src/components/chat/dashboard-chat-sheet";
 import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { useDashboardCache } from "@/src/core/hooks/use-dashboard-cache";
 import type { PesquisaSnapshot } from "@/src/core/hooks/use-dashboard-cache";
@@ -205,7 +206,7 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [initialBootLoading, setInitialBootLoading] = useState(true);
-  const [connection, setConnection] = useState<{ status: ConnectionStatus; message: string }>({
+  const [, setConnection] = useState<{ status: ConnectionStatus; message: string }>({
     status: "idle",
     message: "Carregando dados do painel...",
   });
@@ -226,6 +227,7 @@ export default function Home() {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
   const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
+  const [chatOpen, setChatOpen] = useState(false);
 
   // Mantém a splash só no boot inicial; depois o painel atualiza sem bloquear a tela inteira.
   useEffect(() => {
@@ -619,7 +621,6 @@ export default function Home() {
 
   const syncPercent =
     totals.filtered > 0 ? Math.min(100, Math.round((totals.detailed / totals.filtered) * 100)) : 0;
-  const syncLabel = loading ? `Sincronizando ${syncPercent}%...` : "Atualização automática ativa";
   const chartsLoading = loading && syncPercent < 100;
 
   // Renderização: header com última atualização, filtros, KPIs, tabela e modal de rastreabilidade.
@@ -638,10 +639,8 @@ export default function Home() {
       <div className="container py-6 sm:py-8">
         <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-4">
           <DashboardHeader
-            connection={connection}
-            loading={loading}
-            syncLabel={syncLabel}
             lastUpdatedAt={lastUpdatedAt}
+            onOpenChat={() => setChatOpen(true)}
           />
 
           <DashboardFilters
@@ -692,6 +691,17 @@ export default function Home() {
         auditError={auditError}
         formatDays={formatDays}
         flowTree={selectedFlowTree}
+      />
+
+      <DashboardChatSheet
+        open={chatOpen}
+        onClose={() => setChatOpen(false)}
+        filteredRows={filteredRows}
+        pesquisaSnapshot={pesquisaSnapshotFiltrado}
+        bigNumbers={bigNumbers}
+        allRows={rows}
+        pesquisaSnapshotCompleto={pesquisaSnapshot}
+        snapshotAtualizadoEm={lastUpdatedAt}
       />
     </main>
   );

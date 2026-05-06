@@ -4,7 +4,7 @@ import { useCallback } from "react";
 
 import type { DashboardRow, PesquisaSnapshotPayload } from "@/src/types/dashboard";
 
-const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v12";
+const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v13";
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 
 export type PesquisaSnapshot = PesquisaSnapshotPayload;
