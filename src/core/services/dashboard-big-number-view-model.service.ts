@@ -44,7 +44,7 @@ export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
       rdt: "RDT",
       mapeamento_psic_: "Mapeamento Psic.",
       pgr: "PGR",
-      outros: "Aguardando definição",
+      outros: "Serviços não iniciados",
     } as Record<string, string>,
   };
 }
