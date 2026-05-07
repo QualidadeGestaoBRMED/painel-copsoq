@@ -1627,34 +1627,38 @@ Permite ao usuário fazer perguntas em linguagem natural sobre o **recorte filtr
 
 ### 16.2 Pontos-chave
 
-- **Provider**: OpenAI (modelo padrão `gpt-4o`, parametrizável via `OPENAI_CHAT_MODEL`).
-- **Arquitetura**: **tool calling**. O snapshot inteiro do recorte filtrado fica no servidor; o LLM acessa via funções (contar/agregar/listar). O modelo NÃO recebe o JSON cru — só system prompt + um pequeno resumo + definições de tools. Isso permite enxergar 100% do recorte sem estourar TPM.
+- **Provider**: OpenAI com **routing automático de modelo**. Cada pergunta é classificada por uma chamada curta ao `gpt-4o-mini` (~200 tokens, custo desprezível) que decide entre modelo barato (`OPENAI_CHAT_MODEL_FAST`, default `gpt-4o-mini`) ou capaz (`OPENAI_CHAT_MODEL_DEEP`, default `gpt-4o`). Override absoluto via `OPENAI_CHAT_MODEL`.
+- **Arquitetura**: **tool calling** com 3 tools genéricas. O snapshot inteiro do recorte filtrado fica no servidor; o LLM acessa via funções. O modelo NÃO recebe o JSON cru — só system prompt + tool defs + um pequeno resumo dinâmico injetado como mensagem de usuário (preserva o prefixo cacheável).
 - **Auth**: rota `POST /api/chat-dashboard` exige sessão NextAuth (mesma regra de domínio `@grupobrmed.com.br`).
-- **Escopo de dados**: `filteredRows` + `pesquisaSnapshotFiltrado` + `bigNumbers`, processados por `dashboard-snapshot-compactor.service.ts`. Campos `debugFields` e `phasesHistory` cru não são serializados.
 - **Tools disponíveis** (`dashboard-chat-tools.service.ts`):
-  - `obter_resumo_geral` — totalizadores e bigNumbers do recorte.
-  - `contar_pesquisas_por_fase` — agrupa cards COPSOQ por `faseAtual`.
-  - `contar_demandas_por_fase` — agrupa demandas Roadmap por `faseAtual`.
-  - `agregar_demandas_por_campo` — groupby genérico (empresa, tier, squad, responsável, etc.).
-  - `listar_demandas` / `listar_pesquisas` — filtros + ordenação + limite.
-- **Loop de tool calling**: até 6 iterações por request. O servidor executa as tools, devolve o resultado ao modelo, e o modelo decide se continua ou responde.
-- **Streaming**: SSE com três tipos de evento: `{ delta }` (token de texto), `{ tool }` (nome da tool sendo executada — exibido como status no UI), `{ done }` / `[DONE]` (fim).
-- **Regras de negócio**: o system prompt resume tipos de demanda, visita obrigatória, quórum, pesquisas ativas, laudos de FRPS em elaboração, classificação de saúde, dias úteis.
+  - `obter_resumo_geral` — totalizadores prontos.
+  - `diagnosticar_recorte` — compara filtrado vs painel inteiro (uso quando contagem retorna 0/inesperada).
+  - `consultar` — SQL-like sobre o snapshot (filtros, groupBy, agregação, ordenação, limit, projeção).
+- **Loop de tool calling**: até 6 iterações por request.
+- **Streaming**: SSE com `{ delta }`, `{ tool }`, `{ done }` / `[DONE]`.
 
-### 16.3 Arquivos
+### 16.3 Otimizações de custo (token)
+
+- **Prompt caching automático**: o prefixo (`SYSTEM_PROMPT` + `CHAT_TOOLS`) é **estável entre requests**; o resumo dinâmico do recorte foi movido para o final como `user` message. OpenAI cacheia prefixos ≥1024 tokens por TTL de 5min-1h (50% off no input cacheado).
+- **Tool defs e system prompt enxutos**: lista de campos centralizada na descrição de `consultar` (sem duplicar no system prompt). Exemplos da tool reduzidos.
+- **Limits agressivos no `consultar`**: default 15 itens (lista) e 30 grupos (groupBy); máximo 50 itens. Sem `projecao` explícita, lista vem com campos default enxutos (~7 campos por item em vez de 15).
+- **Histórico truncado**: a route só envia as últimas 6 mensagens user/assistant. Conversa longa não cresce indefinidamente.
+- **Telemetria**: cada chamada loga `{ event: "chat_usage", model, classification, promptTokens, completionTokens, cachedTokens, toolCalls, loop }` — facilita medir hit rate de cache e custo real.
+
+### 16.4 Arquivos
 
 - `src/components/chat/dashboard-chat-sheet.tsx` — sheet lateral (overlay + drawer + indicador de tool em uso).
 - `src/components/chat/chat-message.tsx`, `chat-input.tsx`, `chat-empty-state.tsx`.
 - `src/core/services/dashboard-snapshot-compactor.service.ts` — compactador (cliente → servidor).
 - `src/core/services/dashboard-chat-tools.service.ts` — definições e execução das tools.
-- `src/app/api/chat-dashboard/route.ts` — rota OpenAI com loop de tool calling + streaming.
+- `src/core/services/chat-router.service.ts` — `classifyQuestion(text)` → `{ model, classification }`.
+- `src/app/api/chat-dashboard/route.ts` — rota OpenAI com routing + tool calling + streaming.
 
-### 16.4 Limitações conhecidas
+### 16.5 Limitações conhecidas
 
-- Sem histórico persistido entre aberturas (cada sessão começa do zero).
-- Sem rate-limit no servidor além do `max_tokens: 1024` por resposta e `MAX_TOOL_LOOPS=6` por turno.
+- Sem histórico persistido entre aberturas (cada sessão começa do zero) e o histórico in-session tem janela máxima de 6 mensagens.
 - Renderização de markdown leve (negrito, itálico, `code`, links, listas) — sem tabelas.
-- Snapshot trafega cliente → servidor a cada turno (não há cache). Recortes muito grandes (10k+ demandas) podem atrasar o request HTTP, mas não afetam o limite da OpenAI graças às tools.
+- Snapshot trafega cliente → servidor a cada turno (não há cache do snapshot). Recortes muito grandes (10k+ demandas) podem atrasar o request HTTP, mas não afetam o limite da OpenAI graças ao tool calling.
 
 ---
 

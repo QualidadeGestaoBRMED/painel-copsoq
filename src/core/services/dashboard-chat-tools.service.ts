@@ -19,6 +19,9 @@ function norm(value: unknown): string {
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
+    // Troca qualquer não-alfanumérico (hífen, ponto, espaço extra) por um único espaço.
+    // Garante que "H-TECH" ≡ "h tech" ≡ "h.tech".
+    .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }
 
@@ -219,7 +222,10 @@ function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
   const source: Item[] =
     params.origem === "pesquisas" ? snapshot.pesquisas : snapshot.demandas;
   const filtered = source.filter((item) => matchesFilters(item, params.filtros));
-  const limit = clampLimit(params.limit, 50, 200);
+  const limit = clampLimit(params.limit);
+  // Em modo groupBy, default um pouco maior pra distribuições caberem (ex: por fase),
+  // mas ainda limitado pra evitar payloads monstro.
+  const groupLimit = clampLimit(params.limit, 30, 100);
 
   const agruparPor = params.agruparPor
     ? Array.isArray(params.agruparPor)
@@ -254,8 +260,8 @@ function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
       origem: params.origem,
       totalAntesDeAgrupar: filtered.length,
       totalGrupos: resultado.length,
-      retornado: Math.min(resultado.length, limit),
-      grupos: resultado.slice(0, limit),
+      retornado: Math.min(resultado.length, groupLimit),
+      grupos: resultado.slice(0, groupLimit),
     };
   }
 
@@ -277,11 +283,20 @@ function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
     };
   }
 
+  // Sem projeção explícita, aplica enxuta default (cabe nos campos comuns) — economia
+  // grande de tokens. Se o LLM precisar de mais campos, ele explicita `projecao`.
+  const projection =
+    params.projecao && params.projecao.length > 0
+      ? params.projecao
+      : params.origem === "pesquisas"
+        ? DEFAULT_PROJECTION_PESQUISAS
+        : DEFAULT_PROJECTION_DEMANDAS;
+
   return {
     origem: params.origem,
     total: filtered.length,
     retornado: Math.min(filtered.length, limit),
-    itens: resultadoItens.slice(0, limit).map((item) => projectItem(item, params.projecao)),
+    itens: resultadoItens.slice(0, limit).map((item) => projectItem(item, projection)),
   };
 }
 
@@ -309,10 +324,34 @@ function sortRecords(
   });
 }
 
-function clampLimit(value: unknown, fallback = 50, max = 200): number {
+function clampLimit(value: unknown, fallback = 15, max = 50): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.max(1, Math.min(Math.floor(value), max));
 }
+
+// Quando o LLM lista itens sem especificar `projecao`, devolvemos só os campos
+// essenciais — corta drasticamente o tamanho do tool result (input do próximo turno).
+// O LLM pode pedir mais campos via `projecao` se precisar.
+const DEFAULT_PROJECTION_DEMANDAS = [
+  "id",
+  "empresa",
+  "tipoDemanda",
+  "faseAtual",
+  "agingDias",
+  "situacao",
+  "statusPrazo",
+  "pipefyUrl",
+];
+
+const DEFAULT_PROJECTION_PESQUISAS = [
+  "id",
+  "empresa",
+  "tipo",
+  "faseAtual",
+  "tempoNaFaseAtualDias",
+  "quorumAtingido",
+  "pipefyUrl",
+];
 
 // ============================================================================
 // DEFINIÇÕES OPENAI TOOLS
@@ -341,30 +380,21 @@ export const CHAT_TOOLS = [
     type: "function" as const,
     function: {
       name: "consultar",
-      description: `Consulta genérica sobre o snapshot — equivalente a SQL: filtros + group by + aggregate + order by + limit + projeção. Use para QUALQUER pergunta analítica. Exemplos:
+      description: `SQL-like sobre o snapshot: filtros + groupBy + agregar + ordenarPor + limit + projecao.
 
-1. Contar cards COPSOQ por fase:
-   { "origem": "pesquisas", "agruparPor": "faseAtual" }
+CAMPOS demandas: id, empresa, grupoEmpresa, tier, squad, etiqueta, tipoDemanda (AEP/AET/RDT/MAPEAMENTO PSIC./OUTROS), servico, faseAtual, agingDias, leadTimeTotalDias, visitaObrigatoria, visitaRealizada, diaVisitaPlanejada, dataVisitaRealizada, quorumAtingido, laudoEmitido, dataSolicitacao, dataInicioFluxo, dataApresentacao, dataFinalizacaoCliente, entregaPrevistaAep, aepAtrasado, statusPrazo (No prazo/Atraso), situacao (SAUDAVEL/TRAVADO), statusSaude, responsavelElaboracao, gestorConta, pipefyUrl.
 
-2. Empresas com mais demandas travadas (top 10):
-   { "origem": "demandas", "filtros": { "situacao": "TRAVADO" }, "agruparPor": "empresa", "limit": 10 }
+CAMPOS pesquisas: id, empresa, grupoEmpresa, tier, squad, tipo (AEP/AET/PSICOSSOCIAL), faseAtual (Em Pesquisa/Checklist/Avaliação/Laudo/Finalizado), isColetaAtiva, isLaudoEmElaboracao, quorumAtingido, tempoNaFaseAtualDias, tmLaudoCopsoqDias, responsavelElaboracao, gestorConta, pipefyUrl.
 
-3. Aging médio por squad em demandas AEP:
-   { "origem": "demandas", "filtros": { "tipoDemanda": "AEP" }, "agruparPor": "squad", "agregar": { "agingMedio": { "op": "avg", "campo": "agingDias" } }, "ordenarPor": [{ "campo": "agingMedio", "direcao": "desc" }] }
+OPERADORES filtros: valor direto (igualdade case-insensitive sem acento) ou objeto $eq/$ne/$contains/$gt/$gte/$lt/$lte/$in/$nin/$exists/$regex.
 
-4. Cards COPSOQ em Laudo com tempo > 5 dias úteis:
-   { "origem": "pesquisas", "filtros": { "faseAtual": { "$contains": "laudo" }, "tempoNaFaseAtualDias": { "$gt": 5 } } }
+AGREGAÇÕES: count, sum, avg, min, max.
 
-5. Listar demandas em atraso ordenadas por aging:
-   { "origem": "demandas", "filtros": { "statusPrazo": "Atraso" }, "ordenarPor": [{ "campo": "agingDias", "direcao": "desc" }], "projecao": ["empresa", "tipoDemanda", "faseAtual", "agingDias", "pipefyUrl"], "limit": 20 }
+Exemplos:
+{"origem":"pesquisas","agruparPor":"faseAtual"}
+{"origem":"demandas","filtros":{"tipoDemanda":"AEP"},"agruparPor":"squad","agregar":{"aging":{"op":"avg","campo":"agingDias"}},"ordenarPor":[{"campo":"aging","direcao":"desc"}]}
 
-CAMPOS DISPONÍVEIS em demandas: id, empresa, grupoEmpresa, tier, squad, etiqueta, tipoDemanda (AEP/AET/RDT/MAPEAMENTO PSIC./OUTROS), servico, faseAtual, agingDias, leadTimeTotalDias, visitaObrigatoria, visitaRealizada, diaVisitaPlanejada, dataVisitaRealizada, quorumAtingido, laudoEmitido, dataSolicitacao, dataInicioFluxo, dataApresentacao, dataFinalizacaoCliente, entregaPrevistaAep, aepAtrasado, statusPrazo (No prazo/Atraso), situacao (SAUDAVEL/TRAVADO), statusSaude, responsavelElaboracao, gestorConta, pipefyUrl.
-
-CAMPOS DISPONÍVEIS em pesquisas: id, empresa, grupoEmpresa, tier, squad, tipo (AEP/AET/PSICOSSOCIAL), faseAtual, isColetaAtiva, isLaudoEmElaboracao, quorumAtingido, tempoNaFaseAtualDias, tmLaudoCopsoqDias, responsavelElaboracao, gestorConta, pipefyUrl.
-
-OPERADORES de filtro: valor direto (compara igualdade case-insensitive sem acento), ou objeto com $eq, $ne, $contains, $gt, $gte, $lt, $lte, $in, $nin, $exists, $regex.
-
-AGREGAÇÕES: count (sem campo), sum, avg, min, max (todos com campo numérico).`,
+Sem 'projecao' a lista vem com campos enxutos default. Default limit=15, max=50.`,
       parameters: {
         type: "object",
         properties: {
@@ -408,7 +438,7 @@ AGREGAÇÕES: count (sem campo), sum, avg, min, max (todos com campo numérico).
               additionalProperties: false,
             },
           },
-          limit: { type: "number", description: "Default 50, máximo 200." },
+          limit: { type: "number", description: "Default 15, máximo 50." },
           projecao: {
             type: "array",
             items: { type: "string" },
