@@ -1,5 +1,7 @@
 import { Sparkles } from "lucide-react";
 
+import { LogoutButton } from "@/src/components/auth/logout-button";
+
 type Props = {
   lastUpdatedAt: string | null;
   onOpenChat?: () => void;
@@ -42,7 +44,7 @@ export function DashboardHeader({ lastUpdatedAt, onOpenChat }: Props) {
             className="h-10 w-auto sm:h-11"
           />
           <div className="min-w-0 sm:pl-2">
-            <p className="text-lg font-semibold text-foreground sm:text-xl">Painel NR-01</p>
+            <p className="text-lg font-semibold text-foreground sm:text-xl"> Painel Tático/Operacional - NR 01 </p>
             
           </div>
         </div>
@@ -52,6 +54,7 @@ export function DashboardHeader({ lastUpdatedAt, onOpenChat }: Props) {
             Última atualização: {lastUpdateLabel}
           </span>
           {onOpenChat ? <AiAssistantButton onClick={onOpenChat} /> : null}
+          <LogoutButton />
         </div>
       </div>
     </header>

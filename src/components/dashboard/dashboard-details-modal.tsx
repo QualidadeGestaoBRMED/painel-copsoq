@@ -11,6 +11,7 @@ import { Badge } from "@/src/components/ui/badge";
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
 import { Progress } from "@/src/components/ui/progress";
+import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import { cn } from "@/src/lib/utils";
 import type {
   AuditData,
@@ -50,9 +51,28 @@ function badgeVariant(status: FlowStageStatus, blocked = false): "default" | "se
   return "muted";
 }
 
+// COPSOQ "bloqueando" deve refletir DEMORA além do SLA da fase atual — não
+// presença de COPSOQ ativo em si. Pesquisa em "Em Pesquisa" há 5 dias é o passo
+// natural; só vira bloqueio quando ultrapassa 10 dias úteis (SLA copsoqResposta)
+// ou 15 dias úteis na elaboração (SLA elaboracao).
 function isCopsoqBlocking(demand: Nr1FlowDemand) {
-  const phase = (demand.currentCopsoqPhase ?? "").toLowerCase();
-  return Boolean(demand.copsoqCount > 0 && phase && !phase.includes("final"));
+  if (demand.copsoqCount === 0) return false;
+  const phase = (demand.currentCopsoqPhase ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  if (!phase) return false;
+  if (phase.includes("final") || phase.includes("arquivo")) return false;
+  const currentStage = demand.copsoqStages.find((stage) => stage.status === "current");
+  const days = currentStage?.days ?? null;
+  if (days === null) return false;
+  if ((phase.includes("em pesquisa") || phase.includes("checklist")) && days > NR1_SLA_DAYS.copsoqResposta) {
+    return true;
+  }
+  if ((phase.includes("avaliacao") || phase.includes("laudo")) && days > NR1_SLA_DAYS.elaboracao) {
+    return true;
+  }
+  return false;
 }
 
 function demandSummary(demand: Nr1FlowDemand) {

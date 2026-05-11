@@ -392,7 +392,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                     emptyState={KPI_DEFINITIONS.volumeTipoDemanda.emptyState}
                   />
                 </CardTitle>
-                <CardDescription>Serviços dos iniciados em {selectedMonthLabel}</CardDescription>
+                <CardDescription>Serviços dos {selectedMonthLabel}</CardDescription>
               </div>
               <label className="space-y-1 text-xs font-medium text-muted-foreground">
                 Mês

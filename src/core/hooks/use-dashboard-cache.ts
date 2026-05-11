@@ -6,6 +6,26 @@ import type { DashboardRow, PesquisaSnapshotPayload } from "@/src/types/dashboar
 
 const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v13";
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
+// Prefixo usado para encontrar todas as versões do cache local no logout
+// (mesmo as antigas que ainda não foram limpas pelo bump de versão).
+const CACHE_KEY_PREFIX = "nr1-dashboard-cache";
+
+// Limpa qualquer dashboard cache local — chamada no logout para evitar que dados
+// (empresas, gestores, datas) sigam acessíveis em uma sessão Google ainda ativa
+// na mesma máquina/usuário.
+export function clearDashboardLocalCache() {
+  if (typeof window === "undefined") return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(CACHE_KEY_PREFIX)) keys.push(key);
+    }
+    keys.forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    // localStorage pode estar bloqueado (private mode); ignora.
+  }
+}
 
 export type PesquisaSnapshot = PesquisaSnapshotPayload;
 

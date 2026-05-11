@@ -1,11 +1,70 @@
 "use client";
 
+import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent } from "@/src/components/ui/card";
+import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import { cn } from "@/src/lib/utils";
 import type { DashboardRow } from "@/src/types/dashboard";
+
+// SLAs do projeto NR-01, em dias úteis. Documentado em src/core/constants/pipefy.constants.ts
+// (DEFAULT_SLA_DAYS e NR1_SLA_DAYS). Refletimos aqui apenas para a tooltip do header.
+const SLA_REFERENCIA: Array<{ etapa: string; dias: string }> = [
+  { etapa: "Agendamento de visita externa", dias: "5 dias úteis" },
+  { etapa: "Agendamento AET fora do RJ", dias: "3 dias úteis" },
+  { etapa: "COPSOQ — coleta/quórum", dias: "10 dias úteis" },
+  { etapa: "Elaboração do laudo (AEP/AET)", dias: "15 dias úteis" },
+  { etapa: "Apresentação ao cliente", dias: "16 dias úteis" },
+  { etapa: "PGR — elaboração", dias: "5 dias úteis" },
+  { etapa: "PGR — apresentação", dias: "1 dia útil" },
+  { etapa: "Aprovação cliente (default)", dias: "5 dias úteis" },
+];
+
+type PrazoSort = "none" | "atrasoFirst" | "noPrazoFirst";
+
+// Heurística pra inferir o SLA esperado da fase atual quando o backend não preencheu
+// `slaAtualLimiteDias`. Cobre o caso de cards parados em "Agendamento de Visita" há 75
+// dias úteis sendo classificados como "No Prazo" pela ausência do limite computado.
+function inferSlaFromFase(fase: string | null): number | null {
+  if (!fase) return null;
+  const norm = fase
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "");
+  if (norm.includes("agendamento") || norm.includes("visita")) return NR1_SLA_DAYS.visita;
+  if (norm.includes("elaboracao")) return NR1_SLA_DAYS.elaboracao;
+  if (norm.includes("apresenta")) return NR1_SLA_DAYS.apresentacao;
+  if (norm.includes("pgr")) return NR1_SLA_DAYS.pgrElaboracao;
+  if (norm.includes("aprovacao")) return NR1_SLA_DAYS.pgrApresentacao;
+  if (norm.includes("aguardando relat")) return NR1_SLA_DAYS.copsoqResposta;
+  return null;
+}
+
+// Score menor = mais crítico (vai pro topo quando ordenando por "atraso primeiro").
+function prazoPriority(row: DashboardRow): number {
+  const travado = row.operational.situacao === "TRAVADO";
+  const slaEstourado =
+    row.nr1Milestones.slaAtualDias !== null &&
+    row.nr1Milestones.slaAtualLimiteDias !== null &&
+    row.nr1Milestones.slaAtualDias > row.nr1Milestones.slaAtualLimiteDias;
+  // Fallback: usa fase atual + aging quando o backend não preencheu slaAtualLimiteDias.
+  const slaInferido = inferSlaFromFase(row.faseAtual);
+  const heuristicaAtraso =
+    slaInferido !== null && row.agingDias !== null && row.agingDias > slaInferido;
+  if (travado && row.aepAtrasado) return 0;
+  if (row.aepAtrasado) return 1;
+  if (travado) return 2;
+  if (slaEstourado || heuristicaAtraso) return 3;
+  return 4;
+}
+
+function nextPrazoSort(current: PrazoSort): PrazoSort {
+  if (current === "none") return "atrasoFirst";
+  if (current === "atrasoFirst") return "noPrazoFirst";
+  return "none";
+}
 
 type DashboardGlobalStatusItem = {
   key: string;
@@ -38,20 +97,33 @@ export function DashboardTable({
 }: Props) {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [prazoSort, setPrazoSort] = useState<PrazoSort>("none");
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [rows.length, pageSize]);
+  }, [rows.length, pageSize, prazoSort]);
 
-  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const sortedRows = useMemo(() => {
+    if (prazoSort === "none") return rows;
+    const dir = prazoSort === "atrasoFirst" ? 1 : -1;
+    return [...rows].sort((a, b) => {
+      const pa = prazoPriority(a);
+      const pb = prazoPriority(b);
+      if (pa !== pb) return (pa - pb) * dir;
+      // Desempate: lead time maior aparece primeiro dentro do mesmo grupo (mais antigo no topo).
+      return b.leadTimeTotalDays - a.leadTimeTotalDays;
+    });
+  }, [rows, prazoSort]);
+
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
   const pageStartIndex = (safeCurrentPage - 1) * pageSize;
   const pageRows = useMemo(
-    () => rows.slice(pageStartIndex, pageStartIndex + pageSize),
-    [pageSize, pageStartIndex, rows],
+    () => sortedRows.slice(pageStartIndex, pageStartIndex + pageSize),
+    [pageSize, pageStartIndex, sortedRows],
   );
-  const visibleStart = rows.length === 0 ? 0 : pageStartIndex + 1;
-  const visibleEnd = Math.min(pageStartIndex + pageRows.length, rows.length);
+  const visibleStart = sortedRows.length === 0 ? 0 : pageStartIndex + 1;
+  const visibleEnd = Math.min(pageStartIndex + pageRows.length, sortedRows.length);
 
   const hasNr1Tag = (row: DashboardRow) => {
     return (row.etiqueta ?? "")
@@ -77,7 +149,60 @@ export function DashboardTable({
                 <th className="px-4 py-3">Empresa</th>
                 <th className="px-4 py-3">Status Global</th>
                 <th className="px-4 py-3">Quórum</th>
-                <th className="px-4 py-3">Prazo</th>
+                <th className="px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPrazoSort((current) => nextPrazoSort(current))}
+                      className="inline-flex items-center gap-1 text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:text-foreground"
+                      aria-label="Alternar ordenação por prazo"
+                      title="Clique para alternar: atrasos no topo, no prazo no topo, ou ordem original"
+                    >
+                      <span>Prazo</span>
+                      {prazoSort === "atrasoFirst" ? (
+                        <ArrowUp className="h-3 w-3" />
+                      ) : prazoSort === "noPrazoFirst" ? (
+                        <ArrowDown className="h-3 w-3" />
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 opacity-50" />
+                      )}
+                    </button>
+                    <span className="group relative inline-flex items-center">
+                      <button
+                        type="button"
+                        aria-label="Detalhes dos SLAs do projeto"
+                        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-border/80 bg-background/70 text-[10px] font-semibold text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                      >
+                        i
+                      </button>
+                      <span
+                        role="tooltip"
+                        className="pointer-events-none absolute right-0 top-full z-50 mt-2 w-80 rounded-md border border-border bg-popover p-3 text-left text-xs text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+                      >
+                        <span className="block font-semibold normal-case tracking-normal text-foreground">
+                          SLAs do projeto NR-01
+                        </span>
+                        <span className="mt-1 block normal-case tracking-normal text-muted-foreground">
+                          Tempos máximos esperados por etapa, em dias úteis. Quando o aging
+                          da fase atual excede esses limites, o card entra como{" "}
+                          <span className="font-medium text-foreground">Atraso</span>.
+                        </span>
+                        <ul className="mt-2 space-y-1 normal-case tracking-normal">
+                          {SLA_REFERENCIA.map((item) => (
+                            <li key={item.etapa} className="flex justify-between gap-2">
+                              <span className="text-foreground">{item.etapa}</span>
+                              <span className="whitespace-nowrap text-muted-foreground">{item.dias}</span>
+                            </li>
+                          ))}
+                        </ul>
+                        <span className="mt-2 block normal-case tracking-normal text-muted-foreground">
+                          Fonte: <span className="font-mono text-[11px]">src/core/constants/pipefy.constants.ts</span>{" "}
+                          (NR1_SLA_DAYS).
+                        </span>
+                      </span>
+                    </span>
+                  </div>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -190,7 +315,7 @@ export function DashboardTable({
         </div>
         <div className="flex flex-col gap-3 border-t border-border px-4 py-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
           <div>
-            Mostrando {visibleStart}-{visibleEnd} de {rows.length}
+            Mostrando {visibleStart}-{visibleEnd} de {sortedRows.length}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">

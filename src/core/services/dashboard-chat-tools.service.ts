@@ -77,9 +77,24 @@ function isFilterOp(value: unknown): value is FilterOp {
 function compareEq(actual: unknown, expected: unknown): boolean {
   if (actual === expected) return true;
   if (actual === null || actual === undefined) return expected === null || expected === undefined;
+  if (expected === null || expected === undefined) return false;
   if (typeof actual === "string" && typeof expected === "string") {
     return norm(actual) === norm(expected);
   }
+  // Cross-type: string ↔ number. O LLM frequentemente passa IDs (que são string
+  // no nosso schema) como números no JSON da tool call. Comparar por String() resolve
+  // sem afetar comparações legítimas — "5" e 5 são iguais para fins de filtro.
+  if (
+    (typeof actual === "string" && typeof expected === "number") ||
+    (typeof actual === "number" && typeof expected === "string")
+  ) {
+    return String(actual) === String(expected);
+  }
+  if (typeof actual === "boolean" && typeof expected === "boolean") {
+    return actual === expected;
+  }
+  // Boolean ↔ string ("true"/"false"/"sim"/"nao") raramente acontece; deixamos fora
+  // pra não esconder bugs reais.
   return false;
 }
 
@@ -218,6 +233,32 @@ function projectItem(item: Item, projecao?: string[]): Record<string, unknown> {
   return out;
 }
 
+// Quando o LLM filtra por valor que não existe (ex: "Tier 3" quando o banco tem "T3"),
+// retornamos os valores REAIS distintos do campo para o LLM corrigir a chamada
+// na próxima iteração. Defesa estrutural contra invenção de formato pelo modelo.
+function buildFilterSuggestion(
+  filtros: Filters | undefined,
+  source: Item[],
+): Record<string, string[]> | null {
+  if (!filtros) return null;
+  const stringFields: string[] = [];
+  for (const [campo, valor] of Object.entries(filtros)) {
+    if (typeof valor === "string" && valor.trim() !== "") stringFields.push(campo);
+  }
+  if (stringFields.length === 0) return null;
+  const out: Record<string, string[]> = {};
+  for (const campo of stringFields) {
+    const distintos = new Set<string>();
+    for (const item of source) {
+      const v = getField(item as unknown as Record<string, unknown>, campo);
+      if (typeof v === "string" && v.trim()) distintos.add(v.trim());
+      if (distintos.size >= 30) break;
+    }
+    if (distintos.size > 0) out[campo] = Array.from(distintos).slice(0, 15);
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
   const source: Item[] =
     params.origem === "pesquisas" ? snapshot.pesquisas : snapshot.demandas;
@@ -226,6 +267,11 @@ function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
   // Em modo groupBy, default um pouco maior pra distribuições caberem (ex: por fase),
   // mas ainda limitado pra evitar payloads monstro.
   const groupLimit = clampLimit(params.limit, 30, 100);
+
+  // Quando o filtro derrubou tudo, anexa os valores reais possíveis para o LLM
+  // ver e refazer a chamada. Custo desprezível em tokens; salva o usuário de respostas erradas.
+  const sugestao =
+    filtered.length === 0 && source.length > 0 ? buildFilterSuggestion(params.filtros, source) : null;
 
   const agruparPor = params.agruparPor
     ? Array.isArray(params.agruparPor)
@@ -262,6 +308,15 @@ function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
       totalGrupos: resultado.length,
       retornado: Math.min(resultado.length, groupLimit),
       grupos: resultado.slice(0, groupLimit),
+      ...(sugestao
+        ? {
+            sugestao: {
+              motivo:
+                "Filtros não casaram com nenhum item. Os valores listados em valoresReaisPorCampo são os que existem no painel — refaça a consulta usando um deles exatamente como aparece.",
+              valoresReaisPorCampo: sugestao,
+            },
+          }
+        : {}),
     };
   }
 
@@ -280,6 +335,15 @@ function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
       origem: params.origem,
       total: filtered.length,
       agregacaoGlobal: agg,
+      ...(sugestao
+        ? {
+            sugestao: {
+              motivo:
+                "Filtros não casaram com nenhum item. Use um dos valores listados em valoresReaisPorCampo.",
+              valoresReaisPorCampo: sugestao,
+            },
+          }
+        : {}),
     };
   }
 
@@ -297,6 +361,15 @@ function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
     total: filtered.length,
     retornado: Math.min(filtered.length, limit),
     itens: resultadoItens.slice(0, limit).map((item) => projectItem(item, projection)),
+    ...(sugestao
+      ? {
+          sugestao: {
+            motivo:
+              "Filtros não casaram com nenhum item. Refaça a consulta usando exatamente um dos valores em valoresReaisPorCampo.",
+            valoresReaisPorCampo: sugestao,
+          },
+        }
+      : {}),
   };
 }
 

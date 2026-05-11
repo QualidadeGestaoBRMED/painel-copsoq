@@ -4,8 +4,10 @@ import { cache } from "react";
 
 const PIPEFY_API_URL = "https://api.pipefy.com/graphql";
 
+// Token só pode vir de PIPEFY_TOKEN (server-side). Variáveis NEXT_PUBLIC_* são
+// embutidas no bundle do cliente pelo Next, então jamais devem carregar segredos.
 export const getPipefyToken = cache(() => {
-  return process.env.PIPEFY_TOKEN || process.env.NEXT_PUBLIC_PIPEFY_TOKEN || "";
+  return process.env.PIPEFY_TOKEN || "";
 });
 
 export async function runPipefyQuery(query: string, variables?: Record<string, unknown>) {

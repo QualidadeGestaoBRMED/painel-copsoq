@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { CHAT_TOOLS, executeChatTool } from "@/src/core/services/dashboard-chat-tools.service";
 import { classifyQuestion } from "@/src/core/services/chat-router.service";
+import { redactSnapshotForLLM } from "@/src/core/services/snapshot-redactor.service";
+import { checkRateLimit, cleanupExpiredBuckets } from "@/src/lib/rate-limit";
 import type { CompactSnapshot } from "@/src/core/services/dashboard-snapshot-compactor.service";
 
 export const runtime = "nodejs";
@@ -43,6 +45,9 @@ ESTRATÉGIA:
 - Decomponha em 1-3 chamadas de \`consultar\`.
 - Strings em filtros são case-insensitive sem acento. Match parcial: \`{ "$contains": "termo" }\`.
 - Para "há quanto tempo X em Y": consulte pesquisas filtrando faseAtual e leia tempoNaFaseAtualDias.
+- **NUNCA invente o formato de valores ao filtrar**. Se uma chamada anterior de \`agruparPor\` retornou \`{ tier: "T3", count: 7 }\`, o filtro de follow-up DEVE ser \`{ "tier": "T3" }\` — não \`"Tier 3"\` nem \`"3"\`. Reuse SEMPRE a string exata que veio no tool result. Os valores raw no painel podem ser abreviações ("T3", "AET") e não a versão humanizada que você apresentou ao usuário.
+- Se um filtro retornar 0 mas você esperava ver itens, **antes de concluir vazio** faça uma consulta exploratória (ex: \`listar 3 itens sem filtro de tier\` ou \`groupBy tier\`) para descobrir como o campo aparece de verdade, ou tente \`{ "$contains": "3" }\`.
+- Quando a tool \`consultar\` retorna 0 itens e há filtros aplicados, o resultado pode incluir um campo \`sugestao.valoresReaisPorCampo\` com os valores reais possíveis. **Use isso**: refaça a chamada com um dos valores listados em vez de teimar com o valor original.
 - Se contagem retornar 0/inesperada, chame \`diagnosticar_recorte\`:
    * Existe global mas não no filtrado → filtros escondem. Sugira ajustar.
    * Não existe nem global e snapshot >30min → snapshot pode estar desatualizado. Avise que você não consulta o Pipefy em tempo real.
@@ -52,6 +57,10 @@ const MAX_TOOL_LOOPS = 6;
 // Janela do histórico: balanço entre custo e contexto. Antes era 6, mas perguntas
 // de follow-up tipo "desses, qual...?" perdiam contexto. 16 cobre ~8 pares user/assistant.
 const MAX_HISTORY_MESSAGES = 16;
+
+// Rate limit por usuário: protege quota OpenAI contra abuso de uma sessão.
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX = 30;
 
 function badRequest(message: string) {
   return NextResponse.json({ error: message }, { status: 400 });
@@ -91,6 +100,29 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
+  // Rate limit por email da sessão. Aplicado antes de qualquer custo (parse, OpenAI).
+  const rateLimit = checkRateLimit(`chat:${session.user.email}`, {
+    windowMs: RATE_LIMIT_WINDOW_MS,
+    max: RATE_LIMIT_MAX,
+  });
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: `Você atingiu o limite de ${RATE_LIMIT_MAX} mensagens por minuto. Tente de novo em ${rateLimit.retryAfterSeconds}s.`,
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rateLimit.retryAfterSeconds),
+          "X-RateLimit-Limit": String(RATE_LIMIT_MAX),
+          "X-RateLimit-Reset": String(Math.floor(rateLimit.resetAtMs / 1000)),
+        },
+      },
+    );
+  }
+  // Limpa buckets velhos oportunisticamente (sem timer dedicado).
+  cleanupExpiredBuckets(RATE_LIMIT_WINDOW_MS);
+
   if (!process.env.OPENAI_API_KEY) {
     return NextResponse.json({ error: "OPENAI_API_KEY não configurada no servidor." }, { status: 500 });
   }
@@ -106,7 +138,10 @@ export async function POST(req: Request) {
   if (!messages || messages.length === 0) return badRequest("Mensagens inválidas.");
   if (!body.snapshot || typeof body.snapshot !== "object") return badRequest("Snapshot inválido.");
 
-  const snapshot = body.snapshot;
+  // Aplica redação de PII (se OPENAI_REDACT_PII=true) antes de qualquer tool ler.
+  // O snapshot que chega ao LLM e às tools nunca contém nomes completos de pessoas
+  // quando a flag está ligada.
+  const snapshot = redactSnapshotForLLM(body.snapshot);
   const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
   // Routing: classifica a última pergunta para escolher o modelo.
