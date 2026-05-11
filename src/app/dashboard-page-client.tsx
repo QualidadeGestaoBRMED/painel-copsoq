@@ -13,6 +13,7 @@ import { useDashboardCache } from "@/src/core/hooks/use-dashboard-cache";
 import type { PesquisaSnapshot } from "@/src/core/hooks/use-dashboard-cache";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
+import { computeJornadaStatus } from "@/src/core/services/jornada-status.service";
 import {
   buildAudit as buildAuditService,
   formatDays,
@@ -144,6 +145,11 @@ function buildTableGlobalStatusView({
   const demands = tree.demands;
   const current = currentFlowPhase(demands);
 
+  // Status binário da jornada (considera filhos vs pai e a fase do COPSOQ vinculado).
+  // Veja jornada-status.service.ts.
+  const jornadaRows = rows.filter((r) => r.rootCardId === row.rootCardId);
+  const jornada = computeJornadaStatus(jornadaRows, pesquisaItems);
+
   return {
     steps: [
       {
@@ -159,6 +165,8 @@ function buildTableGlobalStatusView({
     ],
     currentPhaseLabel: current?.label ?? row.faseAtual,
     currentPhaseDays: current ? current.days : row.agingDias,
+    statusJornada: jornada.status,
+    statusJornadaMotivo: jornada.motivo,
   };
 }
 
@@ -618,6 +626,7 @@ export default function Home() {
       pesquisaItems: pesquisaSnapshotFiltrado?.items ?? [],
     });
   }, [selected, filteredRows, pesquisaSnapshotFiltrado]);
+  const selectedGlobalStatus = selected ? tableGlobalStatusByRowId[selected.id] : null;
 
   const syncPercent =
     totals.filtered > 0 ? Math.min(100, Math.round((totals.detailed / totals.filtered) * 100)) : 0;
@@ -691,6 +700,7 @@ export default function Home() {
         auditError={auditError}
         formatDays={formatDays}
         flowTree={selectedFlowTree}
+        jornadaStatus={selectedGlobalStatus}
       />
 
       <DashboardChatSheet

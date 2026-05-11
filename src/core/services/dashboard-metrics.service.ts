@@ -352,18 +352,15 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
           ? "Há data de visita realizada ou relatório anexado que confirma a visita."
           : "Não há data de visita realizada nem confirmação por relatório anexado.";
       const laudoEmitido = row.nr1Milestones.laudoEmitido;
-      const atraso =
-        row.aepAtrasado ||
-        row.operational.situacao === "TRAVADO" ||
-        (row.nr1Milestones.slaAtualDias !== null &&
-          row.nr1Milestones.slaAtualLimiteDias !== null &&
-          row.nr1Milestones.slaAtualDias > row.nr1Milestones.slaAtualLimiteDias);
+      const slaEstourado =
+        row.nr1Milestones.slaAtualDias !== null &&
+        row.nr1Milestones.slaAtualLimiteDias !== null &&
+        row.nr1Milestones.slaAtualDias > row.nr1Milestones.slaAtualLimiteDias;
+      const atraso = row.aepAtrasado || slaEstourado;
       const statusPrazo: CompanyKpi["statusPrazo"] = atraso ? "Atraso" : "Em dia";
       const prazoMotivo = row.aepAtrasado
         ? "Prazo de entrega do relatório vencido sem laudo emitido."
-        : row.operational.situacao === "TRAVADO"
-          ? "Situação operacional travada."
-          : row.nr1Milestones.slaAtualDias !== null && row.nr1Milestones.slaAtualLimiteDias !== null
+        : row.nr1Milestones.slaAtualDias !== null && row.nr1Milestones.slaAtualLimiteDias !== null
             ? `Fase atual com ${row.nr1Milestones.slaAtualDias} de ${row.nr1Milestones.slaAtualLimiteDias} dias úteis de SLA.`
             : "Sem SLA aplicável para a fase atual.";
       return {

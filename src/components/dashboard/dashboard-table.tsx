@@ -9,55 +9,35 @@ import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import { cn } from "@/src/lib/utils";
 import type { DashboardRow } from "@/src/types/dashboard";
 
-// SLAs do projeto NR-01, em dias úteis. Documentado em src/core/constants/pipefy.constants.ts
-// (DEFAULT_SLA_DAYS e NR1_SLA_DAYS). Refletimos aqui apenas para a tooltip do header.
+type JornadaStatusValue = "Atrasado" | "Em dia";
+
+// SLAs do projeto NR-01, em dias úteis. Fonte única: src/core/constants/pipefy.constants.ts.
 const SLA_REFERENCIA: Array<{ etapa: string; dias: string }> = [
-  { etapa: "Agendamento de visita externa", dias: "5 dias úteis" },
-  { etapa: "Agendamento AET fora do RJ", dias: "3 dias úteis" },
-  { etapa: "COPSOQ — coleta/quórum", dias: "10 dias úteis" },
-  { etapa: "Elaboração do laudo (AEP/AET)", dias: "15 dias úteis" },
-  { etapa: "Apresentação ao cliente", dias: "16 dias úteis" },
-  { etapa: "PGR — elaboração", dias: "5 dias úteis" },
-  { etapa: "PGR — apresentação", dias: "1 dia útil" },
-  { etapa: "Aprovação cliente (default)", dias: "5 dias úteis" },
+  { etapa: "Agendamento de visita externa", dias: `${NR1_SLA_DAYS.visita} dias úteis` },
+  { etapa: "Agendamento AET fora do RJ", dias: `${NR1_SLA_DAYS.agendamentoAetForaRj} dias úteis` },
+  { etapa: "COPSOQ — coleta/quórum", dias: `${NR1_SLA_DAYS.copsoqResposta} dias úteis` },
+  { etapa: "Elaboração do laudo (AEP/AET)", dias: `${NR1_SLA_DAYS.elaboracao} dias úteis` },
+  { etapa: "Apresentação ao cliente", dias: `${NR1_SLA_DAYS.apresentacao} dias úteis` },
+  { etapa: "Aprovação cliente", dias: `${NR1_SLA_DAYS.aprovacaoCliente} dias úteis` },
+  { etapa: "PGR — elaboração", dias: `${NR1_SLA_DAYS.pgrElaboracao} dias úteis` },
+  { etapa: "PGR — apresentação", dias: `${NR1_SLA_DAYS.pgrApresentacao} dia útil` },
 ];
 
 type PrazoSort = "none" | "atrasoFirst" | "noPrazoFirst";
 
-// Heurística pra inferir o SLA esperado da fase atual quando o backend não preencheu
-// `slaAtualLimiteDias`. Cobre o caso de cards parados em "Agendamento de Visita" há 75
-// dias úteis sendo classificados como "No Prazo" pela ausência do limite computado.
-function inferSlaFromFase(fase: string | null): number | null {
-  if (!fase) return null;
-  const norm = fase
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
-  if (norm.includes("agendamento") || norm.includes("visita")) return NR1_SLA_DAYS.visita;
-  if (norm.includes("elaboracao")) return NR1_SLA_DAYS.elaboracao;
-  if (norm.includes("apresenta")) return NR1_SLA_DAYS.apresentacao;
-  if (norm.includes("pgr")) return NR1_SLA_DAYS.pgrElaboracao;
-  if (norm.includes("aprovacao")) return NR1_SLA_DAYS.pgrApresentacao;
-  if (norm.includes("aguardando relat")) return NR1_SLA_DAYS.copsoqResposta;
-  return null;
-}
-
-// Score menor = mais crítico (vai pro topo quando ordenando por "atraso primeiro").
-function prazoPriority(row: DashboardRow): number {
-  const travado = row.operational.situacao === "TRAVADO";
-  const slaEstourado =
-    row.nr1Milestones.slaAtualDias !== null &&
-    row.nr1Milestones.slaAtualLimiteDias !== null &&
-    row.nr1Milestones.slaAtualDias > row.nr1Milestones.slaAtualLimiteDias;
-  // Fallback: usa fase atual + aging quando o backend não preencheu slaAtualLimiteDias.
-  const slaInferido = inferSlaFromFase(row.faseAtual);
-  const heuristicaAtraso =
-    slaInferido !== null && row.agingDias !== null && row.agingDias > slaInferido;
-  if (travado && row.aepAtrasado) return 0;
-  if (row.aepAtrasado) return 1;
-  if (travado) return 2;
-  if (slaEstourado || heuristicaAtraso) return 3;
-  return 4;
+// Score menor = mais crítico. Usa o status já calculado da jornada (que considera
+// filhos vs pai). Fallback pra critérios da row quando o globalStatus não existir.
+function statusPriority(
+  row: DashboardRow,
+  globalStatus: DashboardGlobalStatusView | undefined,
+): number {
+  if (globalStatus) {
+    return globalStatus.statusJornada === "Atrasado" ? 0 : 1;
+  }
+  // Fallback: avalia só a row se faltou globalStatus (raro).
+  if (row.aepAtrasado) return 0;
+  if (row.operational.situacao === "TRAVADO") return 0;
+  return 1;
 }
 
 function nextPrazoSort(current: PrazoSort): PrazoSort {
@@ -76,6 +56,10 @@ export type DashboardGlobalStatusView = {
   steps: DashboardGlobalStatusItem[];
   currentPhaseLabel: string | null;
   currentPhaseDays: number | null;
+  // Status binário da jornada (considera filhos quando existem; pai parado em
+  // agendamento enquanto filho corre não conta como atraso).
+  statusJornada: JornadaStatusValue;
+  statusJornadaMotivo: string;
 };
 
 type Props = {
@@ -107,13 +91,13 @@ export function DashboardTable({
     if (prazoSort === "none") return rows;
     const dir = prazoSort === "atrasoFirst" ? 1 : -1;
     return [...rows].sort((a, b) => {
-      const pa = prazoPriority(a);
-      const pb = prazoPriority(b);
+      const pa = statusPriority(a, globalStatusByRowId[a.id]);
+      const pb = statusPriority(b, globalStatusByRowId[b.id]);
       if (pa !== pb) return (pa - pb) * dir;
       // Desempate: lead time maior aparece primeiro dentro do mesmo grupo (mais antigo no topo).
       return b.leadTimeTotalDays - a.leadTimeTotalDays;
     });
-  }, [rows, prazoSort]);
+  }, [rows, prazoSort, globalStatusByRowId]);
 
   const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -155,10 +139,10 @@ export function DashboardTable({
                       type="button"
                       onClick={() => setPrazoSort((current) => nextPrazoSort(current))}
                       className="inline-flex items-center gap-1 text-xs uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:text-foreground"
-                      aria-label="Alternar ordenação por prazo"
-                      title="Clique para alternar: atrasos no topo, no prazo no topo, ou ordem original"
+                      aria-label="Alternar ordenação por status"
+                      title="Clique para alternar: atrasos no topo, em dia no topo, ou ordem original"
                     >
-                      <span>Prazo</span>
+                      <span>Status</span>
                       {prazoSort === "atrasoFirst" ? (
                         <ArrowUp className="h-3 w-3" />
                       ) : prazoSort === "noPrazoFirst" ? (
@@ -180,12 +164,13 @@ export function DashboardTable({
                         className="pointer-events-none absolute right-0 top-full z-50 mt-2 w-80 rounded-md border border-border bg-popover p-3 text-left text-xs text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
                       >
                         <span className="block font-semibold normal-case tracking-normal text-foreground">
-                          SLAs do projeto NR-01
+                          Status da jornada
                         </span>
                         <span className="mt-1 block normal-case tracking-normal text-muted-foreground">
-                          Tempos máximos esperados por etapa, em dias úteis. Quando o aging
-                          da fase atual excede esses limites, o card entra como{" "}
-                          <span className="font-medium text-foreground">Atraso</span>.
+                          Avaliamos os <span className="font-medium text-foreground">filhos</span> da jornada (AEP/AET/RDT). O card pai parado em
+                          uma fase enquanto o filho corre <span className="font-medium text-foreground">não</span> entra como atraso. Marcamos
+                          como <span className="font-medium text-foreground">Atrasado</span> se algum filho tem prazo do
+                          relatório vencido ou se o tempo na fase atual excede o SLA abaixo.
                         </span>
                         <ul className="mt-2 space-y-1 normal-case tracking-normal">
                           {SLA_REFERENCIA.map((item) => (
@@ -297,14 +282,26 @@ export function DashboardTable({
                       </p>
                     </td>
                     <td className="px-4 py-3 align-top">
-                      <span
-                        className={cn(
-                          "inline-flex rounded-md px-2 py-1 text-xs",
-                          row.operational.situacao === "TRAVADO" ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary",
-                        )}
-                      >
-                        {row.operational.statusSaude}
-                      </span>
+                      {(() => {
+                        const status: JornadaStatusValue =
+                          globalStatus?.statusJornada ??
+                          (row.aepAtrasado || row.operational.situacao === "TRAVADO" ? "Atrasado" : "Em dia");
+                        return (
+                          <>
+                            <span
+                              className={cn(
+                                "inline-flex rounded-md px-2 py-1 text-xs",
+                                status === "Atrasado"
+                                  ? "bg-destructive/10 text-destructive"
+                                  : "bg-primary/10 text-primary",
+                              )}
+                              title={status}
+                            >
+                              {status}
+                            </span>
+                          </>
+                        );
+                      })()}
                       <p className="mt-2 text-xs text-muted-foreground">Lead Time: {row.leadTimeTotalDays} dias</p>
                     </td>
                   </tr>

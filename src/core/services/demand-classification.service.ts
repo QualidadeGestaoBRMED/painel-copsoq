@@ -17,10 +17,7 @@ const AET_FIELD_IDS = new Set([
 ]);
 
 const AEP_FIELD_IDS = new Set(["laudo_copsoq_aep", "confirmar_cria_o_de_card_aep"]);
-const PSIC_FIELD_IDS = new Set([
-  "laudo_copsoq_mapeamento_psicossocial",
-  "servi_o_solicitado_mapeamento_psicossocial_nr1",
-]);
+const PSIC_SERVICE_FIELD_ID = "servi_o_solicitado_mapeamento_psicossocial_nr1";
 const RDT_FIELD_IDS = new Set(["servi_o_solicitado_rdt", "confirmar_cria_o_de_card_rdt"]);
 const PGR_FIELD_IDS = new Set(["servi_o_solicitado_pgr", "confirmar_cria_o_de_card_pgr"]);
 const SERVICE_FIELD_IDS = new Set([
@@ -65,9 +62,22 @@ function isFilled(value: Primitive | string | undefined) {
   return value !== undefined && value !== null && String(value).trim() !== "";
 }
 
+function normalizeLoose(value: Primitive | string | undefined) {
+  return normalizeClassText(value).replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function isExplicitPsicServiceField(item: FieldLike) {
+  const id = normalizeClassText(item.field?.id);
+  const label = normalizeLoose(item.field?.label);
+  const value = normalizeLoose(item.report_value);
+  const isServiceField =
+    id === PSIC_SERVICE_FIELD_ID || label === "servico solicitado mapeamento psicossocial nr1";
+
+  return isServiceField && value === "mapeamento psicossocial nr1";
+}
+
 function classifyText(source: string): PesquisaTipo | null {
   const normalized = normalizeClassText(source);
-  const hasPsic = normalized.includes("mapeamento") || normalized.includes("psicossocial");
   const hasAet =
     hasToken(normalized, "aet") ||
     hasToken(normalized, "ats") ||
@@ -75,7 +85,6 @@ function classifyText(source: string): PesquisaTipo | null {
   const hasAep = hasToken(normalized, "aep") || normalized.includes("analise ergonomica preliminar");
 
   if (hasAet && !hasAep) return "AET";
-  if (hasPsic && !hasAet) return "PSICOSSOCIAL";
   if (hasAep && !hasAet) return "AEP";
   return null;
 }
@@ -97,7 +106,6 @@ function classifyServiceText(source: string) {
   if (hasAep) appendDemand(demands, "AEP");
   if (hasAet) appendDemand(demands, "AET");
   if (hasToken(normalized, "rdt") || hasToken(normalized, "erd")) appendDemand(demands, "RDT");
-  if (normalized.includes("mapeamento") || normalized.includes("psicossocial")) appendDemand(demands, "MAPEAMENTO PSIC.");
   if (hasToken(normalized, "pgr")) appendDemand(demands, "PGR");
 
   return Array.from(demands).sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b));
@@ -123,18 +131,16 @@ function classifyFields(fields: FieldLike[]) {
 
     if (AET_FIELD_IDS.has(id)) hasAet = true;
     if (AEP_FIELD_IDS.has(id)) hasAep = true;
-    if (PSIC_FIELD_IDS.has(id)) hasPsic = true;
+    if (isExplicitPsicServiceField(item)) hasPsic = true;
 
     const labelOrId = `${id} ${label}`;
     const labelHasBoth = labelOrId.includes("aep") && labelOrId.includes("aet");
     if (!labelHasBoth && (hasToken(labelOrId, "aet") || hasToken(labelOrId, "ats"))) hasAet = true;
     if (!labelHasBoth && hasToken(labelOrId, "aep")) hasAep = true;
-    if (labelOrId.includes("mapeamento") || labelOrId.includes("psicossocial")) hasPsic = true;
 
     const valueType = classifyText(value);
     if (valueType === "AET") hasAet = true;
     if (valueType === "AEP") hasAep = true;
-    if (valueType === "PSICOSSOCIAL") hasPsic = true;
   });
 
   if (hasAet) return "AET" as const;
@@ -183,8 +189,13 @@ export function resolveServicePlanFromRootCard(card: { title: string; fields?: F
     if (!isFilled(item.report_value)) return;
 
     const id = normalizeClassText(item.field?.id);
-    const label = normalizeClassText(item.field?.label);
     const value = normalizeClassText(item.report_value);
+    if (isExplicitPsicServiceField(item)) {
+      appendDemand(serviceDemandSet, "MAPEAMENTO PSIC.");
+      source = `campo:${PSIC_SERVICE_FIELD_ID}`;
+      return;
+    }
+
     if (SERVICE_FIELD_IDS.has(id)) {
       const valueDemands = classifyServiceText(value);
       valueDemands.forEach((demand) => appendDemand(serviceDemandSet, demand));
@@ -198,10 +209,6 @@ export function resolveServicePlanFromRootCard(card: { title: string; fields?: F
     }
     if (PGR_FIELD_IDS.has(id)) {
       appendDemand(serviceDemandSet, "PGR");
-      source = `campo:${id}`;
-    }
-    if (PSIC_FIELD_IDS.has(id)) {
-      appendDemand(serviceDemandSet, "MAPEAMENTO PSIC.");
       source = `campo:${id}`;
     }
     if (AET_FIELD_IDS.has(id)) {

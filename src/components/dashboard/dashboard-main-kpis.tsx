@@ -462,7 +462,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                   <KpiInfoTooltip
                     title="Composição dos últimos 6 meses"
                     description="Lista os cards avô que entram nos gráficos de iniciados/completos e no volume por tipo de demanda."
-                    formula="Uma linha por card avô e evento. Iniciado usa a primeira data entre dataInicioFluxo/dataSolicitacao. Completo usa dataFinalizacaoCliente. Serviço vem do tipoDemanda da jornada; se não houver, usa serviceDemandTypes do card avô. Mapeamento Psic. é inferido por campos/textos com mapeamento ou psicossocial."
+                    formula="Uma linha por card avô e evento. Iniciado usa a primeira data entre dataInicioFluxo/dataSolicitacao. Completo usa dataFinalizacaoCliente. Serviço vem do tipoDemanda da jornada; se não houver, usa serviceDemandTypes do card avô. Mapeamento Psic. só entra quando o campo oficial Serviço Solicitado - Mapeamento Psicossocial (NR1) vem com valor Mapeamento Psicossocial (NR1)."
                     dataSource="Cards do Roadmap NR-01 no Pipefy"
                     emptyState="Quando não houver cards no recorte, a lista fica vazia."
                   />

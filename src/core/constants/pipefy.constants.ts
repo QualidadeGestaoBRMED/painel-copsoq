@@ -21,6 +21,7 @@ export const NR1_SLA_DAYS = {
   copsoqResposta: 10,
   elaboracao: 15,
   apresentacao: 16,
+  aprovacaoCliente: 5,
   pgrElaboracao: 5,
   pgrApresentacao: 1,
 } as const;

@@ -86,7 +86,53 @@ function ApplicabilityValue({
 const phaseFormula =
   "Agrupa a fase atual do Pipefy por palavras-chave: formulário/solicitação, análise contratual, triagem, agendamento/visita, aguardando relatórios, elaboração, controle de qualidade, retorno/pendência/cliente, arquivo e finalizado. O restante aparece como Outras.";
 
-const prazoFormula = `Atraso quando prazo do relatório venceu sem laudo, situação operacional está travada ou fase atual excedeu o SLA. SLAs: visita ${NR1_SLA_DAYS.visita} dias úteis; elaboração ${NR1_SLA_DAYS.elaboracao}; apresentação ${NR1_SLA_DAYS.apresentacao}; PGR ${NR1_SLA_DAYS.pgrElaboracao}. COPSOQ não compõe SLA.`;
+const prazoFormula = `Atraso quando prazo do relatório venceu sem laudo ou a fase atual excedeu o SLA. SLAs: visita ${NR1_SLA_DAYS.visita} dias úteis; elaboração ${NR1_SLA_DAYS.elaboracao}; apresentação ${NR1_SLA_DAYS.apresentacao}; aprovação cliente ${NR1_SLA_DAYS.aprovacaoCliente}; PGR ${NR1_SLA_DAYS.pgrElaboracao}.`;
+const SLA_REFERENCIA: Array<{ etapa: string; dias: string }> = [
+  { etapa: "Agendamento de visita externa", dias: `${NR1_SLA_DAYS.visita} dias úteis` },
+  { etapa: "Agendamento AET fora do RJ", dias: `${NR1_SLA_DAYS.agendamentoAetForaRj} dias úteis` },
+  { etapa: "COPSOQ — coleta/quórum", dias: `${NR1_SLA_DAYS.copsoqResposta} dias úteis` },
+  { etapa: "Elaboração do laudo (AEP/AET)", dias: `${NR1_SLA_DAYS.elaboracao} dias úteis` },
+  { etapa: "Apresentação ao cliente", dias: `${NR1_SLA_DAYS.apresentacao} dias úteis` },
+  { etapa: "Aprovação cliente", dias: `${NR1_SLA_DAYS.aprovacaoCliente} dias úteis` },
+  { etapa: "PGR — elaboração", dias: `${NR1_SLA_DAYS.pgrElaboracao} dias úteis` },
+  { etapa: "PGR — apresentação", dias: `${NR1_SLA_DAYS.pgrApresentacao} dia útil` },
+];
+
+function PrazoSlaInfo() {
+  return (
+    <span className="group relative inline-flex items-center">
+      <button
+        type="button"
+        aria-label="Detalhes dos SLAs do projeto"
+        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-primary/60 bg-background/70 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        i
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute right-0 top-full z-50 mt-2 w-80 rounded-md border border-border bg-popover p-3 text-left text-xs text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+      >
+        <span className="block font-semibold normal-case tracking-normal text-foreground">SLAs do projeto NR-01</span>
+        <span className="mt-1 block normal-case tracking-normal text-muted-foreground">
+          Tempos máximos esperados por etapa, em dias úteis. Quando o aging da fase atual excede esses
+          limites, o card entra como Atraso. Pendência operacional dentro do SLA continua Em dia.
+        </span>
+        <ul className="mt-2 space-y-1 normal-case tracking-normal">
+          {SLA_REFERENCIA.map((item) => (
+            <li key={item.etapa} className="flex justify-between gap-2">
+              <span className="text-foreground">{item.etapa}</span>
+              <span className="whitespace-nowrap text-muted-foreground">{item.dias}</span>
+            </li>
+          ))}
+        </ul>
+        <span className="mt-2 block normal-case tracking-normal text-muted-foreground">
+          Fonte: <span className="font-mono text-[11px]">src/core/constants/pipefy.constants.ts</span>{" "}
+          (NR1_SLA_DAYS).
+        </span>
+      </span>
+    </span>
+  );
+}
 
 export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
   return (
@@ -219,11 +265,7 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
                   <th className="px-2 py-2">
                     <span className="inline-flex items-center gap-1">
                       Prazo
-                      <Sheet2Info
-                        title="Prazo"
-                        description="Classifica a jornada como Em dia ou Atraso conforme prazo do relatório, situação operacional e SLA aplicável à etapa atual."
-                        formula={prazoFormula}
-                      />
+                      <PrazoSlaInfo />
                     </span>
                   </th>
                 </tr>

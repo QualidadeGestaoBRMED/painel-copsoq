@@ -410,7 +410,7 @@ function classifyHealth({
   if (fase.includes("aguardando relatorio") && quorumAtingido === false && !relatorioAepDone) {
     return { statusSaude: "Gargalo de Pesquisa" as const, situacao: "TRAVADO" as const };
   }
-  if (fase.includes("aprovacao") && (agingDias ?? 0) > DEFAULT_SLA_DAYS) {
+  if (fase.includes("aprovacao") && (agingDias ?? 0) > NR1_SLA_DAYS.aprovacaoCliente) {
     return { statusSaude: "Aguardando Aprovação Cliente" as const, situacao: "TRAVADO" as const };
   }
   return { statusSaude: "No Prazo" as const, situacao: "SAUDAVEL" as const };

@@ -15,7 +15,7 @@ function avgNumbers(values: Array<number | null | undefined>) {
 }
 
 // SLAs e tempos de laudo são lidos em dias úteis.
-function diffBusinessDays(startValue: string | null | undefined, endValue: string | null | undefined) {
+export function diffBusinessDays(startValue: string | null | undefined, endValue: string | null | undefined) {
   if (!startValue || !endValue) return null;
   const startDate = new Date(startValue);
   const endDate = new Date(endValue);

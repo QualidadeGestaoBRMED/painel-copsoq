@@ -30,6 +30,12 @@ type Props = {
   auditError: string | null;
   formatDays: (value: number | null) => string;
   flowTree: Nr1FlowTree | null;
+  jornadaStatus?: JornadaStatusSummary | null;
+};
+
+type JornadaStatusSummary = {
+  statusJornada: "Atrasado" | "Em dia";
+  statusJornadaMotivo: string;
 };
 
 function statusLabel(status: FlowStageStatus) {
@@ -49,6 +55,36 @@ function badgeVariant(status: FlowStageStatus, blocked = false): "default" | "se
   if (status === "done") return "default";
   if (status === "current") return "secondary";
   return "muted";
+}
+
+function normalizeMatchText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function splitJornadaReasons(motivo: string | null | undefined) {
+  return String(motivo ?? "")
+    .split(" · ")
+    .map((reason) => reason.trim())
+    .filter(Boolean);
+}
+
+function delayReasonsForDemand(demand: Nr1FlowDemand, motivo: string | null | undefined) {
+  const demandKeys = new Set([demand.type, demand.label].map(normalizeMatchText));
+  return splitJornadaReasons(motivo).filter((reason) => {
+    const prefix = reason.split(":")[0]?.trim();
+    if (!prefix) return false;
+    return demandKeys.has(normalizeMatchText(prefix));
+  });
+}
+
+function formatDelayReason(reason: string) {
+  const separatorIndex = reason.indexOf(":");
+  return separatorIndex >= 0 ? reason.slice(separatorIndex + 1).trim() : reason;
 }
 
 // COPSOQ "bloqueando" deve refletir DEMORA além do SLA da fase atual — não
@@ -234,6 +270,7 @@ export function DashboardDetailsModal({
   auditError,
   formatDays,
   flowTree,
+  jornadaStatus,
 }: Props) {
   const slaExceeded =
     selected?.nr1Milestones.slaAtualDias !== null &&
@@ -359,9 +396,11 @@ export function DashboardDetailsModal({
               <Accordion key={selected.id} className="space-y-3">
                 {(flowTree?.demands ?? []).map((demand, index) => {
                   const blocked = isCopsoqBlocking(demand);
+                  const delayReasons = delayReasonsForDemand(demand, jornadaStatus?.statusJornadaMotivo);
+                  const delayed = delayReasons.length > 0;
                   return (
                     <AccordionItem key={demand.type} value={demand.type} disabled={demand.status === "pending" && !demand.planned}>
-                      <Card className={cn("overflow-hidden rounded-md shadow-none", blocked && "border-l-4 border-l-destructive")}>
+                      <Card className={cn("overflow-hidden rounded-md shadow-none", (blocked || delayed) && "border-l-4 border-l-destructive")}>
                         <CardHeader className="bg-background p-3">
                           <AccordionTrigger>
                             <div className="min-w-0 space-y-1">
@@ -374,6 +413,7 @@ export function DashboardDetailsModal({
                                 <Badge variant={badgeVariant(demand.status, blocked)}>
                                   {blocked ? "COPSOQ bloqueando" : statusLabel(demand.status)}
                                 </Badge>
+                                {delayed ? <Badge variant="destructive">atrasado</Badge> : null}
                                 {demand.planned ? <Badge variant="outline">previsto no serviço</Badge> : <Badge variant="muted">evidência</Badge>}
                               </div>
                               <CardDescription className="text-xs">{demandSummary(demand)}</CardDescription>
@@ -381,7 +421,17 @@ export function DashboardDetailsModal({
                           </AccordionTrigger>
                         </CardHeader>
                         <AccordionContent className="px-3 pb-3 pt-0">
-                          {blocked ? (
+                          {delayed ? (
+                            <Alert variant="destructive" className="mb-3">
+                              <AlertTitle>{demand.status === "done" ? "Concluído com atraso" : "Atrasado"}</AlertTitle>
+                              <AlertDescription className="space-y-1">
+                                {delayReasons.map((reason) => (
+                                  <p key={reason}>{formatDelayReason(reason)}</p>
+                                ))}
+                                {blocked ? <Progress className="mt-2" value={quorum.value} /> : null}
+                              </AlertDescription>
+                            </Alert>
+                          ) : blocked ? (
                             <Alert variant="destructive" className="mb-3">
                               <AlertTitle>Atenção neste ramo</AlertTitle>
                               <AlertDescription>
