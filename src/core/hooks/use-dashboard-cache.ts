@@ -2,7 +2,7 @@
 
 import { useCallback } from "react";
 
-import type { DashboardRow, PesquisaSnapshotPayload } from "@/src/types/dashboard";
+import type { DashboardRow, DashboardSyncState, PesquisaSnapshotPayload } from "@/src/types/dashboard";
 
 const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v13";
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
@@ -36,6 +36,7 @@ type DashboardCachePayload = {
   rows: DashboardRow[];
   totals: DashboardTotals;
   pesquisaSnapshot: PesquisaSnapshot | null;
+  syncState?: DashboardSyncState | null;
 };
 
 type FreshDashboardCache = DashboardCachePayload & { ageLabel: string };

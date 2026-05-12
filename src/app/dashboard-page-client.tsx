@@ -9,8 +9,6 @@ import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
 import { DashboardTable, type DashboardGlobalStatusView } from "@/src/components/dashboard/dashboard-table";
 import { DashboardChatSheet } from "@/src/components/chat/dashboard-chat-sheet";
 import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
-import { useDashboardCache } from "@/src/core/hooks/use-dashboard-cache";
-import type { PesquisaSnapshot } from "@/src/core/hooks/use-dashboard-cache";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
 import { computeJornadaStatus } from "@/src/core/services/jornada-status.service";
@@ -22,16 +20,33 @@ import {
 } from "@/src/core/services/pipefy-row.service";
 import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
-import type { AuditData, ConnectionStatus, DashboardRow, FlowStageStatus, Nr1FlowDemand } from "@/src/types/dashboard";
+import type {
+  AuditData,
+  ConnectionStatus,
+  DashboardRow,
+  DashboardSyncState,
+  FlowStageStatus,
+  Nr1FlowDemand,
+  PesquisaSnapshotPayload,
+} from "@/src/types/dashboard";
 
 type DashboardTotals = { scanned: number; filtered: number; detailed: number };
 const AUTO_SYNC_INTERVAL_MS = 10 * 60 * 1000;
+type PesquisaSnapshot = PesquisaSnapshotPayload;
+
+declare global {
+  interface Window {
+    forcarAtualizacaoDashboard?: () => void;
+    forcarPrimeiroSyncDashboard?: () => void;
+  }
+}
 
 // Snapshot completo salvo no banco. Ele evita uma varredura pesada no Pipefy a cada abertura do painel.
 type PersistedDashboardCache = {
   rows: DashboardRow[];
   totals: DashboardTotals;
   pesquisaSnapshot: PesquisaSnapshot | null;
+  syncState?: DashboardSyncState | null;
   updatedAt: string;
 };
 
@@ -183,12 +198,17 @@ async function savePersistedDashboardCache(payload: {
   rows: DashboardRow[];
   totals: DashboardTotals;
   pesquisaSnapshot: PesquisaSnapshot | null;
+  syncState?: DashboardSyncState | null;
 }) {
-  await fetch("/api/dashboard-cache", {
+  const response = await fetch("/api/dashboard-cache", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
-  }).catch(() => null);
+  });
+  if (!response.ok) {
+    const errorPayload = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(errorPayload?.error ?? `Falha ao salvar snapshot (${response.status}).`);
+  }
 }
 
 // Reserva a atualização automática para uma única sessão. Isso reduz corrida entre abas e ajuda contra 429.
@@ -205,12 +225,13 @@ async function claimPersistedDashboardRefresh() {
 export default function Home() {
   // runRef cancela callbacks antigos quando uma nova carga começa.
   const runRef = useRef(0);
+  const syncStateRef = useRef<DashboardSyncState | null>(null);
   // Guarda a última tentativa para evitar loop agressivo quando o Pipefy falha.
   const lastAutoSyncAttemptRef = useRef(0);
-  const { getFreshCache, saveCache } = useDashboardCache();
 
   // Dados principais já prontos para tabela, KPIs e modal.
   const [rows, setRows] = useState<DashboardRow[]>([]);
+  const rowsRef = useRef<DashboardRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
   const [initialBootLoading, setInitialBootLoading] = useState(true);
@@ -236,6 +257,10 @@ export default function Home() {
   const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
   const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
   const [chatOpen, setChatOpen] = useState(false);
+
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
 
   // Mantém a splash só no boot inicial; depois o painel atualiza sem bloquear a tela inteira.
   useEffect(() => {
@@ -436,9 +461,12 @@ export default function Home() {
   );
 
   // Fluxo de carga: banco primeiro, cache local como contingência, Pipefy só quando precisa atualizar.
-  const loadDashboard = useCallback(async (options?: { force?: boolean; background?: boolean }) => {
+  const loadDashboard = useCallback(async (options?: { force?: boolean; background?: boolean; ignoreLock?: boolean; forceArchiveSeed?: boolean }) => {
     const forceSync = options?.force === true;
     const backgroundSync = options?.background === true;
+    const ignoreLock = options?.ignoreLock === true;
+    const forceArchiveSeed = options?.forceArchiveSeed === true;
+    const persistedAtSyncStart = forceSync ? await fetchPersistedDashboardCache().catch(() => null) : null;
 
     // Abertura normal: usa Neon como fonte compartilhada entre usuários/sessões.
     if (!forceSync) {
@@ -449,31 +477,11 @@ export default function Home() {
         setPesquisaSnapshot(persisted.pesquisaSnapshot);
         setTotals(persisted.totals);
         setAuditByCard({});
+        syncStateRef.current = persisted.syncState ?? null;
         setLastUpdatedAt(persisted.updatedAt);
         setConnection({
           status: "connected",
           message: "Dados carregados do banco. Atualização automática ativa.",
-        });
-        saveCache({
-          rows: normalizedRows,
-          totals: persisted.totals,
-          pesquisaSnapshot: persisted.pesquisaSnapshot,
-        });
-        setLoading(false);
-        return;
-      }
-
-      // Fallback local para continuar operando caso o banco esteja indisponível.
-      const cached = getFreshCache();
-      if (cached) {
-        setRows(cached.rows.map(normalizeRowDisplay));
-        setPesquisaSnapshot(cached.pesquisaSnapshot);
-        setTotals(cached.totals);
-        setAuditByCard({});
-        setLastUpdatedAt(new Date(cached.savedAt).toISOString());
-        setConnection({
-          status: "degraded",
-          message: `Dados em cache local (${cached.ageLabel}). A próxima atualização será automática.`,
         });
         setLoading(false);
         return;
@@ -485,7 +493,7 @@ export default function Home() {
     lastAutoSyncAttemptRef.current = Date.now();
 
     // Em background, só uma sessão deve bater no Pipefy. As demais seguem com o snapshot salvo.
-    if (backgroundSync) {
+    if (backgroundSync && !ignoreLock) {
       const claimed = await claimPersistedDashboardRefresh();
       if (!claimed) {
         const persisted = await fetchPersistedDashboardCache().catch(() => null);
@@ -494,12 +502,8 @@ export default function Home() {
           setRows(normalizedRows);
           setPesquisaSnapshot(persisted.pesquisaSnapshot);
           setTotals(persisted.totals);
+          syncStateRef.current = persisted.syncState ?? null;
           setLastUpdatedAt(persisted.updatedAt);
-          saveCache({
-            rows: normalizedRows,
-            totals: persisted.totals,
-            pesquisaSnapshot: persisted.pesquisaSnapshot,
-          });
         }
         setLoading(false);
         setConnection({
@@ -513,6 +517,7 @@ export default function Home() {
     const collectedRows: DashboardRow[] = [];
     let collectedTotals = { scanned: 0, filtered: 0, detailed: 0 };
     let collectedPesquisaSnapshot: PesquisaSnapshot | null = null;
+    let collectedSyncState: DashboardSyncState | null = syncStateRef.current;
     let syncSucceeded = false;
 
     // Carga manual/inicial limpa a tela; atualização de fundo preserva a tela até terminar.
@@ -531,6 +536,14 @@ export default function Home() {
     }
 
     try {
+      const knownRoadmapCardIds = Array.from(
+        new Set(
+          [
+            ...rowsRef.current,
+            ...(persistedAtSyncStart?.rows ?? []),
+          ].flatMap((row) => [row.rootCardId, row.executionCardId]).filter(Boolean),
+        ),
+      );
       await syncDashboardUseCase({
         shouldStop: () => runRef.current !== runId,
         onConnection: (status, message) => {
@@ -548,12 +561,21 @@ export default function Home() {
           collectedRows.push(normalizedRow);
           if (!backgroundSync) setRows((prev) => [...prev, normalizedRow]);
         },
-        onCardError: () => undefined,
+        onCardError: (cardId, message) => {
+          console.warn(`[dashboard-sync] card ${cardId}: ${message}`);
+        },
         onPesquisaSnapshot: (snapshot) => {
           if (runRef.current !== runId) return;
           collectedPesquisaSnapshot = snapshot;
           if (!backgroundSync) setPesquisaSnapshot(snapshot);
         },
+        onSyncState: (state) => {
+          if (runRef.current !== runId) return;
+          collectedSyncState = state;
+        },
+        previousSyncState: syncStateRef.current ?? persistedAtSyncStart?.syncState ?? null,
+        knownRoadmapCardIds,
+        forceArchiveSeed,
       });
       syncSucceeded = true;
     } catch (error) {
@@ -575,26 +597,48 @@ export default function Home() {
             rows: collectedRows,
             totals: collectedTotals,
             pesquisaSnapshot: collectedPesquisaSnapshot,
+            syncState: collectedSyncState,
           };
           setRows(collectedRows);
           setTotals(collectedTotals);
           setPesquisaSnapshot(collectedPesquisaSnapshot);
           setAuditByCard({});
+          syncStateRef.current = collectedSyncState;
           setLastUpdatedAt(updatedAt);
           setConnection({
             status: "connected",
             message: backgroundSync ? "Atualização automática concluída." : "Dados atualizados com sucesso.",
           });
-          saveCache(payload);
-          void savePersistedDashboardCache(payload);
+          void savePersistedDashboardCache(payload).catch((error) => {
+            console.error("[dashboard-cache] falha ao salvar snapshot", error);
+            setConnection({
+              status: "degraded",
+              message: error instanceof Error ? error.message : "Falha ao salvar snapshot no banco.",
+            });
+          });
         }
       }
     }
-  }, [getFreshCache, saveCache]);
+  }, []);
 
   // Primeira carga da página.
   useEffect(() => {
     void loadDashboard();
+  }, [loadDashboard]);
+
+  // Atalho operacional para forçar o refresh incremental pelo console sem apagar snapshot.
+  useEffect(() => {
+    window.forcarAtualizacaoDashboard = () => {
+      void loadDashboard({ force: true, background: true, ignoreLock: true });
+    };
+    window.forcarPrimeiroSyncDashboard = () => {
+      void loadDashboard({ force: true, background: true, ignoreLock: true, forceArchiveSeed: true });
+    };
+
+    return () => {
+      delete window.forcarAtualizacaoDashboard;
+      delete window.forcarPrimeiroSyncDashboard;
+    };
   }, [loadDashboard]);
 
   // Agenda a próxima atualização. A tela fica utilizável enquanto o Pipefy é consultado.

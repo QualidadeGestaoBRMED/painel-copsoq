@@ -5,15 +5,12 @@ import { useTransition } from "react";
 
 import { signOutAction } from "@/src/app/auth-actions";
 import { Button } from "@/src/components/ui/button";
-import { clearDashboardLocalCache } from "@/src/core/hooks/use-dashboard-cache";
 
-// Botão de logout: limpa o cache do dashboard no localStorage antes de
-// disparar a server action que invalida a sessão NextAuth.
+// Botão de logout: apenas encerra a sessão ativa.
 export function LogoutButton() {
   const [pending, startTransition] = useTransition();
 
   const handleClick = () => {
-    clearDashboardLocalCache();
     startTransition(async () => {
       await signOutAction();
     });

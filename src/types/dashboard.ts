@@ -8,6 +8,7 @@ export type CardRelation<TCard> = {
 export type CardNode = {
   id: string;
   title: string;
+  updated_at?: string | null;
   pipe?: { id: string } | null;
   current_phase?: { name: string | null } | null;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
@@ -27,6 +28,7 @@ export type FlowDemandType = "AEP" | "AET" | "RDT" | "MAPEAMENTO PSIC." | "PGR" 
 export type ChildCard = {
   id: string;
   title: string;
+  updated_at?: string | null;
   pipe: { id: string };
   current_phase: { name: string | null } | null;
   fields: Array<{ field: { id: string; label: string }; report_value: Primitive }>;
@@ -37,6 +39,7 @@ export type ChildCard = {
 export type CardDetails = {
   id: string;
   title: string;
+  updated_at?: string | null;
   pipe?: { id: string } | null;
   current_phase?: { name: string | null } | null;
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>;
@@ -190,6 +193,13 @@ export type PesquisaSnapshotPayload = {
   status: "ready" | "degraded";
   tmLaudoCopsoqDias: number | null;
   items: PesquisaSnapshotItem[];
+};
+
+export type DashboardSyncState = {
+  version: 1;
+  cardUpdatedAtById: Record<string, string | null>;
+  detailsById: Record<string, CardDetails>;
+  copsoqHistoryById: Record<string, { title: string; phases_history: PhaseHistory[] }>;
 };
 
 export type FlowStageStatus = "done" | "current" | "pending";

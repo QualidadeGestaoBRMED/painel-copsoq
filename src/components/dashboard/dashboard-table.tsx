@@ -123,6 +123,10 @@ export function DashboardTable({
     return current.startsWith(label) || current.includes(` ${label} `) || current.includes(`${label} -`);
   };
 
+  const isConcludedCurrentPhase = (currentPhaseLabel: string | null) => {
+    return normalizeText(currentPhaseLabel) === "concluido";
+  };
+
   return (
     <Card>
       <CardContent className="p-0">
@@ -203,11 +207,15 @@ export function DashboardTable({
                 const statusSteps = globalStatus?.steps ?? row.operational.stepper;
                 const currentPhaseLabel = globalStatus?.currentPhaseLabel ?? row.faseAtual;
                 const currentPhaseDays = globalStatus ? globalStatus.currentPhaseDays : row.agingDias;
+                const concludedCurrentPhase = isConcludedCurrentPhase(currentPhaseLabel);
 
                 return (
                   <tr
                     key={row.id}
-                    className="cursor-pointer border-b border-border/70 hover:bg-muted/30"
+                    className={cn(
+                      "cursor-pointer border-b border-border/70 hover:bg-muted/30",
+                      concludedCurrentPhase && "bg-sky-50/80 hover:bg-sky-100/70",
+                    )}
                     onClick={() => onOpenRow(row)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -255,9 +263,11 @@ export function DashboardTable({
                           );
                         })}
                       </div>
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        Fase atual: {currentPhaseLabel || "-"} ({formatDays(currentPhaseDays)})
-                      </p>
+                      {!concludedCurrentPhase ? (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Fase atual: {currentPhaseLabel || "-"} ({formatDays(currentPhaseDays)})
+                        </p>
+                      ) : null}
                       {row.esperaAteVisitaDias !== null && normalizeText(currentPhaseLabel).includes("agend") ? (
                         <p className="text-xs text-muted-foreground">
                           Espera até visita: {row.esperaAteVisitaDias} dias
@@ -283,9 +293,10 @@ export function DashboardTable({
                     </td>
                     <td className="px-4 py-3 align-top">
                       {(() => {
-                        const status: JornadaStatusValue =
-                          globalStatus?.statusJornada ??
-                          (row.aepAtrasado || row.operational.situacao === "TRAVADO" ? "Atrasado" : "Em dia");
+                        const status: JornadaStatusValue | "Concluído" = concludedCurrentPhase
+                          ? "Concluído"
+                          : (globalStatus?.statusJornada ??
+                              (row.aepAtrasado || row.operational.situacao === "TRAVADO" ? "Atrasado" : "Em dia"));
                         return (
                           <>
                             <span
@@ -293,7 +304,9 @@ export function DashboardTable({
                                 "inline-flex rounded-md px-2 py-1 text-xs",
                                 status === "Atrasado"
                                   ? "bg-destructive/10 text-destructive"
-                                  : "bg-primary/10 text-primary",
+                                  : status === "Concluído"
+                                    ? "border border-sky-200 bg-sky-50 text-sky-700"
+                                    : "bg-primary/10 text-primary",
                               )}
                               title={status}
                             >

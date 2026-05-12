@@ -43,6 +43,13 @@ async function main() {
   });
 
   try {
+    await pool.query("delete from dashboard_pesquisa_snapshot_items");
+    await pool.query("delete from dashboard_rows");
+    await pool.query("delete from dashboard_pipefy_card_relations");
+    await pool.query("delete from dashboard_pipefy_cards");
+    await pool.query("delete from dashboard_snapshot_meta where cache_key = $1", [
+      "nr1-dashboard-v1",
+    ]);
     const result = await pool.query(
       "delete from dashboard_cache where cache_key = $1",
       ["nr1-dashboard-v1"],

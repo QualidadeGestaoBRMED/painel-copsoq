@@ -491,7 +491,11 @@ export function buildAudit(phasesHistory: PhaseHistory[], diaVisitaPlanejadaRaw?
   }
 
   const leadTimeByPhases = items.reduce((sum, i) => sum + i.days, 0);
-  const totalDaysFromStart = dateToDays(sorted[0]?.firstTimeIn) ?? leadTimeByPhases;
+  const arquivoStart = sorted.find((phase) => normalizeText(phase.phase?.name) === "arquivo")?.firstTimeIn ?? null;
+  const totalDaysFromStart =
+    sorted[0]?.firstTimeIn && arquivoStart
+      ? diffDaysBetween(sorted[0].firstTimeIn, arquivoStart) ?? leadTimeByPhases
+      : dateToDays(sorted[0]?.firstTimeIn) ?? leadTimeByPhases;
   const leadTimeTotalDays = totalDaysFromStart;
   const hasHistoricalBottleneck = items.some((i) => i.days > 10);
   const urgentTechnicalDelay = items.some(

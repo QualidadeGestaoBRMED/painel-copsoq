@@ -3,6 +3,7 @@ import {
   DOC_TYPE_FIELD,
   DOC_TYPE_VALUE,
   PHASE_IDS,
+  ROADMAP_ARCHIVE_PHASE_ID,
   ROADMAP_PIPE_IDS,
 } from "@/src/core/constants/pipefy.constants";
 import {
@@ -16,7 +17,15 @@ import { buildNr1CaseGraph } from "@/src/core/services/nr1-case-graph.service";
 import { buildPesquisaSnapshot } from "@/src/core/services/pesquisa-snapshot.service";
 import { buildDashboardRow, normalize } from "@/src/core/services/pipefy-row.service";
 import { parseFields } from "@/src/core/utils/field.utils";
-import type { CardDetails, CardNode, CardRelation, ChildCard, DashboardRow, PesquisaSnapshotItem } from "@/src/types/dashboard";
+import type {
+  CardDetails,
+  CardNode,
+  CardRelation,
+  ChildCard,
+  DashboardRow,
+  DashboardSyncState,
+  PesquisaSnapshotItem,
+} from "@/src/types/dashboard";
 
 type SyncTotals = { scanned: number; filtered: number; detailed: number };
 
@@ -31,6 +40,10 @@ type SyncDashboardParams = {
     items: PesquisaSnapshotItem[];
     tmLaudoCopsoqDias: number | null;
   }) => void;
+  onSyncState?: (state: DashboardSyncState) => void;
+  previousSyncState?: DashboardSyncState | null;
+  knownRoadmapCardIds?: string[];
+  forceArchiveSeed?: boolean;
   shouldStop?: () => boolean;
 };
 
@@ -44,11 +57,20 @@ function isRoadmapNr1Card(card: CardNode | CardDetails | null | undefined) {
   return isRoadmapPipe(card?.pipe?.id) && normalize(map[DOC_TYPE_FIELD]) === DOC_TYPE_VALUE;
 }
 
+function isArchivePhase(value: string | null | undefined) {
+  return normalize(String(value ?? "")) === "ARQUIVO";
+}
+
+function mergeCardsById(cards: CardNode[]) {
+  return Array.from(new Map(cards.map((card) => [card.id, card])).values());
+}
+
 // Reaproveita um card detalhado como CardNode para entrar no grafo.
 function toCardNode(details: CardDetails): CardNode {
   return {
     id: details.id,
     title: details.title,
+    updated_at: details.updated_at,
     pipe: details.pipe,
     current_phase: details.current_phase,
     fields: details.fields,
@@ -67,6 +89,7 @@ function childToCardNode(child: ChildCard, parentId: string): CardNode {
   return {
     id: child.id,
     title: child.title,
+    updated_at: child.updated_at,
     pipe: child.pipe,
     current_phase: child.current_phase,
     fields: child.fields,
@@ -109,6 +132,77 @@ async function fetchDetailsForCards(cards: CardNode[]) {
     }
   });
   return { detailsById, errors };
+}
+
+async function fetchDetailsForIds(cardIds: string[]) {
+  const cards = cardIds.map(
+    (id) =>
+      ({
+        id,
+        title: id,
+        fields: [],
+      }) as CardNode,
+  );
+  return fetchDetailsForCards(cards);
+}
+
+function syncStateToDetailsMap(state: DashboardSyncState | null | undefined) {
+  if (state?.version !== 1) return new Map<string, CardDetails>();
+  return new Map(Object.entries(state.detailsById ?? {}));
+}
+
+function syncStateToUpdatedAtMap(state: DashboardSyncState | null | undefined) {
+  if (state?.version !== 1) return new Map<string, string | null>();
+  return new Map(Object.entries(state.cardUpdatedAtById ?? {}));
+}
+
+function syncStateToHistoryMap(state: DashboardSyncState | null | undefined) {
+  if (state?.version !== 1) {
+    return new Map<string, { title: string; phases_history: DashboardSyncState["copsoqHistoryById"][string]["phases_history"] }>();
+  }
+  return new Map(Object.entries(state.copsoqHistoryById ?? {}));
+}
+
+function cardUpdatedAt(card: Pick<CardNode, "updated_at"> | Pick<CardDetails, "updated_at"> | null | undefined) {
+  return card?.updated_at ?? null;
+}
+
+function rememberCardUpdatedAt(cards: Array<Pick<CardNode, "id" | "updated_at">>, updatedAtById: Map<string, string | null>) {
+  cards.forEach((card) => {
+    updatedAtById.set(card.id, cardUpdatedAt(card));
+  });
+}
+
+function shouldRefreshDetails(
+  card: CardNode,
+  detailsById: Map<string, CardDetails>,
+  currentUpdatedAtById: Map<string, string | null>,
+  previousUpdatedAtById: Map<string, string | null>,
+) {
+  if (!detailsById.has(card.id)) return true;
+  const currentUpdatedAt = currentUpdatedAtById.get(card.id) ?? cardUpdatedAt(card);
+  if (!currentUpdatedAt) return false;
+  return previousUpdatedAtById.get(card.id) !== currentUpdatedAt;
+}
+
+// Depois da primeira fotografia, reaproveita detalhes salvos de cards que não mudaram no Pipefy.
+async function hydrateMissingOrChangedDetails(
+  cards: CardNode[],
+  detailsById: Map<string, CardDetails>,
+  currentUpdatedAtById: Map<string, string | null>,
+  previousUpdatedAtById: Map<string, string | null>,
+) {
+  rememberCardUpdatedAt(cards, currentUpdatedAtById);
+  const staleOrMissing = cards.filter((card) =>
+    shouldRefreshDetails(card, detailsById, currentUpdatedAtById, previousUpdatedAtById),
+  );
+  if (!staleOrMissing.length) return [];
+  const detailsFetch = await fetchDetailsForCards(staleOrMissing);
+  detailsFetch.detailsById.forEach((details, id) => {
+    detailsById.set(id, details);
+    currentUpdatedAtById.set(id, cardUpdatedAt(details));
+  });
+  return detailsFetch.errors;
 }
 
 function appendUniqueCard(cardsById: Map<string, CardNode>, card: CardNode) {
@@ -169,15 +263,6 @@ function addCopsoqChildrenFromDetails(copsoqCards: CardNode[], detailsById: Map<
   return Array.from(cardsById.values());
 }
 
-// Garante detalhes dos filhos descobertos antes de montar o grafo.
-async function hydrateMissingDetails(cards: CardNode[], detailsById: Map<string, CardDetails>) {
-  const missing = cards.filter((card) => !detailsById.has(card.id));
-  if (!missing.length) return [];
-  const detailsFetch = await fetchDetailsForCards(missing);
-  detailsFetch.detailsById.forEach((details, id) => detailsById.set(id, details));
-  return detailsFetch.errors;
-}
-
 // Se o scan encontrou um filho mas não encontrou o pai, busca o pai para recuperar o serviço contratado.
 async function fetchMissingRootCards(cards: CardNode[], detailsById: Map<string, CardDetails>) {
   const knownIds = new Set(cards.map((card) => card.id));
@@ -206,28 +291,72 @@ async function fetchMissingRootCards(cards: CardNode[], detailsById: Map<string,
   };
 }
 
+function mergeSyncStateDetails(detailsById: Map<string, CardDetails>) {
+  return Object.fromEntries(detailsById.entries());
+}
+
+function mergeSyncStateUpdatedAt(updatedAtById: Map<string, string | null>) {
+  return Object.fromEntries(updatedAtById.entries());
+}
+
 // Pipeline principal: buscar Pipefy, montar grafo NR-01, gerar snapshot COPSOQ e emitir linhas.
 export async function syncDashboardUseCase(params: SyncDashboardParams) {
   const { onConnection, onTotals, onRow, onCardError, shouldStop } = params;
+  const previousDetailsById = syncStateToDetailsMap(params.previousSyncState);
+  const previousUpdatedAtById = syncStateToUpdatedAtMap(params.previousSyncState);
+  const currentUpdatedAtById = new Map<string, string | null>();
+  const copsoqHistoryById = syncStateToHistoryMap(params.previousSyncState);
+  const knownRoadmapCardIds = Array.from(new Set(params.knownRoadmapCardIds ?? [])).filter(Boolean);
+  const forceArchiveSeed = params.forceArchiveSeed === true;
 
   onConnection("degraded", "Conectando ao Pipefy...");
   await healthCheck();
   if (shouldStop?.()) return;
   onConnection("connected", "API Pipefy conectada");
 
-  // Busca cards SST por fase e, em paralelo, o snapshot global do pipe COPSOQ.
-  const phaseBatches = await Promise.all(PHASE_IDS.map((id) => fetchAllCardsByPhase(id)));
+  if (knownRoadmapCardIds.length && !forceArchiveSeed) {
+    const knownDetails = await fetchDetailsForIds(knownRoadmapCardIds);
+    knownDetails.detailsById.forEach((details, id) => {
+      previousDetailsById.set(id, details);
+      currentUpdatedAtById.set(id, cardUpdatedAt(details));
+      previousUpdatedAtById.set(id, cardUpdatedAt(details));
+    });
+    knownDetails.errors.forEach(({ cardId, message }) => onCardError(cardId, message));
+  }
+
+  const shouldSeedArchive = forceArchiveSeed || (previousDetailsById.size === 0 && knownRoadmapCardIds.length === 0);
+  const phaseIdsToScan = shouldSeedArchive ? PHASE_IDS : PHASE_IDS.filter((id) => id !== ROADMAP_ARCHIVE_PHASE_ID);
+
+  // Busca cards SST por fases explicitamente permitidas. ARQUIVO MORTO fica fora.
+  // Depois que existe qualquer base, ARQUIVO é revisado por ID, sem repaginar milhares de cards.
+  const phaseBatches = await Promise.all(phaseIdsToScan.map((id) => fetchAllCardsByPhase(id)));
   const pesquisaCardsPromise = fetchCopsoqCards();
   if (shouldStop?.()) return;
 
-  const scannedCards = phaseBatches.flat();
+  const cachedArchiveCards = !shouldSeedArchive
+    ? Array.from(previousDetailsById.values())
+        .filter((details) => isRoadmapNr1Card(details) && isArchivePhase(details.current_phase?.name))
+        .map(toCardNode)
+    : [];
+  const scannedCards = mergeCardsById([...phaseBatches.flat(), ...cachedArchiveCards]);
+  rememberCardUpdatedAt(scannedCards, currentUpdatedAtById);
   const discoveredNr1Cards = scannedCards.filter(isRoadmapNr1Card);
-  const detailsFetch = await fetchDetailsForCards(discoveredNr1Cards);
-  const detailsById = detailsFetch.detailsById;
-  detailsFetch.errors.forEach(({ cardId, message }) => onCardError(cardId, message));
+  const detailsById = previousDetailsById;
+  const detailsErrors = await hydrateMissingOrChangedDetails(
+    discoveredNr1Cards,
+    detailsById,
+    currentUpdatedAtById,
+    previousUpdatedAtById,
+  );
+  detailsErrors.forEach(({ cardId, message }) => onCardError(cardId, message));
   // Pai -> filho SST.
   const nr1CardsWithExecutionChildren = addExecutionChildrenFromDetails(discoveredNr1Cards, detailsById);
-  const childDetailsErrors = await hydrateMissingDetails(nr1CardsWithExecutionChildren, detailsById);
+  const childDetailsErrors = await hydrateMissingOrChangedDetails(
+    nr1CardsWithExecutionChildren,
+    detailsById,
+    currentUpdatedAtById,
+    previousUpdatedAtById,
+  );
   childDetailsErrors.forEach(({ cardId, message }) => onCardError(cardId, message));
   const missingRoots = await fetchMissingRootCards(nr1CardsWithExecutionChildren, detailsById);
   const nr1Cards = addExecutionChildrenFromDetails(
@@ -236,7 +365,10 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   );
 
   // Filho SST -> neto COPSOQ.
-  const pesquisaCards = addCopsoqChildrenFromDetails(await pesquisaCardsPromise, detailsById);
+  const pesquisaCardsFromPipe = await pesquisaCardsPromise;
+  rememberCardUpdatedAt(pesquisaCardsFromPipe, currentUpdatedAtById);
+  const pesquisaCards = addCopsoqChildrenFromDetails(pesquisaCardsFromPipe, detailsById);
+  rememberCardUpdatedAt(pesquisaCards, currentUpdatedAtById);
   const graph = buildNr1CaseGraph({ roadmapCards: nr1Cards, copsoqCards: pesquisaCards });
   const demandsToSync = graph.cases.flatMap((nr1Case) =>
     nr1Case.demands.map((demand) => ({
@@ -250,7 +382,18 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   // Snapshot COPSOQ sai uma vez por sync e alimenta KPIs que são específicos do pipe de pesquisa.
   if (params.onPesquisaSnapshot) {
     try {
-      const snapshot = await buildPesquisaSnapshot({ graph, fetchHistory: fetchCardHistory });
+      const snapshot = await buildPesquisaSnapshot({
+        graph,
+        fetchHistory: async (cardId) => {
+          const cached = copsoqHistoryById.get(cardId);
+          const currentUpdatedAt = currentUpdatedAtById.get(cardId);
+          const previousUpdatedAt = previousUpdatedAtById.get(cardId);
+          if (cached && (!currentUpdatedAt || previousUpdatedAt === currentUpdatedAt)) return cached;
+          const history = await fetchCardHistory(cardId);
+          if (history) copsoqHistoryById.set(cardId, history);
+          return history;
+        },
+      });
       params.onPesquisaSnapshot(snapshot);
     } catch {
       params.onPesquisaSnapshot({ status: "degraded", items: [], tmLaudoCopsoqDias: null });
@@ -306,5 +449,11 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
 
   await Promise.all(Array.from({ length: Math.min(concurrency, demandsToSync.length) }, () => worker()));
   if (shouldStop?.()) return;
+  params.onSyncState?.({
+    version: 1,
+    cardUpdatedAtById: mergeSyncStateUpdatedAt(currentUpdatedAtById),
+    detailsById: mergeSyncStateDetails(detailsById),
+    copsoqHistoryById: Object.fromEntries(copsoqHistoryById.entries()),
+  });
   onConnection("connected", "Atualização concluída");
 }

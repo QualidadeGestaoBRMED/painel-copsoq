@@ -1,8 +1,16 @@
 import "server-only";
 
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 
-import type { DashboardRow, PesquisaSnapshotPayload } from "@/src/types/dashboard";
+import type {
+  CardDetails,
+  CardRelation,
+  DashboardRow,
+  DashboardSyncState,
+  PesquisaSnapshotItem,
+  PesquisaSnapshotPayload,
+  PhaseHistory,
+} from "@/src/types/dashboard";
 
 const CACHE_KEY = "nr1-dashboard-v1";
 
@@ -16,6 +24,7 @@ export type DashboardCachePayload = {
   rows: DashboardRow[];
   totals: DashboardTotals;
   pesquisaSnapshot: PesquisaSnapshotPayload | null;
+  syncState?: DashboardSyncState | null;
 };
 
 export type PersistedDashboardCache = DashboardCachePayload & {
@@ -52,7 +61,7 @@ function getPool() {
 }
 
 // Cria as duas tabelas usadas pelo painel:
-// dashboard_cache guarda o snapshot; dashboard_cache_refresh_lock evita sync duplicado.
+// tabelas concretas guardam cards/linhas; dashboard_cache mantém só a fotografia final da tela.
 async function ensureSchema() {
   await getPool().query(`
     create table if not exists dashboard_cache (
@@ -68,42 +77,470 @@ async function ensureSchema() {
       locked_until timestamptz not null
     )
   `);
+
+  await getPool().query(`
+    create table if not exists dashboard_pipefy_cards (
+      card_id text primary key,
+      title text not null,
+      pipe_id text,
+      current_phase text,
+      pipefy_updated_at timestamptz,
+      fields_json jsonb not null default '[]'::jsonb,
+      phases_history_json jsonb not null default '[]'::jsonb,
+      raw_json jsonb not null default '{}'::jsonb,
+      fetched_at timestamptz not null default now()
+    )
+  `);
+
+  await getPool().query(`
+    create table if not exists dashboard_pipefy_card_relations (
+      parent_card_id text not null,
+      child_card_id text not null,
+      relation_type text not null,
+      updated_at timestamptz not null default now(),
+      primary key (parent_card_id, child_card_id, relation_type)
+    )
+  `);
+
+  await getPool().query(`
+    create table if not exists dashboard_rows (
+      row_id text primary key,
+      root_card_id text not null,
+      execution_card_id text not null,
+      empresa text not null,
+      grupo_empresa text,
+      tipo_demanda text,
+      fase_atual text,
+      row_json jsonb not null,
+      updated_at timestamptz not null default now()
+    )
+  `);
+
+  await getPool().query(`
+    create table if not exists dashboard_pesquisa_snapshot_items (
+      card_id text primary key,
+      item_json jsonb not null,
+      updated_at timestamptz not null default now()
+    )
+  `);
+
+  await getPool().query(`
+    create table if not exists dashboard_snapshot_meta (
+      cache_key text primary key,
+      totals jsonb not null,
+      pesquisa_status text,
+      tm_laudo_copsoq_dias integer,
+      updated_at timestamptz not null default now()
+    )
+  `);
+}
+
+function toDateOrNull(value: string | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function relationCards<T>(relations: CardRelation<T> | Array<CardRelation<T>> | null | undefined): T[] {
+  if (!relations) return [];
+  return (Array.isArray(relations) ? relations : [relations]).flatMap((relation) => relation.cards ?? []);
+}
+
+function relationItems<T extends { id: string }>(
+  cardId: string,
+  relations: CardRelation<T> | Array<CardRelation<T>> | null | undefined,
+  relationType: string,
+) {
+  return relationCards(relations).map((card) => ({
+    parentCardId: relationType === "parent" ? card.id : cardId,
+    childCardId: relationType === "parent" ? cardId : card.id,
+    relationType,
+  }));
+}
+
+async function upsertPipefyCard(client: PoolClient, card: CardDetails, updatedAtFallback: string | null | undefined) {
+  await client.query(
+    `
+      insert into dashboard_pipefy_cards (
+        card_id,
+        title,
+        pipe_id,
+        current_phase,
+        pipefy_updated_at,
+        fields_json,
+        phases_history_json,
+        raw_json,
+        fetched_at
+      )
+      values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, now())
+      on conflict (card_id)
+      do update set
+        title = excluded.title,
+        pipe_id = excluded.pipe_id,
+        current_phase = excluded.current_phase,
+        pipefy_updated_at = excluded.pipefy_updated_at,
+        fields_json = excluded.fields_json,
+        phases_history_json = excluded.phases_history_json,
+        raw_json = excluded.raw_json,
+        fetched_at = now()
+    `,
+    [
+      card.id,
+      card.title,
+      card.pipe?.id ?? null,
+      card.current_phase?.name ?? null,
+      toDateOrNull(card.updated_at ?? updatedAtFallback),
+      JSON.stringify(card.fields ?? []),
+      JSON.stringify(card.phases_history ?? []),
+      JSON.stringify(card),
+    ],
+  );
+}
+
+async function upsertPipefyHistory(
+  client: PoolClient,
+  cardId: string,
+  title: string,
+  phasesHistory: PhaseHistory[],
+  updatedAtFallback: string | null | undefined,
+) {
+  await client.query(
+    `
+      insert into dashboard_pipefy_cards (
+        card_id,
+        title,
+        phases_history_json,
+        raw_json,
+        pipefy_updated_at,
+        fetched_at
+      )
+      values ($1, $2, $3::jsonb, $4::jsonb, $5, now())
+      on conflict (card_id)
+      do update set
+        title = coalesce(nullif(dashboard_pipefy_cards.title, ''), excluded.title),
+        phases_history_json = excluded.phases_history_json,
+        raw_json = dashboard_pipefy_cards.raw_json || excluded.raw_json,
+        pipefy_updated_at = coalesce(dashboard_pipefy_cards.pipefy_updated_at, excluded.pipefy_updated_at),
+        fetched_at = now()
+    `,
+    [
+      cardId,
+      title,
+      JSON.stringify(phasesHistory ?? []),
+      JSON.stringify({ id: cardId, title, phases_history: phasesHistory ?? [] }),
+      toDateOrNull(updatedAtFallback),
+    ],
+  );
+}
+
+async function upsertRelations(client: PoolClient, card: CardDetails) {
+  await client.query(
+    `
+      delete from dashboard_pipefy_card_relations
+      where parent_card_id = $1 or child_card_id = $1
+    `,
+    [card.id],
+  );
+
+  const relations = [
+    ...relationItems(card.id, card.parent_relations, "parent"),
+    ...relationItems(card.id, card.child_relations, "child"),
+  ];
+  for (const relation of relations) {
+    await client.query(
+      `
+        insert into dashboard_pipefy_card_relations (
+          parent_card_id,
+          child_card_id,
+          relation_type,
+          updated_at
+        )
+        values ($1, $2, $3, now())
+        on conflict (parent_card_id, child_card_id, relation_type)
+        do update set updated_at = now()
+      `,
+      [relation.parentCardId, relation.childCardId, relation.relationType],
+    );
+  }
+}
+
+async function persistConcreteTables(client: PoolClient, payload: DashboardCachePayload) {
+  const syncState = payload.syncState ?? null;
+  const cardUpdatedAtById = syncState?.cardUpdatedAtById ?? {};
+
+  if (syncState) {
+    for (const card of Object.values(syncState.detailsById ?? {})) {
+      await upsertPipefyCard(client, card, cardUpdatedAtById[card.id] ?? null);
+      await upsertRelations(client, card);
+    }
+
+    for (const [cardId, history] of Object.entries(syncState.copsoqHistoryById ?? {})) {
+      await upsertPipefyHistory(
+        client,
+        cardId,
+        history.title,
+        history.phases_history,
+        cardUpdatedAtById[cardId] ?? null,
+      );
+    }
+  }
+
+  await client.query("delete from dashboard_rows");
+  for (const row of payload.rows) {
+    await client.query(
+      `
+        insert into dashboard_rows (
+          row_id,
+          root_card_id,
+          execution_card_id,
+          empresa,
+          grupo_empresa,
+          tipo_demanda,
+          fase_atual,
+          row_json,
+          updated_at
+        )
+        values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, now())
+        on conflict (row_id)
+        do update set
+          root_card_id = excluded.root_card_id,
+          execution_card_id = excluded.execution_card_id,
+          empresa = excluded.empresa,
+          grupo_empresa = excluded.grupo_empresa,
+          tipo_demanda = excluded.tipo_demanda,
+          fase_atual = excluded.fase_atual,
+          row_json = excluded.row_json,
+          updated_at = now()
+      `,
+      [
+        row.id,
+        row.rootCardId,
+        row.executionCardId,
+        row.empresa,
+        row.grupoEmpresa,
+        row.tipoDemanda,
+        row.faseAtual,
+        JSON.stringify(row),
+      ],
+    );
+  }
+
+  await client.query("delete from dashboard_pesquisa_snapshot_items");
+  for (const item of payload.pesquisaSnapshot?.items ?? []) {
+    await client.query(
+      `
+        insert into dashboard_pesquisa_snapshot_items (
+          card_id,
+          item_json,
+          updated_at
+        )
+        values ($1, $2::jsonb, now())
+        on conflict (card_id)
+        do update set
+          item_json = excluded.item_json,
+          updated_at = now()
+      `,
+      [item.id, JSON.stringify(item)],
+    );
+  }
+
+  await client.query(
+    `
+      insert into dashboard_snapshot_meta (
+        cache_key,
+        totals,
+        pesquisa_status,
+        tm_laudo_copsoq_dias,
+        updated_at
+      )
+      values ($1, $2::jsonb, $3, $4, now())
+      on conflict (cache_key)
+      do update set
+        totals = excluded.totals,
+        pesquisa_status = excluded.pesquisa_status,
+        tm_laudo_copsoq_dias = excluded.tm_laudo_copsoq_dias,
+        updated_at = now()
+    `,
+    [
+      CACHE_KEY,
+      JSON.stringify(payload.totals),
+      payload.pesquisaSnapshot?.status ?? null,
+      payload.pesquisaSnapshot?.tmLaudoCopsoqDias ?? null,
+    ],
+  );
+}
+
+async function buildPayloadFromConcreteTables(client: PoolClient): Promise<DashboardCachePayload> {
+  const [rowsResult, pesquisaResult, metaResult] = await Promise.all([
+    client.query<{ row_json: DashboardRow }>(
+      `
+        select row_json
+        from dashboard_rows
+        order by empresa asc, tipo_demanda asc, row_id asc
+      `,
+    ),
+    client.query<{ item_json: PesquisaSnapshotItem }>(
+      `
+        select item_json
+        from dashboard_pesquisa_snapshot_items
+        order by card_id asc
+      `,
+    ),
+    client.query<{
+      totals: DashboardTotals;
+      pesquisa_status: PesquisaSnapshotPayload["status"] | null;
+      tm_laudo_copsoq_dias: number | null;
+    }>(
+      `
+        select totals, pesquisa_status, tm_laudo_copsoq_dias
+        from dashboard_snapshot_meta
+        where cache_key = $1
+        limit 1
+      `,
+      [CACHE_KEY],
+    ),
+  ]);
+
+  const meta = metaResult.rows[0];
+  const pesquisaItems = pesquisaResult.rows.map((row) => row.item_json);
+  return {
+    rows: rowsResult.rows.map((row) => row.row_json),
+    totals: meta?.totals ?? { scanned: 0, filtered: 0, detailed: 0 },
+    pesquisaSnapshot: meta?.pesquisa_status
+      ? {
+          status: meta.pesquisa_status,
+          tmLaudoCopsoqDias: meta.tm_laudo_copsoq_dias,
+          items: pesquisaItems,
+        }
+      : null,
+  };
+}
+
+async function hasConcreteSnapshot(client: PoolClient) {
+  const result = await client.query<{ exists: boolean }>(
+    `
+      select exists(select 1 from dashboard_rows limit 1) as exists
+    `,
+  );
+  return result.rows[0]?.exists === true;
+}
+
+async function readSyncState(client: PoolClient): Promise<DashboardSyncState> {
+  const cards = await client.query<{
+    card_id: string;
+    pipefy_updated_at: Date | null;
+    raw_json: CardDetails | { id?: string };
+    phases_history_json: PhaseHistory[];
+    title: string;
+  }>(
+    `
+      select card_id, pipefy_updated_at, raw_json, phases_history_json, title
+      from dashboard_pipefy_cards
+    `,
+  );
+
+  const detailsById: DashboardSyncState["detailsById"] = {};
+  const cardUpdatedAtById: DashboardSyncState["cardUpdatedAtById"] = {};
+  const copsoqHistoryById: DashboardSyncState["copsoqHistoryById"] = {};
+
+  cards.rows.forEach((row) => {
+    cardUpdatedAtById[row.card_id] = row.pipefy_updated_at?.toISOString() ?? null;
+    if ("fields" in row.raw_json && "phases_history" in row.raw_json) {
+      detailsById[row.card_id] = row.raw_json as CardDetails;
+    }
+    if (row.phases_history_json?.length) {
+      copsoqHistoryById[row.card_id] = {
+        title: row.title,
+        phases_history: row.phases_history_json,
+      };
+    }
+  });
+
+  return {
+    version: 1,
+    cardUpdatedAtById,
+    detailsById,
+    copsoqHistoryById,
+  };
 }
 
 // Retorna a última fotografia consolidada, incluindo o horário exibido no header.
 export async function readDashboardCache(): Promise<PersistedDashboardCache | null> {
   await ensureSchema();
-  const result = await getPool().query<{ payload: DashboardCachePayload; updated_at: Date }>(
-    `
-      select payload, updated_at
-      from dashboard_cache
-      where cache_key = $1
-      limit 1
-    `,
-    [CACHE_KEY],
-  );
+  const client = await getPool().connect();
+  try {
+    const result = await client.query<{ payload: DashboardCachePayload; updated_at: Date }>(
+      `
+        select payload, updated_at
+        from dashboard_cache
+        where cache_key = $1
+        limit 1
+      `,
+      [CACHE_KEY],
+    );
 
-  const row = result.rows[0];
-  if (!row) return null;
+    const row = result.rows[0];
+    if (!row) return null;
+    if (!(await hasConcreteSnapshot(client)) && row.payload.rows.length > 0) {
+      await client.query("begin");
+      try {
+        await persistConcreteTables(client, row.payload);
+        const cachePayload = await buildPayloadFromConcreteTables(client);
+        await client.query(
+          `
+            update dashboard_cache
+            set payload = $2::jsonb
+            where cache_key = $1
+          `,
+          [CACHE_KEY, JSON.stringify(cachePayload)],
+        );
+        row.payload = cachePayload;
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback").catch(() => null);
+        throw error;
+      }
+    }
+    const syncState = await readSyncState(client);
 
-  return {
-    ...row.payload,
-    updatedAt: row.updated_at.toISOString(),
-  };
+    return {
+      ...row.payload,
+      syncState,
+      updatedAt: row.updated_at.toISOString(),
+    };
+  } finally {
+    client.release();
+  }
 }
 
-// Sobrescreve o snapshot inteiro. O dashboard sempre lê a fotografia mais recente.
+// Sobrescreve as tabelas concretas e depois publica a fotografia key-value derivada delas.
 export async function writeDashboardCache(payload: DashboardCachePayload) {
   await ensureSchema();
-  await getPool().query(
-    `
-      insert into dashboard_cache (cache_key, payload, updated_at)
-      values ($1, $2::jsonb, now())
-      on conflict (cache_key)
-      do update set payload = excluded.payload, updated_at = now()
-    `,
-    [CACHE_KEY, JSON.stringify(payload)],
+  console.log(
+    `[dashboard-cache] saving rows=${payload.rows.length} pesquisa=${payload.pesquisaSnapshot?.items.length ?? 0} syncState=${payload.syncState ? "yes" : "no"}`,
   );
+  const client = await getPool().connect();
+  try {
+    await client.query("begin");
+    await persistConcreteTables(client, payload);
+    const cachePayload = await buildPayloadFromConcreteTables(client);
+    await client.query(
+      `
+        insert into dashboard_cache (cache_key, payload, updated_at)
+        values ($1, $2::jsonb, now())
+        on conflict (cache_key)
+        do update set payload = excluded.payload, updated_at = now()
+      `,
+      [CACHE_KEY, JSON.stringify(cachePayload)],
+    );
+    await client.query("commit");
+    console.log("[dashboard-cache] saved from concrete tables");
+  } catch (error) {
+    await client.query("rollback").catch(() => null);
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 // Reserva a carga pesada do Pipefy por alguns minutos. Se outra sessão já reservou, retorna false.
@@ -121,5 +558,6 @@ export async function claimDashboardCacheRefresh(lockForMs = 9 * 60 * 1000) {
     [CACHE_KEY, lockForMs],
   );
 
+  console.log(`[dashboard-cache] refresh-lock claimed=${(result.rowCount ?? 0) > 0}`);
   return (result.rowCount ?? 0) > 0;
 }

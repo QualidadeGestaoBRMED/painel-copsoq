@@ -1,3 +1,6 @@
+export const ROADMAP_ARCHIVE_PHASE_ID = "315003811";
+export const ROADMAP_ARCHIVE_SEED_CARD_IDS = ["1261028495"] as const;
+
 export const PHASE_IDS = [
   "315003799", // Triagem Técnica (Segurança do Trabalho)
   "315059815", // Agendamento de Visita Externa
@@ -8,6 +11,7 @@ export const PHASE_IDS = [
   "315003809", // Rejeitados pelo Controle de Qualidade (Segurança do Trabalho)
   "340702428", // Aguardando Apresentação ao Cliente - NR1
   "315351874", // Aguardando Aprovação (PGR)
+  ROADMAP_ARCHIVE_PHASE_ID, // ARQUIVO
 ];
 export const ROADMAP_PIPE_IDS = ["302370343"] as const; // Solicitação de Serviços - SST
 export const COPSOQ_PIPE_ID = "306675128";
@@ -125,6 +129,7 @@ query getCardsByPhase($phaseId: ID!, $after: String) {
         node {
           id
           title
+          updated_at
           pipe { id }
           current_phase {
             name
@@ -149,6 +154,9 @@ query getCardDetails($cardId: ID!) {
   card(id: $cardId) {
     id
     title
+    updated_at
+    pipe { id }
+    current_phase { name }
     fields {
       field { id label }
       report_value
@@ -168,6 +176,7 @@ query getCardDetails($cardId: ID!) {
       cards {
         id
         title
+        updated_at
         pipe { id }
         current_phase { name }
         parent_relations {
@@ -183,6 +192,7 @@ query getCardDetails($cardId: ID!) {
           cards {
             id
             title
+            updated_at
             pipe { id }
             current_phase { name }
             fields {
