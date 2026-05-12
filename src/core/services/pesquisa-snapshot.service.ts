@@ -100,12 +100,33 @@ function toPesquisaTipo(tipo: FlowDemandType | null | undefined): PesquisaTipo |
   return null;
 }
 
+function pickFieldByIdOrLabel(
+  fields: CardNode["fields"],
+  ids: readonly string[],
+  labelHints: string[],
+) {
+  const byId = pickFieldById(fields, ids);
+  if (byId) return byId;
+
+  return (
+    fields.find((item) => {
+      const label = normalizeText(item.field?.label);
+      return labelHints.some((hint) => label.includes(normalizeText(hint))) && Boolean(item.report_value);
+    })?.report_value ?? null
+  );
+}
+
 // Metadados herdados do root/filho SST deixam a pesquisa filtrável por squad, tier, grupo e responsáveis.
 function extractMeta(rootCard: CardNode, executionCard: CardNode) {
   const rootFields = rootCard.fields ?? [];
   const executionFields = executionCard.fields ?? [];
   const fields = rootFields.length > 0 ? rootFields : executionFields;
-  const grupoRaw = pickFieldById(fields, FIELD_IDS.grupoEmpresa);
+  const grupoRaw = pickFieldByIdOrLabel(fields, FIELD_IDS.grupoEmpresa, [
+    "grupo economico conforme br net",
+    "grupo econômico conforme br net",
+    "grupo economico",
+    "grupo econômico",
+  ]);
 
   return {
     empresa: rootCard.title?.trim() || executionCard.title?.trim() || null,
@@ -120,7 +141,12 @@ function extractMeta(rootCard: CardNode, executionCard: CardNode) {
 // Fallback para COPSOQ sem vínculo explícito. Ele entra no diagnóstico, mas sem enriquecer por root SST.
 function extractCopsoqMeta(card: CardNode) {
   const fields = card.fields ?? [];
-  const grupoRaw = pickFieldById(fields, FIELD_IDS.grupoEmpresa);
+  const grupoRaw = pickFieldByIdOrLabel(fields, FIELD_IDS.grupoEmpresa, [
+    "grupo economico conforme br net",
+    "grupo econômico conforme br net",
+    "grupo economico",
+    "grupo econômico",
+  ]);
 
   return {
     empresa: card.title?.trim() || null,

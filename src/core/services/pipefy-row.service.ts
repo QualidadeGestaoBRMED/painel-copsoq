@@ -135,6 +135,10 @@ export function extractGroupName(raw: string | null, companyTitle: string | null
     const match = String(value ?? "").match(/\(([^()]+)\)\s*$/);
     return clean(match?.[1] ?? null);
   };
+  const fromAnyParen = (value: string | null | undefined) => {
+    const match = String(value ?? "").match(/\(([^()]+)\)/);
+    return clean(match?.[1] ?? null);
+  };
 
   const rawClean = clean(raw);
   if (rawClean) {
@@ -151,9 +155,12 @@ export function extractGroupName(raw: string | null, companyTitle: string | null
 
     const rawParen = fromParen(rawClean);
     if (rawParen) return rawParen;
+    const anyParen = fromAnyParen(rawClean);
+    if (anyParen) return anyParen;
+    return rawClean;
   }
 
-  return fromParen(companyTitle);
+  return fromParen(companyTitle) ?? fromAnyParen(companyTitle);
 }
 
 function extractCompanyName(raw: string | null, fallbackTitle: string | null): string {
@@ -545,13 +552,20 @@ export function buildDashboardRow(
   const tier = pickField(rootMap, FIELD_IDS.tier) ?? pickField(parentMap, FIELD_IDS.tier);
   const squad = pickField(rootMap, FIELD_IDS.squad) ?? pickField(parentMap, FIELD_IDS.squad);
   const grupoEmpresaResolved = resolveField(parentEntries, FIELD_IDS.grupoEmpresa, [
-    "empresa (br net)",
-    "group_name",
-    "grupo",
+    "grupo economico conforme br net",
+    "grupo econômico conforme br net",
+    "grupo economico",
+    "grupo econômico",
+  ]);
+  const empresaBrNetResolved = resolveField(parentEntries, FIELD_IDS.empresaBrNet, [
+    "new informar a empresa br net",
+    "informar a empresa br net",
+    "nome da empresa conforme br net",
   ]);
   const grupoEmpresaRaw = grupoEmpresaResolved?.value ?? pickField(rootMap, FIELD_IDS.grupoEmpresa) ?? pickField(parentMap, FIELD_IDS.grupoEmpresa);
+  const empresaRaw = empresaBrNetResolved?.value ?? pickField(rootMap, FIELD_IDS.empresaBrNet) ?? pickField(parentMap, FIELD_IDS.empresaBrNet);
   const fallbackTitle = rootDetails?.title || rootCard.title || details?.title || card.title;
-  const empresa = extractCompanyName(grupoEmpresaRaw, fallbackTitle);
+  const empresa = extractCompanyName(empresaRaw, fallbackTitle);
   const grupoEmpresa = extractGroupName(grupoEmpresaRaw, fallbackTitle);
   const etiqueta = pickField(parentMap, FIELD_IDS.etiqueta);
   const entregaPrevistaAep = pickField(parentMap, FIELD_IDS.prazoAep);
@@ -856,7 +870,7 @@ export function buildDashboardRow(
       metric: "Grupo Empresa",
       source: grupoEmpresaResolved?.source ?? (grupoEmpresa ? "fallback-titulo" : "default"),
       fieldId: grupoEmpresaResolved?.fieldId,
-      fieldLabel: grupoEmpresaResolved?.fieldLabel || "Empresa (BR NET)",
+      fieldLabel: grupoEmpresaResolved?.fieldLabel || "Grupo Econômico (Conforme BR NET)",
       value: grupoEmpresa || grupoEmpresaRaw || "-",
     },
     {

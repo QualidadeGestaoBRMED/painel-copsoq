@@ -89,13 +89,9 @@ const phaseFormula =
 const prazoFormula = `Atraso quando prazo do relatório venceu sem laudo ou a fase atual excedeu o SLA. SLAs: visita ${NR1_SLA_DAYS.visita} dias úteis; elaboração ${NR1_SLA_DAYS.elaboracao}; apresentação ${NR1_SLA_DAYS.apresentacao}; aprovação cliente ${NR1_SLA_DAYS.aprovacaoCliente}; PGR ${NR1_SLA_DAYS.pgrElaboracao}.`;
 const SLA_REFERENCIA: Array<{ etapa: string; dias: string }> = [
   { etapa: "Agendamento de visita externa", dias: `${NR1_SLA_DAYS.visita} dias úteis` },
-  { etapa: "Agendamento AET fora do RJ", dias: `${NR1_SLA_DAYS.agendamentoAetForaRj} dias úteis` },
-  { etapa: "COPSOQ — coleta/quórum", dias: `${NR1_SLA_DAYS.copsoqResposta} dias úteis` },
   { etapa: "Elaboração do laudo (AEP/AET)", dias: `${NR1_SLA_DAYS.elaboracao} dias úteis` },
   { etapa: "Apresentação ao cliente", dias: `${NR1_SLA_DAYS.apresentacao} dias úteis` },
   { etapa: "Aprovação cliente", dias: `${NR1_SLA_DAYS.aprovacaoCliente} dias úteis` },
-  { etapa: "PGR — elaboração", dias: `${NR1_SLA_DAYS.pgrElaboracao} dias úteis` },
-  { etapa: "PGR — apresentação", dias: `${NR1_SLA_DAYS.pgrApresentacao} dia útil` },
 ];
 
 function PrazoSlaInfo() {
