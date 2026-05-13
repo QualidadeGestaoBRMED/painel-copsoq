@@ -257,6 +257,7 @@ export default function Home() {
   const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
   const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
   const [chatOpen, setChatOpen] = useState(false);
+  const [autoSyncPulse, setAutoSyncPulse] = useState(0);
 
   useEffect(() => {
     rowsRef.current = rows;
@@ -641,6 +642,18 @@ export default function Home() {
     };
   }, [loadDashboard]);
 
+  // Se a aba voltar a ficar visível depois de um tempo em background, reavaliamos o auto-refresh.
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        setAutoSyncPulse((value) => value + 1);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, []);
+
   // Agenda a próxima atualização. A tela fica utilizável enquanto o Pipefy é consultado.
   useEffect(() => {
     if (loading || !lastUpdatedAt) return;
@@ -653,12 +666,15 @@ export default function Home() {
     const delay = Math.max(waitForNextSuccessWindow, waitForNextAttemptWindow);
 
     const timer = window.setTimeout(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible") {
+        setAutoSyncPulse((value) => value + 1);
+        return;
+      }
       void loadDashboard({ force: true, background: true });
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [lastUpdatedAt, loadDashboard, loading]);
+  }, [autoSyncPulse, lastUpdatedAt, loadDashboard, loading]);
 
   // Dados complementares do modal: auditoria do card e árvore Roadmap + COPSOQ.
   const selectedAudit = selected ? auditByCard[selected.id] : null;
