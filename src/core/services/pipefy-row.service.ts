@@ -1,3 +1,4 @@
+import { AUDIT_THRESHOLDS } from "@/src/core/constants/audit.constants";
 import {
   COPSOQ_PIPE_ID,
   DEFAULT_GESTOR_CONTA,
@@ -23,7 +24,15 @@ import type {
   StepperStage,
 } from "@/src/types/dashboard";
 
-type FieldEntry = { id: string; label: string; value: Primitive };
+import {
+  extractCompanyName,
+  extractGroupName,
+  parseFieldEntries,
+  parseFields,
+  pickField,
+  resolveField,
+} from "@/src/core/services/row-builder/field-extractors";
+export { extractGroupName };
 type LinkedCopsoqCard = {
   id?: string;
   current_phase?: { name: string | null } | null;
@@ -54,271 +63,29 @@ export function normalize(value: Primitive | undefined) {
   return String(value ?? "").trim().toUpperCase();
 }
 
-export function normalizeText(value: Primitive | string | undefined) {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
+// Normaliza\u00e7\u00e3o centralizada em src/core/utils/normalize.ts.
+export { normalizeText } from "@/src/core/utils/normalize";
+import { normalizeText } from "@/src/core/utils/normalize";
 
 export function isFilled(value: Primitive | string | undefined) {
   return value !== undefined && value !== null && String(value).trim() !== "";
 }
 
-function startOfDay(date: Date) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
-}
+// Cálculos de data centralizados em src/core/utils/dates.ts. Reexportamos pra
+// não quebrar imports existentes.
+import {
+  businessDaysBetweenDates,
+  dateToDays,
+  diffDaysBetween,
+} from "@/src/core/utils/dates";
+export { dateToDays, diffDaysBetween };
 
-function isBusinessDay(date: Date) {
-  const day = date.getDay();
-  return day !== 0 && day !== 6;
-}
+import { toBoolLike } from "@/src/core/utils/booleans";
+export { toBoolLike };
 
-function businessDaysBetweenDates(start: Date, end: Date) {
-  const startDay = startOfDay(start);
-  const endDay = startOfDay(end);
-  if (endDay.getTime() <= startDay.getTime()) return 0;
-
-  let days = 0;
-  const cursor = new Date(startDay);
-  cursor.setDate(cursor.getDate() + 1);
-  while (cursor.getTime() <= endDay.getTime()) {
-    if (isBusinessDay(cursor)) days += 1;
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return days;
-}
-
-export function dateToDays(dateValue: string | null | undefined) {
-  if (!dateValue) return null;
-  const parsed = new Date(dateValue);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return businessDaysBetweenDates(parsed, new Date());
-}
-
-export function diffDaysBetween(startValue: string | null | undefined, endValue: string | null | undefined) {
-  if (!startValue || !endValue) return null;
-  const start = new Date(startValue);
-  const end = new Date(endValue);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-  return businessDaysBetweenDates(start, end);
-}
-
-function parseFieldEntries(
-  fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>,
-): FieldEntry[] {
-  return fields
-    .filter((item) => item?.field?.id)
-    .map((item) => ({
-      id: item.field.id,
-      label: String(item.field.label ?? ""),
-      value: item.report_value,
-    }));
-}
-
-function parseFields(fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>) {
-  const out: Record<string, Primitive> = {};
-  fields.forEach((item) => {
-    if (item?.field?.id) out[item.field.id] = item.report_value;
-  });
-  return out;
-}
-
-export function extractGroupName(raw: string | null, companyTitle: string | null): string | null {
-  const clean = (value: string | null | undefined) => {
-    const v = String(value ?? "").trim();
-    return v.length > 0 ? v : null;
-  };
-
-  const fromParen = (value: string | null | undefined) => {
-    const match = String(value ?? "").match(/\(([^()]+)\)\s*$/);
-    return clean(match?.[1] ?? null);
-  };
-  const fromAnyParen = (value: string | null | undefined) => {
-    const match = String(value ?? "").match(/\(([^()]+)\)/);
-    return clean(match?.[1] ?? null);
-  };
-
-  const rawClean = clean(raw);
-  if (rawClean) {
-    try {
-      const parsed = JSON.parse(rawClean) as Record<string, unknown>;
-      const jsonGroup = clean(String(parsed.group_name ?? parsed.group ?? ""));
-      if (jsonGroup) return jsonGroup;
-    } catch {
-      // noop: value is not JSON
-    }
-
-    const kvMatch = rawClean.match(/group_name\s*[:=]\s*["']?([^\n,"'}\]]+)/i);
-    if (kvMatch?.[1]) return clean(kvMatch[1]) ?? null;
-
-    const rawParen = fromParen(rawClean);
-    if (rawParen) return rawParen;
-    const anyParen = fromAnyParen(rawClean);
-    if (anyParen) return anyParen;
-    return rawClean;
-  }
-
-  return fromParen(companyTitle) ?? fromAnyParen(companyTitle);
-}
-
-function extractCompanyName(raw: string | null, fallbackTitle: string | null): string {
-  const clean = (value: unknown) => {
-    const v = String(value ?? "").trim();
-    return v.length > 0 ? v : null;
-  };
-  const dedupeRepeatedGroupSuffix = (value: string) =>
-    value.replace(/\s+\(([^()]+)\)\s+\(\1\)\s*$/i, " ($1)").trim();
-
-  const fromParsed = (value: unknown): string | null => {
-    if (!value || typeof value !== "object") return null;
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        const found = fromParsed(item);
-        if (found) return found;
-      }
-      return null;
-    }
-
-    const record = value as Record<string, unknown>;
-    const direct =
-      clean(record.empresa_name) ??
-      clean(record.company_name) ??
-      clean(record.nome_fantasia) ??
-      clean(record.razao_social) ??
-      clean(record.title) ??
-      clean(record.name);
-    if (direct) return direct;
-
-    for (const nested of Object.values(record)) {
-      const found = fromParsed(nested);
-      if (found) return found;
-    }
-    return null;
-  };
-
-  const rawClean = clean(raw);
-  if (rawClean) {
-    try {
-      const parsed = JSON.parse(rawClean);
-      const found = fromParsed(parsed);
-      if (found) return found;
-    } catch {
-      // noop: value is not JSON
-    }
-
-    const kvMatch = rawClean.match(/(?:empresa_name|company_name|nome_fantasia|razao_social)\s*[:=]\s*["']?([^\n,"'}\]]+)/i);
-    if (kvMatch?.[1]) return clean(kvMatch[1]) ?? (fallbackTitle ?? "-");
-
-    const titleMatch = rawClean.match(/\b(?:title|name)\s*[:=]\s*["']?([^\n,"'}\]]+)/i);
-    if (titleMatch?.[1]) return clean(titleMatch[1]) ?? (fallbackTitle ?? "-");
-
-    return dedupeRepeatedGroupSuffix(rawClean);
-  }
-
-  return dedupeRepeatedGroupSuffix(clean(fallbackTitle) ?? "-");
-}
-
-function pickField(map: Record<string, Primitive>, possibleIds: readonly string[]) {
-  for (const id of possibleIds) {
-    const value = map[id];
-    if (value !== undefined && value !== null && String(value).trim() !== "") return String(value);
-  }
-  return null;
-}
-
-function resolveField(entries: FieldEntry[], possibleIds: readonly string[], labelHints: string[] = []) {
-  for (const id of possibleIds) {
-    const found = entries.find((entry) => entry.id === id && isFilled(entry.value));
-    if (found) {
-      return {
-        value: String(found.value),
-        fieldId: found.id,
-        fieldLabel: found.label || undefined,
-        source: "field-id",
-      };
-    }
-  }
-
-  if (labelHints.length > 0) {
-    for (const entry of entries) {
-      const normalized = normalizeText(entry.label);
-      if (!normalized || !isFilled(entry.value)) continue;
-      if (labelHints.some((hint) => normalized.includes(normalizeText(hint)))) {
-        return {
-          value: String(entry.value),
-          fieldId: entry.id,
-          fieldLabel: entry.label || undefined,
-          source: "field-label",
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
-export function toBoolLike(value: string | null) {
-  if (!value) return null;
-  const clean = normalizeText(value);
-  if (["nao", "false", "pendente", "no", "nao atingido"].some((k) => clean.includes(k))) return false;
-  if (["sim", "true", "atingido", "ok", "yes"].some((k) => clean.includes(k))) return true;
-  return null;
-}
-
-export function parseDate(value: string | null) {
-  if (!value) return null;
-  const raw = value.trim();
-  const dt = new Date(raw);
-  if (!Number.isNaN(dt.getTime())) return dt;
-
-  const lower = normalizeText(raw);
-  const monthMap: Record<string, string> = {
-    janeiro: "01",
-    fevereiro: "02",
-    marco: "03",
-    abril: "04",
-    maio: "05",
-    junho: "06",
-    julho: "07",
-    agosto: "08",
-    setembro: "09",
-    outubro: "10",
-    novembro: "11",
-    dezembro: "12",
-  };
-  const monthMatch = lower.match(/(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})(?:,\s*(\d{1,2}):(\d{2}))?/);
-  if (monthMatch) {
-    const [, d, monthName, y, h = "00", m = "00"] = monthMatch;
-    const mm = monthMap[monthName];
-    if (mm) {
-      const isoLike = `${y}-${mm}-${d.padStart(2, "0")}T${h.padStart(2, "0")}:${m}:00`;
-      const parsed = new Date(isoLike);
-      if (!Number.isNaN(parsed.getTime())) return parsed;
-    }
-  }
-
-  const parts = value.split("/");
-  if (parts.length === 3) {
-    const [dd, mm, yyyy] = parts;
-    const converted = new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
-    if (!Number.isNaN(converted.getTime())) return converted;
-  }
-  return null;
-}
-
-export function formatDate(value: string | null) {
-  if (!value) return "-";
-  const parsed = parseDate(value);
-  if (!parsed) return value;
-  return parsed.toLocaleDateString("pt-BR");
-}
-
-export function formatDays(value: number | null) {
-  if (value === null) return "-";
-  return `${value} dia${value === 1 ? " útil" : "s úteis"}`;
-}
+// Parsing/format de datas reexportados de utils/dates.ts.
+export { parseDate, formatDate, formatDays } from "@/src/core/utils/dates";
+import { parseDate } from "@/src/core/utils/dates";
 
 function calcCurrentPhase(phasesHistory: PhaseHistory[]) {
   const sorted = [...phasesHistory]
@@ -423,96 +190,10 @@ function classifyHealth({
   return { statusSaude: "No Prazo" as const, situacao: "SAUDAVEL" as const };
 }
 
-function phaseArea(name: string) {
-  const n = normalizeText(name);
-  if (n.includes("pesquisa") || n.includes("copsoq") || n.includes("saude")) return "Saude" as const;
-  if (
-    n.includes("triagem") ||
-    n.includes("agend") ||
-    n.includes("visita") ||
-    n.includes("relatorio") ||
-    n.includes("aep") ||
-    n.includes("aet") ||
-    n.includes("pgr") ||
-    n.includes("aprov")
-  ) {
-    return "Seguranca" as const;
-  }
-  return "Comercial" as const;
-}
 
-export function buildAudit(phasesHistory: PhaseHistory[], diaVisitaPlanejadaRaw?: string | null): AuditData {
-  const sorted = [...phasesHistory]
-    .filter((p) => p.firstTimeIn)
-    .sort((a, b) => new Date(a.firstTimeIn ?? "").getTime() - new Date(b.firstTimeIn ?? "").getTime());
-  const currentIndex = Math.max(sorted.length - 1, 0);
-  const visitaDate = parseDate(diaVisitaPlanejadaRaw ?? null);
-  const triagemStart =
-    sorted.find((p) => normalizeText(p.phase?.name).includes("triagem"))?.firstTimeIn ?? sorted[0]?.firstTimeIn;
-  const schedulePlanningDays =
-    triagemStart && visitaDate ? diffDaysBetween(triagemStart, visitaDate.toISOString()) : null;
-  const waitUntilVisitDays = visitaDate ? businessDaysBetweenDates(new Date(), visitaDate) : null;
 
-  const items: HistoryAuditItem[] = sorted.map((item, idx) => {
-    const current = idx === currentIndex;
-    const nextFirstTimeIn = sorted[idx + 1]?.firstTimeIn ?? null;
-    const byTimeline = current ? dateToDays(item.firstTimeIn) : diffDaysBetween(item.firstTimeIn, nextFirstTimeIn);
-    let byDuration = !current && item.duration ? Math.floor(item.duration / 86400) : null;
-    const name = item.phase?.name || "Fase sem nome";
-    const normalized = normalizeText(name);
-    const isAgendamento = normalized.includes("agend");
-
-    if (current && isAgendamento && schedulePlanningDays !== null) {
-      byDuration = schedulePlanningDays;
-    }
-    const days = Math.max(0, byTimeline ?? byDuration ?? 0);
-    let risk: HistoryAuditItem["risk"] = "ok";
-    let note = "Dentro do prazo";
-    if (normalized.includes("triagem") && days > 5) {
-      risk = "critical";
-      note = "Gargalo identificado";
-    } else if (isAgendamento && days > 3) {
-      risk = "warning";
-      note =
-        waitUntilVisitDays && waitUntilVisitDays > 0
-          ? `Visita agendada para daqui ${waitUntilVisitDays} dias`
-          : "Aguardando cliente";
-    } else if (current && days > DEFAULT_SLA_DAYS) {
-      risk = "warning";
-      note = "Atenção de SLA";
-    }
-    return { phaseName: name, days, isCurrent: current, risk, note, firstTimeIn: item.firstTimeIn };
-  });
-
-  const areas: LeadAreas = { Comercial: 0, Seguranca: 0, Saude: 0 };
-  for (const item of items) {
-    const area = phaseArea(item.phaseName);
-    areas[area] += item.days;
-  }
-
-  const leadTimeByPhases = items.reduce((sum, i) => sum + i.days, 0);
-  const arquivoStart = sorted.find((phase) => normalizeText(phase.phase?.name) === "arquivo")?.firstTimeIn ?? null;
-  const totalDaysFromStart =
-    sorted[0]?.firstTimeIn && arquivoStart
-      ? diffDaysBetween(sorted[0].firstTimeIn, arquivoStart) ?? leadTimeByPhases
-      : dateToDays(sorted[0]?.firstTimeIn) ?? leadTimeByPhases;
-  const leadTimeTotalDays = totalDaysFromStart;
-  const hasHistoricalBottleneck = items.some((i) => i.days > 10);
-  const urgentTechnicalDelay = items.some(
-    (i) => i.isCurrent && normalizeText(i.phaseName).includes("aguardando relatorio") && i.days >= 7,
-  );
-
-  return {
-    items,
-    leadTimeTotalDays,
-    totalDaysFromStart,
-    schedulePlanningDays,
-    waitUntilVisitDays,
-    areas,
-    hasHistoricalBottleneck,
-    urgentTechnicalDelay,
-  };
-}
+import { buildAudit } from "@/src/core/services/row-builder/audit";
+export { buildAudit };
 
 export function buildDashboardRow(
   card: CardNode,

@@ -257,9 +257,7 @@ function hasVisitStep(demand: FlowDemandType) {
   return demand === "AEP" || demand === "AET" || demand === "MAPEAMENTO PSIC.";
 }
 
-function pipefyCardUrl(cardId: string) {
-  return `https://app.pipefy.com/open-cards/${cardId}`;
-}
+import { pipefyCardUrl } from "@/src/core/utils/pipefy";
 
 export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: PesquisaMetricsSnapshot | null) {
   const rowsEmElaboracao = rows.filter(

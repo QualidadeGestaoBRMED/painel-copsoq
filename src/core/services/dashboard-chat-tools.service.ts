@@ -13,16 +13,11 @@ import type {
 //   3. consultar — filtros + group by + aggregate + order by + limit (estilo SQL)
 // ============================================================================
 
+import { normalizeLoose } from "@/src/core/utils/normalize";
+
+// Comparações fuzzy desta service ignoram pontuação ("H-TECH" ≡ "h tech" ≡ "h.tech").
 function norm(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  return String(value)
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    // Troca qualquer não-alfanumérico (hífen, ponto, espaço extra) por um único espaço.
-    // Garante que "H-TECH" ≡ "h tech" ≡ "h.tech".
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
+  return normalizeLoose(value === null || value === undefined ? "" : String(value));
 }
 
 // Operadores suportados em filtros. LLM pode usar valor direto (=== eq normalizado)
@@ -259,118 +254,123 @@ function buildFilterSuggestion(
   return Object.keys(out).length > 0 ? out : null;
 }
 
-function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
-  const source: Item[] =
-    params.origem === "pesquisas" ? snapshot.pesquisas : snapshot.demandas;
-  const filtered = source.filter((item) => matchesFilters(item, params.filtros));
-  const limit = clampLimit(params.limit);
-  // Em modo groupBy, default um pouco maior pra distribuições caberem (ex: por fase),
-  // mas ainda limitado pra evitar payloads monstro.
-  const groupLimit = clampLimit(params.limit, 30, 100);
+// Anexa metadados de "valores reais possíveis" ao resultado quando o filtro
+// derrubou tudo. Ajuda o LLM a corrigir o próximo turno sem chutar de novo.
+function attachSuggestion<R extends object>(
+  result: R,
+  sugestao: Record<string, string[]> | null,
+  motivo: string,
+): R {
+  if (!sugestao) return result;
+  return { ...result, sugestao: { motivo, valoresReaisPorCampo: sugestao } };
+}
 
-  // Quando o filtro derrubou tudo, anexa os valores reais possíveis para o LLM
-  // ver e refazer a chamada. Custo desprezível em tokens; salva o usuário de respostas erradas.
-  const sugestao =
-    filtered.length === 0 && source.length > 0 ? buildFilterSuggestion(params.filtros, source) : null;
+function normalizeAgruparPor(value: ConsultaParams["agruparPor"]): string[] | null {
+  if (!value) return null;
+  const arr = Array.isArray(value) ? value : [value];
+  return arr.length > 0 ? arr : null;
+}
 
-  const agruparPor = params.agruparPor
-    ? Array.isArray(params.agruparPor)
-      ? params.agruparPor
-      : [params.agruparPor]
-    : null;
+// Resolve a projeção default por origem quando o LLM não especificou nenhuma.
+// Mantém os tool results enxutos, economizando tokens no próximo turno.
+function resolveProjection(params: ConsultaParams): string[] {
+  if (params.projecao && params.projecao.length > 0) return params.projecao;
+  return params.origem === "pesquisas" ? DEFAULT_PROJECTION_PESQUISAS : DEFAULT_PROJECTION_DEMANDAS;
+}
 
-  if (agruparPor && agruparPor.length > 0) {
-    const groups = new Map<string, { partes: Record<string, unknown>; itens: Item[] }>();
-    for (const item of filtered) {
-      const { key, partes } = groupKey(item as unknown as Record<string, unknown>, agruparPor);
-      let bucket = groups.get(key);
-      if (!bucket) {
-        bucket = { partes, itens: [] };
-        groups.set(key, bucket);
-      }
-      bucket.itens.push(item);
+// Caminho de agrupamento: monta buckets, aplica agregação e ordena.
+function runGroupedConsulta(
+  filtered: Item[],
+  agruparPor: string[],
+  params: ConsultaParams,
+  groupLimit: number,
+  sugestao: Record<string, string[]> | null,
+) {
+  const groups = new Map<string, { partes: Record<string, unknown>; itens: Item[] }>();
+  for (const item of filtered) {
+    const { key, partes } = groupKey(item as unknown as Record<string, unknown>, agruparPor);
+    let bucket = groups.get(key);
+    if (!bucket) {
+      bucket = { partes, itens: [] };
+      groups.set(key, bucket);
     }
-    let resultado = Array.from(groups.values()).map((g) => ({
-      ...g.partes,
-      ...(params.agregar ? aggregateGroup(g.itens, params.agregar) : { count: g.itens.length }),
-    }));
+    bucket.itens.push(item);
+  }
+  let resultado = Array.from(groups.values()).map((g) => ({
+    ...g.partes,
+    ...(params.agregar ? aggregateGroup(g.itens, params.agregar) : { count: g.itens.length }),
+  }));
 
-    if (params.ordenarPor && params.ordenarPor.length > 0) {
-      resultado = sortRecords(resultado, params.ordenarPor);
-    } else {
-      // Default: ordenar por count desc se houver count.
-      resultado.sort((a, b) => Number(b.count ?? 0) - Number(a.count ?? 0));
-    }
+  if (params.ordenarPor && params.ordenarPor.length > 0) {
+    resultado = sortRecords(resultado, params.ordenarPor);
+  } else {
+    // Default: ordenar por count desc quando há count.
+    resultado.sort((a, b) => Number(b.count ?? 0) - Number(a.count ?? 0));
+  }
 
-    return {
+  return attachSuggestion(
+    {
       origem: params.origem,
       totalAntesDeAgrupar: filtered.length,
       totalGrupos: resultado.length,
       retornado: Math.min(resultado.length, groupLimit),
       grupos: resultado.slice(0, groupLimit),
-      ...(sugestao
-        ? {
-            sugestao: {
-              motivo:
-                "Filtros não casaram com nenhum item. Os valores listados em valoresReaisPorCampo são os que existem no painel — refaça a consulta usando um deles exatamente como aparece.",
-              valoresReaisPorCampo: sugestao,
-            },
-          }
-        : {}),
-    };
+    },
+    sugestao,
+    "Filtros não casaram com nenhum item. Os valores listados em valoresReaisPorCampo são os que existem no painel — refaça a consulta usando um deles exatamente como aparece.",
+  );
+}
+
+// Caminho sem groupBy: agregação global única OU lista de itens projetada.
+function runListConsulta(
+  filtered: Item[],
+  params: ConsultaParams,
+  limit: number,
+  sugestao: Record<string, string[]> | null,
+) {
+  const sorted =
+    params.ordenarPor && params.ordenarPor.length > 0
+      ? (sortRecords(filtered as unknown as Array<Record<string, unknown>>, params.ordenarPor) as unknown as Item[])
+      : filtered;
+
+  if (params.agregar && Object.keys(params.agregar).length > 0) {
+    return attachSuggestion(
+      {
+        origem: params.origem,
+        total: filtered.length,
+        agregacaoGlobal: aggregateGroup(filtered, params.agregar),
+      },
+      sugestao,
+      "Filtros não casaram com nenhum item. Use um dos valores listados em valoresReaisPorCampo.",
+    );
   }
 
-  // Sem groupBy: lista de itens
-  let resultadoItens = [...filtered];
-  if (params.ordenarPor && params.ordenarPor.length > 0) {
-    resultadoItens = sortRecords(
-      resultadoItens as unknown as Array<Record<string, unknown>>,
-      params.ordenarPor,
-    ) as unknown as Item[];
-  }
-  // Se há agregação sem groupBy, faz agregação global única.
-  if (params.agregar && Object.keys(params.agregar).length > 0) {
-    const agg = aggregateGroup(filtered, params.agregar);
-    return {
+  const projection = resolveProjection(params);
+  return attachSuggestion(
+    {
       origem: params.origem,
       total: filtered.length,
-      agregacaoGlobal: agg,
-      ...(sugestao
-        ? {
-            sugestao: {
-              motivo:
-                "Filtros não casaram com nenhum item. Use um dos valores listados em valoresReaisPorCampo.",
-              valoresReaisPorCampo: sugestao,
-            },
-          }
-        : {}),
-    };
+      retornado: Math.min(filtered.length, limit),
+      itens: sorted.slice(0, limit).map((item) => projectItem(item, projection)),
+    },
+    sugestao,
+    "Filtros não casaram com nenhum item. Refaça a consulta usando exatamente um dos valores em valoresReaisPorCampo.",
+  );
+}
+
+function executeConsulta(params: ConsultaParams, snapshot: CompactSnapshot) {
+  const source: Item[] = params.origem === "pesquisas" ? snapshot.pesquisas : snapshot.demandas;
+  const filtered = source.filter((item) => matchesFilters(item, params.filtros));
+  const limit = clampLimit(params.limit);
+  const groupLimit = clampLimit(params.limit, 30, 100);
+  const sugestao =
+    filtered.length === 0 && source.length > 0 ? buildFilterSuggestion(params.filtros, source) : null;
+  const agruparPor = normalizeAgruparPor(params.agruparPor);
+
+  if (agruparPor) {
+    return runGroupedConsulta(filtered, agruparPor, params, groupLimit, sugestao);
   }
-
-  // Sem projeção explícita, aplica enxuta default (cabe nos campos comuns) — economia
-  // grande de tokens. Se o LLM precisar de mais campos, ele explicita `projecao`.
-  const projection =
-    params.projecao && params.projecao.length > 0
-      ? params.projecao
-      : params.origem === "pesquisas"
-        ? DEFAULT_PROJECTION_PESQUISAS
-        : DEFAULT_PROJECTION_DEMANDAS;
-
-  return {
-    origem: params.origem,
-    total: filtered.length,
-    retornado: Math.min(filtered.length, limit),
-    itens: resultadoItens.slice(0, limit).map((item) => projectItem(item, projection)),
-    ...(sugestao
-      ? {
-          sugestao: {
-            motivo:
-              "Filtros não casaram com nenhum item. Refaça a consulta usando exatamente um dos valores em valoresReaisPorCampo.",
-            valoresReaisPorCampo: sugestao,
-          },
-        }
-      : {}),
-  };
+  return runListConsulta(filtered, params, limit, sugestao);
 }
 
 function sortRecords(

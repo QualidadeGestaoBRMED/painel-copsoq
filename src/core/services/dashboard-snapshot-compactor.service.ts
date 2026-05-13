@@ -4,7 +4,7 @@ import type { DashboardBigNumbers } from "@/src/core/services/dashboard-metrics.
 // Estrutura mínima que o compactor precisa — aceita PesquisaSnapshotPayload (cache) ou PesquisaMetricsSnapshot (UI).
 type PesquisaItemsBag = { items: PesquisaSnapshotItem[] } | null | undefined;
 
-const PIPEFY_BASE_URL = "https://app.pipefy.com/open-cards";
+import { PIPEFY_BASE_URL } from "@/src/core/utils/pipefy";
 // Limites grandes apenas como salvaguarda — o snapshot vai do cliente ao servidor (não direto pro LLM).
 // O LLM acessa o snapshot completo via tool calling, sem precisar caber no contexto do modelo.
 const MAX_DEMANDS = 5000;

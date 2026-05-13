@@ -46,13 +46,12 @@ export type RoadmapServicePlan = {
   source: string;
 };
 
-export function normalizeClassText(value: Primitive | string | undefined) {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
+import {
+  normalizeText as normalizeClassTextShared,
+  normalizeLoose as normalizeLooseShared,
+} from "@/src/core/utils/normalize";
+
+export const normalizeClassText = normalizeClassTextShared;
 
 function hasToken(source: string, token: string) {
   return new RegExp(`(^|[^a-z0-9])${token}([^a-z0-9]|$)`).test(source);
@@ -62,9 +61,7 @@ function isFilled(value: Primitive | string | undefined) {
   return value !== undefined && value !== null && String(value).trim() !== "";
 }
 
-function normalizeLoose(value: Primitive | string | undefined) {
-  return normalizeClassText(value).replace(/[^a-z0-9]+/g, " ").trim();
-}
+const normalizeLoose = normalizeLooseShared;
 
 function isExplicitPsicServiceField(item: FieldLike) {
   const id = normalizeClassText(item.field?.id);

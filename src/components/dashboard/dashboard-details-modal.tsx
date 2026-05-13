@@ -118,9 +118,7 @@ function demandSummary(demand: Nr1FlowDemand) {
   return `Roadmap: ${roadmap} - COPSOQ: ${copsoq}`;
 }
 
-function pipefyCardUrl(cardId: string) {
-  return `https://app.pipefy.com/open-cards/${cardId}`;
-}
+import { pipefyCardUrl } from "@/src/core/utils/pipefy";
 
 function IdLink({ label, id }: { label: string; id: string }) {
   return (

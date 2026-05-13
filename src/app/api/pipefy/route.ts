@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+
+import { withAuthenticatedRoute } from "@/src/lib/api-route";
 import { runPipefyQuery } from "@/src/data/pipefy.data";
 
 type PipefyBody = {
@@ -11,12 +12,7 @@ function operationName(query: string) {
   return query.match(/\b(?:query|mutation)\s+([A-Za-z0-9_]+)/)?.[1] ?? "anonymous";
 }
 
-export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json({ errors: [{ message: "Não autenticado." }] }, { status: 401 });
-  }
-
+export const POST = withAuthenticatedRoute(async (req) => {
   let body: PipefyBody;
   try {
     body = (await req.json()) as PipefyBody;
@@ -34,4 +30,4 @@ export async function POST(req: Request) {
   const result = await runPipefyQuery(body.query, body.variables);
   console.log(`[pipefy] ${label} done status=${result.status} ms=${Date.now() - startedAt}`);
   return NextResponse.json(result.payload, { status: result.status });
-}
+});

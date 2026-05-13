@@ -8,6 +8,7 @@ import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
 import { DashboardTable, type DashboardGlobalStatusView } from "@/src/components/dashboard/dashboard-table";
 import { DashboardChatSheet } from "@/src/components/chat/dashboard-chat-sheet";
+import { useFilterOptions } from "@/src/core/hooks/use-filter-options";
 import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
@@ -270,30 +271,7 @@ export default function Home() {
   }, []);
 
   // Opções de filtro derivadas dos dados carregados.
-  const squads = useMemo(() => {
-    const uniq = new Set(rows.map((r) => r.squad).filter(Boolean) as string[]);
-    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
-  }, [rows]);
-
-  const tiers = useMemo(() => {
-    const uniq = new Set(rows.map((r) => r.tier).filter(Boolean) as string[]);
-    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
-  }, [rows]);
-
-  const gruposEmpresa = useMemo(() => {
-    const uniq = new Set(rows.map((r) => r.grupoEmpresa).filter(Boolean) as string[]);
-    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
-  }, [rows]);
-
-  const responsaveis = useMemo(() => {
-    const uniq = new Set(rows.map((r) => r.responsavelElaboracao).filter(Boolean) as string[]);
-    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
-  }, [rows]);
-
-  const gestores = useMemo(() => {
-    const uniq = new Set(rows.map((r) => r.gestorConta).filter(Boolean) as string[]);
-    return ["todos", ...Array.from(uniq).sort((a, b) => a.localeCompare(b))];
-  }, [rows]);
+  const { squads, tiers, gruposEmpresa, responsaveis, gestores } = useFilterOptions(rows);
 
   // Recorte principal da tabela. Os KPIs acompanham este mesmo recorte para manter leitura consistente.
   const filteredRows = useMemo(() => {

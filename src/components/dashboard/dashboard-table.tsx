@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent } from "@/src/components/ui/card";
+import { HoverTooltip } from "@/src/components/ui/hover-tooltip";
+import { StatusBadge, type StatusBadgeTone } from "@/src/components/ui/status-badge";
 import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import { cn } from "@/src/lib/utils";
 import type { DashboardRow } from "@/src/types/dashboard";
@@ -155,41 +157,41 @@ export function DashboardTable({
                         <ArrowUpDown className="h-3 w-3 opacity-50" />
                       )}
                     </button>
-                    <span className="group relative inline-flex items-center">
-                      <button
-                        type="button"
-                        aria-label="Detalhes dos SLAs do projeto"
-                        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-border/80 bg-background/70 text-[10px] font-semibold text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                      >
-                        i
-                      </button>
-                      <span
-                        role="tooltip"
-                        className="pointer-events-none absolute right-0 top-full z-50 mt-2 w-80 rounded-md border border-border bg-popover p-3 text-left text-xs text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
-                      >
-                        <span className="block font-semibold normal-case tracking-normal text-foreground">
-                          Status da jornada
-                        </span>
-                        <span className="mt-1 block normal-case tracking-normal text-muted-foreground">
-                          Avaliamos os <span className="font-medium text-foreground">filhos</span> da jornada (AEP/AET/RDT). O card pai parado em
-                          uma fase enquanto o filho corre <span className="font-medium text-foreground">não</span> entra como atraso. Marcamos
-                          como <span className="font-medium text-foreground">Atrasado</span> se algum filho tem prazo do
-                          relatório vencido ou se o tempo na fase atual excede o SLA abaixo.
-                        </span>
-                        <ul className="mt-2 space-y-1 normal-case tracking-normal">
-                          {SLA_REFERENCIA.map((item) => (
-                            <li key={item.etapa} className="flex justify-between gap-2">
-                              <span className="text-foreground">{item.etapa}</span>
-                              <span className="whitespace-nowrap text-muted-foreground">{item.dias}</span>
-                            </li>
-                          ))}
-                        </ul>
-                        <span className="mt-2 block normal-case tracking-normal text-muted-foreground">
-                          Fonte: <span className="font-mono text-[11px]">src/core/constants/pipefy.constants.ts</span>{" "}
-                          (NR1_SLA_DAYS).
-                        </span>
+                    <HoverTooltip
+                      side="left"
+                      width={320}
+                      trigger={
+                        <button
+                          type="button"
+                          aria-label="Detalhes dos SLAs do projeto"
+                          className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-border/80 bg-background/70 text-[10px] font-semibold text-muted-foreground transition-colors hover:border-primary/60 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        >
+                          i
+                        </button>
+                      }
+                    >
+                      <span className="block font-semibold normal-case tracking-normal text-foreground">
+                        Status da jornada
                       </span>
-                    </span>
+                      <span className="mt-1 block normal-case tracking-normal text-muted-foreground">
+                        Avaliamos os <span className="font-medium text-foreground">filhos</span> da jornada (AEP/AET/RDT). O card pai parado em
+                        uma fase enquanto o filho corre <span className="font-medium text-foreground">não</span> entra como atraso. Marcamos
+                        como <span className="font-medium text-foreground">Atrasado</span> se algum filho tem prazo do
+                        relatório vencido ou se o tempo na fase atual excede o SLA abaixo.
+                      </span>
+                      <ul className="mt-2 space-y-1 normal-case tracking-normal">
+                        {SLA_REFERENCIA.map((item) => (
+                          <li key={item.etapa} className="flex justify-between gap-2">
+                            <span className="text-foreground">{item.etapa}</span>
+                            <span className="whitespace-nowrap text-muted-foreground">{item.dias}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <span className="mt-2 block normal-case tracking-normal text-muted-foreground">
+                        Fonte: <span className="font-mono text-[11px]">src/core/constants/pipefy.constants.ts</span>{" "}
+                        (NR1_SLA_DAYS).
+                      </span>
+                    </HoverTooltip>
                   </div>
                 </th>
               </tr>
@@ -275,18 +277,17 @@ export function DashboardTable({
                       ) : null}
                     </td>
                     <td className="px-4 py-3 align-top">
-                      <span
-                        className={cn(
-                          "inline-flex rounded-md px-2 py-1 text-xs",
+                      <StatusBadge
+                        tone={
                           row.quorumAtingido === true
-                            ? "bg-primary/10 text-primary"
+                            ? "success"
                             : row.quorumAtingido === false
-                              ? "bg-secondary/20 text-foreground"
-                              : "bg-muted text-muted-foreground",
-                        )}
+                              ? "warning"
+                              : "muted"
+                        }
                       >
                         {row.quorumAtingido === null ? "-" : row.quorumAtingido ? "Atingido" : "Pendente"}
-                      </span>
+                      </StatusBadge>
                       <p className="mt-2 text-xs text-muted-foreground">
                         COPSOQ: {row.statusCopsoq || "Sem vínculo"}
                       </p>
@@ -297,22 +298,12 @@ export function DashboardTable({
                           ? "Concluído"
                           : (globalStatus?.statusJornada ??
                               (row.aepAtrasado || row.operational.situacao === "TRAVADO" ? "Atrasado" : "Em dia"));
+                        const tone: StatusBadgeTone =
+                          status === "Atrasado" ? "destructive" : status === "Concluído" ? "concluido" : "success";
                         return (
-                          <>
-                            <span
-                              className={cn(
-                                "inline-flex rounded-md px-2 py-1 text-xs",
-                                status === "Atrasado"
-                                  ? "bg-destructive/10 text-destructive"
-                                  : status === "Concluído"
-                                    ? "border border-sky-200 bg-sky-50 text-sky-700"
-                                    : "bg-primary/10 text-primary",
-                              )}
-                              title={status}
-                            >
-                              {status}
-                            </span>
-                          </>
+                          <StatusBadge tone={tone} title={status}>
+                            {status}
+                          </StatusBadge>
                         );
                       })()}
                       <p className="mt-2 text-xs text-muted-foreground">Lead Time: {row.leadTimeTotalDays} dias</p>

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { auth } from "@/auth";
+import { withAuthenticatedRoute } from "@/src/lib/api-route";
 import {
   readDashboardCache,
   type DashboardCachePayload,
@@ -8,12 +8,7 @@ import {
 } from "@/src/data/dashboard-cache.data";
 
 // Entrega ao front a última fotografia do dashboard sem consultar o Pipefy.
-export async function GET() {
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  }
-
+export const GET = withAuthenticatedRoute(async () => {
   try {
     const cache = await readDashboardCache();
     return NextResponse.json({ hit: Boolean(cache), cache });
@@ -21,15 +16,10 @@ export async function GET() {
     const message = error instanceof Error ? error.message : "Falha ao carregar cache do dashboard.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
-}
+});
 
 // Grava uma fotografia nova depois que o client conclui a sincronização com o Pipefy.
-export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  }
-
+export const POST = withAuthenticatedRoute(async (req) => {
   let payload: DashboardCachePayload;
   try {
     payload = (await req.json()) as DashboardCachePayload;
@@ -49,4 +39,4 @@ export async function POST(req: Request) {
     const message = error instanceof Error ? error.message : "Falha ao gravar cache do dashboard.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
-}
+});

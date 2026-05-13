@@ -14,31 +14,13 @@ function avgNumbers(values: Array<number | null | undefined>) {
   return Math.round(valid.reduce((acc, value) => acc + value, 0) / valid.length);
 }
 
-// SLAs e tempos de laudo são lidos em dias úteis.
-export function diffBusinessDays(startValue: string | null | undefined, endValue: string | null | undefined) {
-  if (!startValue || !endValue) return null;
-  const startDate = new Date(startValue);
-  const endDate = new Date(endValue);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return null;
-  if (endDate.getTime() <= startDate.getTime()) return 0;
-
-  const start = new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
-  const end = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
-  let days = 0;
-  const cursor = new Date(start);
-  cursor.setDate(cursor.getDate() + 1);
-  while (cursor.getTime() <= end.getTime()) {
-    const day = cursor.getDay();
-    if (day !== 0 && day !== 6) days += 1;
-    cursor.setDate(cursor.getDate() + 1);
-  }
-  return days;
-}
+// Reexportado de utils/dates.ts (mesma semântica, fonte única).
+export { diffBusinessDays } from "@/src/core/utils/dates";
+import { diffBusinessDays } from "@/src/core/utils/dates";
 
 // Normalização agressiva para comparar nomes de fase vindos do Pipefy.
-function normalizePhaseText(value: string | null | undefined) {
-  return normalizeText(value).replace(/[^a-z0-9]/g, "");
-}
+import { normalizePhaseKey } from "@/src/core/utils/normalize";
+const normalizePhaseText = normalizePhaseKey;
 
 function relationCards<T>(relations: { cards?: T[] } | Array<{ cards?: T[] }> | null | undefined): T[] {
   if (!relations) return [];

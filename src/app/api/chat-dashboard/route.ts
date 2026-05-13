@@ -2,10 +2,10 @@ import OpenAI from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { NextResponse } from "next/server";
 
-import { auth } from "@/auth";
 import { CHAT_TOOLS, executeChatTool } from "@/src/core/services/dashboard-chat-tools.service";
 import { classifyQuestion } from "@/src/core/services/chat-router.service";
 import { redactSnapshotForLLM } from "@/src/core/services/snapshot-redactor.service";
+import { withAuthenticatedRoute } from "@/src/lib/api-route";
 import { checkRateLimit, cleanupExpiredBuckets } from "@/src/lib/rate-limit";
 import type { CompactSnapshot } from "@/src/core/services/dashboard-snapshot-compactor.service";
 
@@ -94,14 +94,9 @@ function logUsage(payload: {
   console.log(JSON.stringify({ ts: new Date().toISOString(), ...payload }));
 }
 
-export async function POST(req: Request) {
-  const session = await auth();
-  if (!session?.user?.email) {
-    return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  }
-
+export const POST = withAuthenticatedRoute(async (req, { email }) => {
   // Rate limit por email da sessão. Aplicado antes de qualquer custo (parse, OpenAI).
-  const rateLimit = checkRateLimit(`chat:${session.user.email}`, {
+  const rateLimit = checkRateLimit(`chat:${email}`, {
     windowMs: RATE_LIMIT_WINDOW_MS,
     max: RATE_LIMIT_MAX,
   });
@@ -285,4 +280,4 @@ export async function POST(req: Request) {
       Connection: "keep-alive",
     },
   });
-}
+});

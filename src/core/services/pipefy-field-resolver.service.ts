@@ -12,13 +12,10 @@ export type ResolvedPipefyField = {
   source: "field-id";
 };
 
-export function normalizeFieldText(value: Primitive | string | undefined) {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
+import { normalizeText } from "@/src/core/utils/normalize";
+
+// Alias mantido para imports existentes; mesma sem\u00e2ntica de normalizeText.
+export const normalizeFieldText = normalizeText;
 
 export function isFieldFilled(value: Primitive | string | undefined) {
   return value !== undefined && value !== null && String(value).trim() !== "";

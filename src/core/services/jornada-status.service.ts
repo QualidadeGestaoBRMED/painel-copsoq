@@ -68,12 +68,7 @@ export function inferSlaFromFase(fase: string | null | undefined): number | null
   return null;
 }
 
-function normalize(value: string | null | undefined) {
-  return (value ?? "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "");
-}
+import { normalizeText as normalize } from "@/src/core/utils/normalize";
 
 export type JornadaStatus = {
   status: "Atrasado" | "Em dia";

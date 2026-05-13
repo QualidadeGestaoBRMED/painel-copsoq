@@ -1,3 +1,4 @@
+import { normalizeKey as sharedNormalizeKey } from "@/src/core/utils/normalize";
 import type { CardNode, CardRelation } from "@/src/types/dashboard";
 
 // Grafo de caso NR-01:
@@ -30,14 +31,7 @@ function parentIdsOf(card: CardNode) {
 }
 
 // Chave textual usada só para aproximar cards filhos ocultos do mesmo título quando a relação explícita falha.
-function normalizeKey(value: string | null | undefined) {
-  return String(value ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
+const normalizeKey = sharedNormalizeKey;
 
 // Leitura direta de campo por ID. Aqui não há fallback por label para manter a regra previsível.
 function fieldValue(card: CardNode, ids: string[]) {
@@ -49,9 +43,7 @@ function fieldValue(card: CardNode, ids: string[]) {
   return null;
 }
 
-function isYes(value: string | null) {
-  return ["sim", "yes", "true", "ok"].some((token) => normalizeKey(value).includes(token));
-}
+import { isYes } from "@/src/core/utils/booleans";
 
 // Alguns cards filhos são criados no mesmo pipe SST, mas marcados como ocultos no formulário.
 function isHiddenExecutionChild(card: CardNode) {
