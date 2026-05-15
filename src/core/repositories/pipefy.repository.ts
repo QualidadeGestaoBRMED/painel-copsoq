@@ -27,24 +27,19 @@ async function gqlRequest<T>({
 
   while (attempt <= retries) {
     try {
-      const response = await fetch("/api/pipefy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, variables }),
-      });
+      const { status, payload } = await callPipefy(query, variables);
 
-      const payload = await response.json();
-      const retryable = response.status >= 500 || response.status === 429;
+      const retryable = status >= 500 || status === 429;
       if (retryable && attempt < retries) {
         await sleep(400 * 2 ** attempt);
         attempt += 1;
         continue;
       }
 
-      if (!response.ok || payload?.errors?.length) {
+      if (status < 200 || status >= 300 || payload?.errors?.length) {
         throw new Error(
           payload?.errors?.[0]?.message ||
-            `Falha na API Pipefy (${response.status}). Tente novamente em instantes.`,
+            `Falha na API Pipefy (${status}). Tente novamente em instantes.`,
         );
       }
 
@@ -57,6 +52,23 @@ async function gqlRequest<T>({
     }
   }
   throw lastError;
+}
+
+// No servidor (cron, server actions) chamamos a fonte diretamente — sem URL relativa.
+// No browser, mantemos a chamada via /api/pipefy para preservar a barreira de auth.
+async function callPipefy(query: string, variables?: Record<string, unknown>) {
+  if (typeof window === "undefined") {
+    const { runPipefyQuery } = await import("@/src/data/pipefy.data");
+    const result = await runPipefyQuery(query, variables);
+    return { status: result.status, payload: result.payload as Record<string, unknown> };
+  }
+  const response = await fetch("/api/pipefy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+  });
+  const payload = await response.json();
+  return { status: response.status, payload };
 }
 
 export async function healthCheck() {
