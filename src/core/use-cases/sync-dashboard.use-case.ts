@@ -314,7 +314,7 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   if (shouldStop?.()) return;
   onConnection("connected", "API Pipefy conectada");
 
-  if (knownRoadmapCardIds.length && !forceArchiveSeed) {
+  if (knownRoadmapCardIds.length && previousDetailsById.size === 0 && !forceArchiveSeed) {
     const knownDetails = await fetchDetailsForIds(knownRoadmapCardIds);
     knownDetails.detailsById.forEach((details, id) => {
       previousDetailsById.set(id, details);

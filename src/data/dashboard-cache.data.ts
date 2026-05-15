@@ -264,12 +264,38 @@ async function upsertRelations(client: PoolClient, card: CardDetails) {
   }
 }
 
+async function readPersistedCardUpdatedAtById(client: PoolClient, cardIds: string[]) {
+  if (!cardIds.length) return new Map<string, number | null>();
+  const result = await client.query<{ card_id: string; pipefy_updated_at: Date | null }>(
+    `
+      select card_id, pipefy_updated_at
+      from dashboard_pipefy_cards
+      where card_id = any($1::text[])
+    `,
+    [cardIds],
+  );
+
+  return new Map(result.rows.map((row) => [row.card_id, row.pipefy_updated_at?.getTime() ?? null]));
+}
+
 async function persistConcreteTables(client: PoolClient, payload: DashboardCachePayload) {
   const syncState = payload.syncState ?? null;
   const cardUpdatedAtById = syncState?.cardUpdatedAtById ?? {};
 
   if (syncState) {
-    for (const card of Object.values(syncState.detailsById ?? {})) {
+    const detailCards = Object.values(syncState.detailsById ?? {});
+    const persistedUpdatedAtById = await readPersistedCardUpdatedAtById(
+      client,
+      detailCards.map((card) => card.id),
+    );
+
+    for (const card of detailCards) {
+      const nextUpdatedAt = toDateOrNull(card.updated_at ?? cardUpdatedAtById[card.id] ?? null)?.getTime() ?? null;
+      const hasPersistedCard = persistedUpdatedAtById.has(card.id);
+      if (hasPersistedCard && nextUpdatedAt !== null && persistedUpdatedAtById.get(card.id) === nextUpdatedAt) {
+        continue;
+      }
+
       await upsertPipefyCard(client, card, cardUpdatedAtById[card.id] ?? null);
       await upsertRelations(client, card);
     }
@@ -465,7 +491,12 @@ async function readSyncState(client: PoolClient): Promise<DashboardSyncState> {
 }
 
 // Retorna a última fotografia consolidada, incluindo o horário exibido no header.
-export async function readDashboardCache(): Promise<PersistedDashboardCache | null> {
+// O syncState é grande e só é necessário para o cron incremental.
+export async function readDashboardCache({
+  includeSyncState = false,
+}: {
+  includeSyncState?: boolean;
+} = {}): Promise<PersistedDashboardCache | null> {
   await ensureSchema();
   const client = await getPool().connect();
   try {
@@ -501,11 +532,11 @@ export async function readDashboardCache(): Promise<PersistedDashboardCache | nu
         throw error;
       }
     }
-    const syncState = await readSyncState(client);
+    const { syncState: _storedSyncState, ...payload } = row.payload;
 
     return {
-      ...row.payload,
-      syncState,
+      ...payload,
+      ...(includeSyncState ? { syncState: await readSyncState(client) } : {}),
       updatedAt: row.updated_at.toISOString(),
     };
   } finally {

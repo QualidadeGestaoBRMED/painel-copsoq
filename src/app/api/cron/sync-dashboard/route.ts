@@ -33,7 +33,7 @@ export async function GET(req: Request) {
   }
 
   const startedAt = Date.now();
-  const previousCache = await readDashboardCache().catch((error) => {
+  const previousCache = await readDashboardCache({ includeSyncState: true }).catch((error) => {
     console.warn(
       JSON.stringify({
         event: "cron_previous_cache_unavailable",
@@ -72,13 +72,15 @@ export async function GET(req: Request) {
         syncState = state;
       },
       previousSyncState: previousCache?.syncState ?? null,
-      knownRoadmapCardIds: Array.from(
-        new Set(
-          (previousCache?.rows ?? [])
-            .flatMap((row) => [row.rootCardId, row.executionCardId])
-            .filter(Boolean),
-        ),
-      ),
+      knownRoadmapCardIds: previousCache?.syncState
+        ? []
+        : Array.from(
+            new Set(
+              (previousCache?.rows ?? [])
+                .flatMap((row) => [row.rootCardId, row.executionCardId])
+                .filter(Boolean),
+            ),
+          ),
     });
 
     await writeDashboardCache({
