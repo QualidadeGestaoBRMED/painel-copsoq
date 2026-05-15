@@ -278,6 +278,18 @@ async function readPersistedCardUpdatedAtById(client: PoolClient, cardIds: strin
   return new Map(result.rows.map((row) => [row.card_id, row.pipefy_updated_at?.getTime() ?? null]));
 }
 
+function shouldSkipPersistedCard(
+  persistedUpdatedAtById: Map<string, number | null>,
+  cardId: string,
+  nextUpdatedAt: number | null,
+) {
+  return (
+    persistedUpdatedAtById.has(cardId) &&
+    nextUpdatedAt !== null &&
+    persistedUpdatedAtById.get(cardId) === nextUpdatedAt
+  );
+}
+
 async function persistConcreteTables(client: PoolClient, payload: DashboardCachePayload) {
   const syncState = payload.syncState ?? null;
   const cardUpdatedAtById = syncState?.cardUpdatedAtById ?? {};
@@ -291,16 +303,21 @@ async function persistConcreteTables(client: PoolClient, payload: DashboardCache
 
     for (const card of detailCards) {
       const nextUpdatedAt = toDateOrNull(card.updated_at ?? cardUpdatedAtById[card.id] ?? null)?.getTime() ?? null;
-      const hasPersistedCard = persistedUpdatedAtById.has(card.id);
-      if (hasPersistedCard && nextUpdatedAt !== null && persistedUpdatedAtById.get(card.id) === nextUpdatedAt) {
-        continue;
-      }
+      if (shouldSkipPersistedCard(persistedUpdatedAtById, card.id, nextUpdatedAt)) continue;
 
       await upsertPipefyCard(client, card, cardUpdatedAtById[card.id] ?? null);
       await upsertRelations(client, card);
     }
 
+    const historyUpdatedAtById = await readPersistedCardUpdatedAtById(
+      client,
+      Object.keys(syncState.copsoqHistoryById ?? {}),
+    );
+
     for (const [cardId, history] of Object.entries(syncState.copsoqHistoryById ?? {})) {
+      const nextUpdatedAt = toDateOrNull(cardUpdatedAtById[cardId] ?? null)?.getTime() ?? null;
+      if (shouldSkipPersistedCard(historyUpdatedAtById, cardId, nextUpdatedAt)) continue;
+
       await upsertPipefyHistory(
         client,
         cardId,
@@ -452,28 +469,43 @@ async function hasConcreteSnapshot(client: PoolClient) {
 }
 
 async function readSyncState(client: PoolClient): Promise<DashboardSyncState> {
-  const cards = await client.query<{
-    card_id: string;
-    pipefy_updated_at: Date | null;
-    raw_json: CardDetails | { id?: string };
-    phases_history_json: PhaseHistory[];
-    title: string;
-  }>(
-    `
-      select card_id, pipefy_updated_at, raw_json, phases_history_json, title
-      from dashboard_pipefy_cards
-    `,
-  );
+  const [updatedAtResult, detailsResult, historyResult] = await Promise.all([
+    client.query<{ card_id: string; pipefy_updated_at: Date | null }>(
+      `
+        select card_id, pipefy_updated_at
+        from dashboard_pipefy_cards
+      `,
+    ),
+    client.query<{ card_id: string; raw_json: CardDetails }>(
+      `
+        select card_id, raw_json
+        from dashboard_pipefy_cards
+        where raw_json ? 'fields'
+          and raw_json ? 'phases_history'
+      `,
+    ),
+    client.query<{ card_id: string; phases_history_json: PhaseHistory[]; title: string }>(
+      `
+        select card_id, phases_history_json, title
+        from dashboard_pipefy_cards
+        where jsonb_array_length(phases_history_json) > 0
+      `,
+    ),
+  ]);
 
   const detailsById: DashboardSyncState["detailsById"] = {};
   const cardUpdatedAtById: DashboardSyncState["cardUpdatedAtById"] = {};
   const copsoqHistoryById: DashboardSyncState["copsoqHistoryById"] = {};
 
-  cards.rows.forEach((row) => {
+  updatedAtResult.rows.forEach((row) => {
     cardUpdatedAtById[row.card_id] = row.pipefy_updated_at?.toISOString() ?? null;
-    if ("fields" in row.raw_json && "phases_history" in row.raw_json) {
-      detailsById[row.card_id] = row.raw_json as CardDetails;
-    }
+  });
+
+  detailsResult.rows.forEach((row) => {
+    detailsById[row.card_id] = row.raw_json;
+  });
+
+  historyResult.rows.forEach((row) => {
     if (row.phases_history_json?.length) {
       copsoqHistoryById[row.card_id] = {
         title: row.title,

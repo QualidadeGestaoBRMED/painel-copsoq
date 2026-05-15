@@ -33,6 +33,11 @@ export async function GET(req: Request) {
   }
 
   const startedAt = Date.now();
+  const timings: Record<string, number> = {};
+  const markTiming = (key: string, since: number) => {
+    timings[key] = Date.now() - since;
+  };
+  const previousCacheStartedAt = Date.now();
   const previousCache = await readDashboardCache({ includeSyncState: true }).catch((error) => {
     console.warn(
       JSON.stringify({
@@ -43,6 +48,7 @@ export async function GET(req: Request) {
     );
     return null;
   });
+  markTiming("readPreviousCacheMs", previousCacheStartedAt);
   const rows: DashboardRow[] = [];
   let totals: SyncTotals = { scanned: 0, filtered: 0, detailed: 0 };
   let pesquisaSnapshot: PesquisaSnapshotPayload | null = null;
@@ -50,6 +56,7 @@ export async function GET(req: Request) {
   const errors: Array<{ cardId: string; message: string }> = [];
 
   try {
+    const syncStartedAt = Date.now();
     await syncDashboardUseCase({
       onConnection: () => {},
       onTotals: (next) => {
@@ -82,17 +89,21 @@ export async function GET(req: Request) {
             ),
           ),
     });
+    markTiming("syncPipefyMs", syncStartedAt);
 
+    const writeStartedAt = Date.now();
     await writeDashboardCache({
       rows,
       totals,
       pesquisaSnapshot,
       syncState,
     });
+    markTiming("writeCacheMs", writeStartedAt);
 
     return NextResponse.json({
       ok: true,
       tookMs: Date.now() - startedAt,
+      timings,
       rows: rows.length,
       totals,
       errors: errors.length,
