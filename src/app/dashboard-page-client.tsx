@@ -32,7 +32,6 @@ import type {
 } from "@/src/types/dashboard";
 
 type DashboardTotals = { scanned: number; filtered: number; detailed: number };
-const AUTO_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 type PesquisaSnapshot = PesquisaSnapshotPayload;
 
 declare global {
@@ -227,8 +226,6 @@ export default function Home() {
   // runRef cancela callbacks antigos quando uma nova carga começa.
   const runRef = useRef(0);
   const syncStateRef = useRef<DashboardSyncState | null>(null);
-  // Guarda a última tentativa para evitar loop agressivo quando o Pipefy falha.
-  const lastAutoSyncAttemptRef = useRef(0);
 
   // Dados principais já prontos para tabela, KPIs e modal.
   const [rows, setRows] = useState<DashboardRow[]>([]);
@@ -258,7 +255,6 @@ export default function Home() {
   const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
   const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
   const [chatOpen, setChatOpen] = useState(false);
-  const [autoSyncPulse, setAutoSyncPulse] = useState(0);
 
   useEffect(() => {
     rowsRef.current = rows;
@@ -458,10 +454,7 @@ export default function Home() {
         setAuditByCard({});
         syncStateRef.current = persisted.syncState ?? null;
         setLastUpdatedAt(persisted.updatedAt);
-        setConnection({
-          status: "connected",
-          message: "Dados carregados do banco. Atualização automática ativa.",
-        });
+        setConnection({ status: "connected", message: "Dados carregados do banco." });
         setLoading(false);
         return;
       }
@@ -469,7 +462,6 @@ export default function Home() {
 
     const runId = runRef.current + 1;
     runRef.current = runId;
-    lastAutoSyncAttemptRef.current = Date.now();
 
     // Em background, só uma sessão deve bater no Pipefy. As demais seguem com o snapshot salvo.
     if (backgroundSync && !ignoreLock) {
@@ -619,40 +611,6 @@ export default function Home() {
       delete window.forcarPrimeiroSyncDashboard;
     };
   }, [loadDashboard]);
-
-  // Se a aba voltar a ficar visível depois de um tempo em background, reavaliamos o auto-refresh.
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        setAutoSyncPulse((value) => value + 1);
-      }
-    };
-
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-  }, []);
-
-  // Agenda a próxima atualização. A tela fica utilizável enquanto o Pipefy é consultado.
-  useEffect(() => {
-    if (loading || !lastUpdatedAt) return;
-
-    const lastSuccess = Date.parse(lastUpdatedAt);
-    const msSinceSuccess = Number.isFinite(lastSuccess) ? Date.now() - lastSuccess : AUTO_SYNC_INTERVAL_MS;
-    const msSinceAttempt = Date.now() - lastAutoSyncAttemptRef.current;
-    const waitForNextSuccessWindow = Math.max(AUTO_SYNC_INTERVAL_MS - msSinceSuccess, 30_000);
-    const waitForNextAttemptWindow = Math.max(AUTO_SYNC_INTERVAL_MS - msSinceAttempt, 0);
-    const delay = Math.max(waitForNextSuccessWindow, waitForNextAttemptWindow);
-
-    const timer = window.setTimeout(() => {
-      if (document.visibilityState !== "visible") {
-        setAutoSyncPulse((value) => value + 1);
-        return;
-      }
-      void loadDashboard({ force: true, background: true });
-    }, delay);
-
-    return () => window.clearTimeout(timer);
-  }, [autoSyncPulse, lastUpdatedAt, loadDashboard, loading]);
 
   // Dados complementares do modal: auditoria do card e árvore Roadmap + COPSOQ.
   const selectedAudit = selected ? auditByCard[selected.id] : null;

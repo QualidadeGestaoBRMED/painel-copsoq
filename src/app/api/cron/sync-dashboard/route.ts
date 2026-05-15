@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { writeDashboardCache } from "@/src/data/dashboard-cache.data";
+import { readDashboardCache, writeDashboardCache } from "@/src/data/dashboard-cache.data";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type {
   DashboardRow,
@@ -11,12 +11,12 @@ import type {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// Vercel Cron expira em 5min no plano free; mantemos margem confortável.
+// Mantém uma margem clara para a chamada agendada pelo GitHub Actions.
 export const maxDuration = 300;
 
 type SyncTotals = { scanned: number; filtered: number; detailed: number };
 
-// Rota chamada pelo agendador (Vercel Cron, GitHub Actions, etc.) para manter o
+// Rota chamada pelo agendador do GitHub Actions para manter o
 // snapshot do dashboard atualizado sem depender do usuário abrir o painel.
 // Protegida por CRON_SECRET via header `Authorization: Bearer <secret>`.
 export async function GET(req: Request) {
@@ -33,6 +33,16 @@ export async function GET(req: Request) {
   }
 
   const startedAt = Date.now();
+  const previousCache = await readDashboardCache().catch((error) => {
+    console.warn(
+      JSON.stringify({
+        event: "cron_previous_cache_unavailable",
+        ts: new Date().toISOString(),
+        message: error instanceof Error ? error.message : "Falha ao ler snapshot anterior.",
+      }),
+    );
+    return null;
+  });
   const rows: DashboardRow[] = [];
   let totals: SyncTotals = { scanned: 0, filtered: 0, detailed: 0 };
   let pesquisaSnapshot: PesquisaSnapshotPayload | null = null;
@@ -61,6 +71,14 @@ export async function GET(req: Request) {
       onSyncState: (state) => {
         syncState = state;
       },
+      previousSyncState: previousCache?.syncState ?? null,
+      knownRoadmapCardIds: Array.from(
+        new Set(
+          (previousCache?.rows ?? [])
+            .flatMap((row) => [row.rootCardId, row.executionCardId])
+            .filter(Boolean),
+        ),
+      ),
     });
 
     await writeDashboardCache({
@@ -76,6 +94,7 @@ export async function GET(req: Request) {
       rows: rows.length,
       totals,
       errors: errors.length,
+      mode: previousCache ? "incremental" : "seed",
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Falha desconhecida no sync.";

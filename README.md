@@ -24,3 +24,17 @@ AUTH_GOOGLE_SECRET=seu_google_client_secret
 Compatibilidade (`next-auth` v4): você também pode usar `NEXTAUTH_SECRET` no lugar de `AUTH_SECRET`.
 
 O acesso é permitido apenas para contas com domínio `@grupobrmed.com.br`.
+
+### Atualização agendada
+
+O snapshot do dashboard é atualizado pelo GitHub Actions em `.github/workflows/sync-dashboard.yml`, a cada 10 minutos, chamando:
+
+```bash
+GET /api/cron/sync-dashboard
+Authorization: Bearer $CRON_SECRET
+```
+
+Configure estes secrets no repositório do GitHub:
+
+- `DASHBOARD_CRON_URL`: URL pública da aplicação, sem barra no fim.
+- `CRON_SECRET`: mesmo valor configurado no deploy da aplicação.

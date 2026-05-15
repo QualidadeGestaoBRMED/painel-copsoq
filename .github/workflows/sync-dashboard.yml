@@ -1,0 +1,41 @@
+name: Sync dashboard snapshot
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-dashboard-snapshot
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Trigger dashboard sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Call cron endpoint
+        env:
+          DASHBOARD_CRON_URL: ${{ secrets.DASHBOARD_CRON_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DASHBOARD_CRON_URL}" ]; then
+            echo "DASHBOARD_CRON_URL secret is required."
+            exit 1
+          fi
+
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "CRON_SECRET secret is required."
+            exit 1
+          fi
+
+          url="${DASHBOARD_CRON_URL%/}/api/cron/sync-dashboard"
+          curl --fail --show-error --silent \
+            --max-time 840 \
+            --retry 2 \
+            --retry-delay 10 \
+            --header "Authorization: Bearer ${CRON_SECRET}" \
+            "${url}"

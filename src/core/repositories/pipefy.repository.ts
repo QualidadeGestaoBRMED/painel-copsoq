@@ -9,6 +9,8 @@ import {
 } from "@/src/core/constants/pipefy.constants";
 import type { CardDetails, CardNode, PhaseHistory } from "@/src/types/dashboard";
 
+const PIPEFY_API_URL = "https://api.pipefy.com/graphql";
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -54,20 +56,44 @@ async function gqlRequest<T>({
   throw lastError;
 }
 
-// No servidor (cron, server actions) chamamos a fonte diretamente — sem URL relativa.
-// No browser, mantemos a chamada via /api/pipefy para preservar a barreira de auth.
+// Cron/server chamam o Pipefy direto; browser passa pela API interna autenticada.
 async function callPipefy(query: string, variables?: Record<string, unknown>) {
   if (typeof window === "undefined") {
-    const { runPipefyQuery } = await import("@/src/data/pipefy.data");
-    const result = await runPipefyQuery(query, variables);
-    return { status: result.status, payload: result.payload as Record<string, unknown> };
+    const token = process.env.PIPEFY_TOKEN || "";
+    if (!token) {
+      return {
+        status: 500,
+        payload: { errors: [{ message: "Token Pipefy ausente no .env (defina PIPEFY_TOKEN)." }] },
+      };
+    }
+
+    const upstream = await fetch(PIPEFY_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ query, variables: variables ?? {} }),
+      cache: "no-store",
+    });
+
+    const text = await upstream.text();
+    let payload: { data?: unknown; errors?: Array<{ message?: string }> };
+    try {
+      payload = text ? JSON.parse(text) : {};
+    } catch {
+      payload = { errors: [{ message: "Resposta inválida da API Pipefy." }] };
+    }
+
+    return { status: upstream.status, payload };
   }
+
   const response = await fetch("/api/pipefy", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, variables }),
   });
-  const payload = await response.json();
+  const payload = (await response.json()) as { data?: unknown; errors?: Array<{ message?: string }> };
   return { status: response.status, payload };
 }
 
