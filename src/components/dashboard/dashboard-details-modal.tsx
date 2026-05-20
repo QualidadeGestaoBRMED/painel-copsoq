@@ -270,36 +270,10 @@ export function DashboardDetailsModal({
   flowTree,
   jornadaStatus,
 }: Props) {
-  const slaExceeded =
-    selected?.nr1Milestones.slaAtualDias !== null &&
-    selected?.nr1Milestones.slaAtualLimiteDias !== null &&
-    (selected?.nr1Milestones.slaAtualDias ?? 0) > (selected?.nr1Milestones.slaAtualLimiteDias ?? 0);
-  const slaLabel = slaExceeded ? "SLA estourado" : "Dentro do SLA atual";
   const quorum = selected ? quorumProgress(selected) : { value: 0, label: "-" };
   const flowCopsoqPhase = flowTree?.demands.find((demand) => demand.currentCopsoqPhase)?.currentCopsoqPhase ?? null;
   const displayedCopsoqPhase = selected?.statusCopsoq || flowCopsoqPhase || null;
   const rootCardId = selected?.rootCardId || flowTree?.demands.flatMap((demand) => demand.rootCardIds)[0] || null;
-
-  const attentionItems = useMemo(() => {
-    if (!selected) return [];
-    const list: string[] = [];
-    if (slaExceeded) {
-      list.push(
-        `Fase atual acima do limite: ${selected.nr1Milestones.slaAtualDias ?? "-"} dias úteis para SLA de ${selected.nr1Milestones.slaAtualLimiteDias ?? "-"} dias úteis.`,
-      );
-    }
-    if (selected.nr1Milestones.copsoqPendente) {
-      list.push("Dependência COPSOQ ativa: acompanhar a etapa atual da pesquisa para liberar avanço.");
-    }
-    if (selected.nr1Milestones.visitaObrigatoria && !selected.nr1Milestones.visitaRealizada) {
-      list.push("Visita externa obrigatória ainda não realizada.");
-    }
-    if (selected.nr1Milestones.visitaRealizada && !selected.nr1Milestones.laudoEmitido) {
-      list.push("Visita já ocorreu ou relatório foi anexado, mas o laudo final ainda não foi emitido.");
-    }
-    if (list.length === 0) list.push("Fluxo sem bloqueio imediato. Manter monitoramento de rotina.");
-    return list;
-  }, [selected, slaExceeded]);
 
   const historyHighlights = useMemo(() => {
     if (!selectedAudit) return [];
@@ -310,8 +284,6 @@ export function DashboardDetailsModal({
   }, [selectedAudit]);
 
   if (!selected) return null;
-
-  const alertVariant = slaExceeded ? "destructive" : selected.nr1Milestones.copsoqPendente ? "warning" : "default";
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm" onClick={onClose}>
@@ -329,12 +301,11 @@ export function DashboardDetailsModal({
           </Button>
         </div>
 
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           <Card className="shadow-none">
             <CardContent className="p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Serviço</p>
               <p className="mt-1 text-lg font-semibold">{flowTree?.servicePackageLabel ?? selected.servicePackageLabel}</p>
-              <p className="text-xs text-muted-foreground">Definido pelo card ({flowTree?.servicePackageSource ?? selected.servicePackageSource}).</p>
             </CardContent>
           </Card>
           <Card className="shadow-none">
@@ -350,31 +321,13 @@ export function DashboardDetailsModal({
               <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Estado atual</p>
               <p><strong>Roadmap:</strong> {selected.faseAtual || "-"}</p>
               <p><strong>COPSOQ:</strong> {displayedCopsoqPhase || "Sem vínculo"}</p>
-              <p className="text-xs text-muted-foreground">Lead time: {flowTree?.leadTimeDays ?? selected.leadTimeTotalDays} dias</p>
             </CardContent>
           </Card>
-          <Alert variant={alertVariant} className="flex flex-col justify-center">
-            <AlertTitle>{slaLabel}</AlertTitle>
-            <AlertDescription>
-              <p>
-                SLA: {selected.nr1Milestones.slaAtualDias ?? "-"} / {selected.nr1Milestones.slaAtualLimiteDias ?? "-"} dias úteis
-              </p>
-              <p>{quorum.label}</p>
-              {displayedCopsoqPhase ? <Progress className="mt-2" value={quorum.value} /> : null}
-            </AlertDescription>
-          </Alert>
         </div>
 
         <Card className="mt-3">
           <CardHeader className="pb-2">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardTitle className="text-base">Roadmap unificado</CardTitle>
-                <CardDescription>
-                  Uma jornada por empresa. O COPSOQ aparece dentro do passo Pesquisa, sem virar um segundo processo concorrente.
-                </CardDescription>
-              </div>
-            </div>
+            <CardTitle className="text-base">Roadmap unificado</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="rounded-md border border-border bg-muted/20 p-3">
@@ -449,20 +402,7 @@ export function DashboardDetailsModal({
           </CardContent>
         </Card>
 
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base">Ação Recomendável Agora</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              {attentionItems.map((item) => (
-                <p key={item} className="rounded-md border border-border bg-muted/20 px-3 py-2">
-                  {item}
-                </p>
-              ))}
-            </CardContent>
-          </Card>
-
+        <div className="mt-3">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-base">Histórico Resumido</CardTitle>

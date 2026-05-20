@@ -150,15 +150,13 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
 
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard>
-          <MetricCard.Title className="inline-flex items-center gap-2">
+          <MetricCard.Title>
             {KPI_DEFINITIONS.pesquisasAtivas.title}
             <KpiInfoTooltip
               title={KPI_DEFINITIONS.pesquisasAtivas.title}
               description={KPI_DEFINITIONS.pesquisasAtivas.definition}
-              formula={KPI_DEFINITIONS.pesquisasAtivas.formula}
-              dataSource={KPI_DEFINITIONS.pesquisasAtivas.dataSource}
               emptyState={KPI_DEFINITIONS.pesquisasAtivas.emptyState}
             />
           </MetricCard.Title>
@@ -166,11 +164,11 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
           {viewModel.pesquisaUnavailable ? (
             <MetricCard.Meta>{KPI_DEFINITIONS.pesquisasAtivas.emptyState}</MetricCard.Meta>
           ) : null}
-          <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-3 h-24 w-full">
-            <BarChart accessibilityLayer data={viewModel.pesquisasAtivasTipoData} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
+          <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-4 h-28 w-full">
+            <BarChart accessibilityLayer data={viewModel.pesquisasAtivasTipoData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={26} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} />
               <ChartTooltip
                 cursor={false}
                 content={
@@ -188,35 +186,31 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
           </ChartContainer>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title className="inline-flex items-center gap-2">
+          <MetricCard.Title>
             {KPI_DEFINITIONS.cardsAguardandoVisita.title}
             <KpiInfoTooltip
               title={KPI_DEFINITIONS.cardsAguardandoVisita.title}
               description={KPI_DEFINITIONS.cardsAguardandoVisita.definition}
-              formula={KPI_DEFINITIONS.cardsAguardandoVisita.formula}
-              dataSource={KPI_DEFINITIONS.cardsAguardandoVisita.dataSource}
               emptyState={KPI_DEFINITIONS.cardsAguardandoVisita.emptyState}
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.qtdAguardandoVisita}</MetricCard.Value>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title className="inline-flex items-center gap-2">
+          <MetricCard.Title>
             {KPI_DEFINITIONS.laudosEmElaboracao.title}
             <KpiInfoTooltip
               title={KPI_DEFINITIONS.laudosEmElaboracao.title}
               description={KPI_DEFINITIONS.laudosEmElaboracao.definition}
-              formula={KPI_DEFINITIONS.laudosEmElaboracao.formula}
-              dataSource={KPI_DEFINITIONS.laudosEmElaboracao.dataSource}
               emptyState={KPI_DEFINITIONS.laudosEmElaboracao.emptyState}
             />
           </MetricCard.Title>
           <MetricCard.Value>{viewModel.pesquisaUnavailable ? "-" : metrics.qtdLaudosEmElaboracao}</MetricCard.Value>
-          <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-3 h-24 w-full">
-            <BarChart accessibilityLayer data={viewModel.laudosEmElaboracaoTipoData} margin={{ top: 6, right: 4, left: 4, bottom: 0 }}>
+          <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-4 h-28 w-full">
+            <BarChart accessibilityLayer data={viewModel.laudosEmElaboracaoTipoData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={26} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} />
               <ChartTooltip
                 cursor={false}
                 content={
@@ -234,45 +228,11 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
           </ChartContainer>
         </MetricCard>
         <MetricCard>
-          <MetricCard.Title className="inline-flex items-center gap-2">
-            {KPI_DEFINITIONS.tmElaboracaoLaudo.title}
-            <KpiInfoTooltip
-              title={KPI_DEFINITIONS.tmElaboracaoLaudo.title}
-              description={KPI_DEFINITIONS.tmElaboracaoLaudo.definition}
-              formula={KPI_DEFINITIONS.tmElaboracaoLaudo.formula}
-              dataSource={KPI_DEFINITIONS.tmElaboracaoLaudo.dataSource}
-              emptyState={KPI_DEFINITIONS.tmElaboracaoLaudo.emptyState}
-            />
-          </MetricCard.Title>
-          <MetricCard.Value>
-            {metrics.tmElaboracaoLaudo ?? "-"}
-            {metrics.tmElaboracaoLaudo !== null ? " dias úteis" : ""}
-          </MetricCard.Value>
-        </MetricCard>
-        <MetricCard>
-          <MetricCard.Title className="inline-flex items-center gap-2">
-            {KPI_DEFINITIONS.tmRelatorioVisita.title}
-            <KpiInfoTooltip
-              title={KPI_DEFINITIONS.tmRelatorioVisita.title}
-              description={KPI_DEFINITIONS.tmRelatorioVisita.definition}
-              formula={KPI_DEFINITIONS.tmRelatorioVisita.formula}
-              dataSource={KPI_DEFINITIONS.tmRelatorioVisita.dataSource}
-              emptyState={KPI_DEFINITIONS.tmRelatorioVisita.emptyState}
-            />
-          </MetricCard.Title>
-          <MetricCard.Value>
-            {metrics.tmElaboracaoRelatorioVisita ?? "-"}
-            {metrics.tmElaboracaoRelatorioVisita !== null ? " dias úteis" : ""}
-          </MetricCard.Value>
-        </MetricCard>
-        <MetricCard>
-          <MetricCard.Title className="inline-flex items-center gap-2">
+          <MetricCard.Title>
             {KPI_DEFINITIONS.quorumPesquisa.title}
             <KpiInfoTooltip
               title={KPI_DEFINITIONS.quorumPesquisa.title}
               description={KPI_DEFINITIONS.quorumPesquisa.definition}
-              formula={KPI_DEFINITIONS.quorumPesquisa.formula}
-              dataSource={KPI_DEFINITIONS.quorumPesquisa.dataSource}
               emptyState={KPI_DEFINITIONS.quorumPesquisa.emptyState}
             />
           </MetricCard.Title>
@@ -289,11 +249,11 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
             )}
           </MetricCard.Value>
           {viewModel.quorumUnavailable ? <MetricCard.Meta>{KPI_DEFINITIONS.quorumPesquisa.emptyState}</MetricCard.Meta> : null}
-          <ChartContainer config={quorumConfig} className="mt-3 h-28 w-full">
-            <BarChart accessibilityLayer data={viewModel.quorumData} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
+          <ChartContainer config={quorumConfig} className="mt-4 h-28 w-full">
+            <BarChart accessibilityLayer data={viewModel.quorumData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
               <CartesianGrid vertical={false} />
               <XAxis dataKey="name" tickLine={false} axisLine={false} />
-              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={30} />
+              <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
               <ChartTooltip
                 cursor={false}
                 content={
@@ -312,24 +272,22 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
         </MetricCard>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader>
-            <CardTitle className="inline-flex items-center gap-2">
+          <CardHeader className="pb-4">
+            <CardTitle className="flex items-start gap-2">
               {KPI_DEFINITIONS.iniciadosCompletos.title}
               <KpiInfoTooltip
                 title={KPI_DEFINITIONS.iniciadosCompletos.title}
                 description={KPI_DEFINITIONS.iniciadosCompletos.definition}
-                formula={KPI_DEFINITIONS.iniciadosCompletos.formula}
-                dataSource={KPI_DEFINITIONS.iniciadosCompletos.dataSource}
                 emptyState={KPI_DEFINITIONS.iniciadosCompletos.emptyState}
               />
             </CardTitle>
             <CardDescription>Últimos 6 meses</CardDescription>
           </CardHeader>
-          <CardContent>
-            <ChartContainer config={monthlyConfig} className="h-64 w-full">
-              <BarChart accessibilityLayer data={metrics.fluxoMensal}>
+          <CardContent className="px-6 pb-6">
+            <ChartContainer config={monthlyConfig} className="h-[300px] w-full">
+              <BarChart accessibilityLayer data={metrics.fluxoMensal} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
                 <CartesianGrid vertical={false} />
                 <XAxis
                   dataKey="month"
@@ -338,7 +296,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                   axisLine={false}
                   tickFormatter={(value) => String(value).slice(0, 3)}
                 />
-                <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={30} />
+                <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={36} />
                 <ChartTooltip
                   cursor={false}
                   content={
@@ -370,7 +328,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                     />
                   }
                 />
-                <ChartLegend content={<ChartLegendContent />} />
+                <ChartLegend content={<ChartLegendContent />} verticalAlign="bottom" wrapperStyle={{ paddingTop: 16 }} />
                 <Bar dataKey="iniciados" stackId="a" fill="var(--color-iniciados)" radius={[0, 0, 4, 4]} />
                 <Bar dataKey="completos" stackId="a" fill="var(--color-completos)" radius={[4, 4, 0, 0]} />
               </BarChart>
@@ -379,16 +337,14 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
         </Card>
 
         <Card className="flex flex-col">
-          <CardHeader className="gap-3 pb-0">
+          <CardHeader className="gap-3 pb-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <CardTitle className="inline-flex items-center gap-2">
+                <CardTitle className="flex items-start gap-2">
                   {KPI_DEFINITIONS.volumeTipoDemanda.title}
                   <KpiInfoTooltip
                     title={KPI_DEFINITIONS.volumeTipoDemanda.title}
                     description={KPI_DEFINITIONS.volumeTipoDemanda.definition}
-                    formula={KPI_DEFINITIONS.volumeTipoDemanda.formula}
-                    dataSource={KPI_DEFINITIONS.volumeTipoDemanda.dataSource}
                     emptyState={KPI_DEFINITIONS.volumeTipoDemanda.emptyState}
                   />
                 </CardTitle>
@@ -411,9 +367,9 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
               </label>
             </div>
           </CardHeader>
-          <CardContent className="flex-1 space-y-3 pb-0">
+          <CardContent className="flex-1 px-6 pb-6">
             <ChartContainer config={demandPieConfig} className="h-[300px] w-full">
-              <BarChart accessibilityLayer data={demandData} layout="vertical" margin={{ left: 28, right: 10 }}>
+              <BarChart accessibilityLayer data={demandData} layout="vertical" margin={{ top: 8, right: 32, left: 0, bottom: 8 }}>
                 <CartesianGrid horizontal={false} />
                 <XAxis type="number" allowDecimals={false} tickLine={false} axisLine={false} />
                 <YAxis
@@ -461,9 +417,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                   </AccordionTrigger>
                   <KpiInfoTooltip
                     title="Composição dos últimos 6 meses"
-                    description="Lista os cards avô que entram nos gráficos de iniciados/completos e no volume por tipo de demanda."
-                    formula="Uma linha por card avô e evento. Iniciado usa a primeira data entre dataInicioFluxo/dataSolicitacao. Completo usa dataFinalizacaoCliente. Serviço vem do tipoDemanda da jornada; se não houver, usa serviceDemandTypes do card avô. Mapeamento Psic. só entra quando o campo oficial Serviço Solicitado - Mapeamento Psicossocial (NR1) vem com valor Mapeamento Psicossocial (NR1)."
-                    dataSource="Cards do Roadmap NR-01 no Pipefy"
+                    description="Lista os cards raiz que entram nos gráficos de iniciados/completos e no volume por tipo de demanda."
                     emptyState="Quando não houver cards no recorte, a lista fica vazia."
                   />
                 </div>

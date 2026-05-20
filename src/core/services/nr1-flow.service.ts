@@ -328,7 +328,7 @@ export function buildNr1FlowTree({
       const rootCardIds = new Set<string>();
       const executionCardIds = new Set<string>();
 
-      // IDs ficam separados para o modal mostrar avô, filho e pesquisa nos lugares corretos.
+      // IDs ficam separados para o modal mostrar raiz, filho e pesquisa nos lugares corretos.
       demandRows.forEach((row) => {
         rootCardIds.add(row.rootCardId);
         executionCardIds.add(row.executionCardId);

@@ -44,6 +44,7 @@ type SyncDashboardParams = {
   previousSyncState?: DashboardSyncState | null;
   knownRoadmapCardIds?: string[];
   forceArchiveSeed?: boolean;
+  useGlobalCopsoqScan?: boolean;
   shouldStop?: () => boolean;
 };
 
@@ -299,6 +300,13 @@ function mergeSyncStateUpdatedAt(updatedAtById: Map<string, string | null>) {
   return Object.fromEntries(updatedAtById.entries());
 }
 
+function mergePreviousAndCurrentUpdatedAt(
+  previousUpdatedAtById: Map<string, string | null>,
+  currentUpdatedAtById: Map<string, string | null>,
+) {
+  return new Map([...previousUpdatedAtById.entries(), ...currentUpdatedAtById.entries()]);
+}
+
 // Pipeline principal: buscar Pipefy, montar grafo NR-01, gerar snapshot COPSOQ e emitir linhas.
 export async function syncDashboardUseCase(params: SyncDashboardParams) {
   const { onConnection, onTotals, onRow, onCardError, shouldStop } = params;
@@ -308,6 +316,7 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   const copsoqHistoryById = syncStateToHistoryMap(params.previousSyncState);
   const knownRoadmapCardIds = Array.from(new Set(params.knownRoadmapCardIds ?? [])).filter(Boolean);
   const forceArchiveSeed = params.forceArchiveSeed === true;
+  const useGlobalCopsoqScan = params.useGlobalCopsoqScan !== false;
 
   onConnection("degraded", "Conectando ao Pipefy...");
   await healthCheck();
@@ -330,7 +339,7 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   // Busca cards SST por fases explicitamente permitidas. ARQUIVO MORTO fica fora.
   // Depois que existe qualquer base, ARQUIVO é revisado por ID, sem repaginar milhares de cards.
   const phaseBatches = await Promise.all(phaseIdsToScan.map((id) => fetchAllCardsByPhase(id)));
-  const pesquisaCardsPromise = fetchCopsoqCards();
+  const pesquisaCardsPromise = useGlobalCopsoqScan ? fetchCopsoqCards() : Promise.resolve([]);
   if (shouldStop?.()) return;
 
   const cachedArchiveCards = !shouldSeedArchive
@@ -451,7 +460,9 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   if (shouldStop?.()) return;
   params.onSyncState?.({
     version: 1,
-    cardUpdatedAtById: mergeSyncStateUpdatedAt(currentUpdatedAtById),
+    cardUpdatedAtById: mergeSyncStateUpdatedAt(
+      mergePreviousAndCurrentUpdatedAt(previousUpdatedAtById, currentUpdatedAtById),
+    ),
     detailsById: mergeSyncStateDetails(detailsById),
     copsoqHistoryById: Object.fromEntries(copsoqHistoryById.entries()),
   });

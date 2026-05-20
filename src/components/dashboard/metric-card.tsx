@@ -8,18 +8,23 @@ type SlotProps = React.HTMLAttributes<HTMLParagraphElement>;
 function Root({ className, ...props }: MetricCardRootProps) {
   return (
     <div
-      className={cn("rounded-lg border border-border bg-card p-4 shadow-sm", className)}
+      className={cn("flex h-full flex-col rounded-lg border border-border bg-card p-6 shadow-sm", className)}
       {...props}
     />
   );
 }
 
 function Title({ className, ...props }: SlotProps) {
-  return <p className={cn("text-sm text-muted-foreground", className)} {...props} />;
+  return (
+    <p
+      className={cn("flex items-start gap-2 text-sm font-medium leading-snug text-muted-foreground", className)}
+      {...props}
+    />
+  );
 }
 
 function Value({ className, ...props }: SlotProps) {
-  return <p className={cn("text-2xl font-semibold text-foreground", className)} {...props} />;
+  return <p className={cn("mt-2 text-4xl font-bold leading-none tracking-tight text-foreground", className)} {...props} />;
 }
 
 function Meta({ className, ...props }: SlotProps) {

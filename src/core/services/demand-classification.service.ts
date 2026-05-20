@@ -38,7 +38,7 @@ const SERVICE_FIELD_IDS = new Set([
   "etiquetas_ajuste",
 ]);
 
-const DEMAND_ORDER: FlowDemandType[] = ["AEP", "AET", "RDT", "MAPEAMENTO PSIC.", "PGR", "OUTROS"];
+const DEMAND_ORDER: FlowDemandType[] = ["RDT", "AEP", "AET", "MAPEAMENTO PSIC.", "PGR", "OUTROS"];
 
 export type RoadmapServicePlan = {
   demands: FlowDemandType[];

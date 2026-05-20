@@ -5,13 +5,10 @@ import { HoverTooltip } from "@/src/components/ui/hover-tooltip";
 type Props = {
   title: string;
   description: string;
-  formula: string;
-  dataSource: string;
   emptyState: string;
 };
 
-// Wrapper específico do KPI: ícone "i" como trigger + bloco padrão título/descrição/fórmula.
-export function KpiInfoTooltip({ title, description, formula, dataSource, emptyState }: Props) {
+export function KpiInfoTooltip({ title, description, emptyState }: Props) {
   return (
     <HoverTooltip
       side="center"
@@ -28,12 +25,6 @@ export function KpiInfoTooltip({ title, description, formula, dataSource, emptyS
     >
       <span className="block font-semibold text-foreground">{title}</span>
       <span className="mt-1 block text-muted-foreground">{description}</span>
-      <span className="mt-2 block">
-        <span className="font-medium text-foreground">Fórmula:</span> {formula}
-      </span>
-      <span className="mt-1 block">
-        <span className="font-medium text-foreground">Fonte:</span> {dataSource}
-      </span>
       <span className="mt-1 block text-muted-foreground">{emptyState}</span>
     </HoverTooltip>
   );

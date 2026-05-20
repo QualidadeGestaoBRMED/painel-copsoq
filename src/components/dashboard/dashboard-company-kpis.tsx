@@ -40,18 +40,14 @@ function DistributionList({ items }: { items: Array<[string, number]> }) {
 function Sheet2Info({
   title,
   description,
-  formula,
 }: {
   title: string;
   description: string;
-  formula: string;
 }) {
   return (
     <KpiInfoTooltip
       title={title}
       description={description}
-      formula={formula}
-      dataSource="Cards filtrados do Roadmap NR-01 no Pipefy"
       emptyState="Quando não houver dados suficientes, o valor pode aparecer zerado ou vazio."
     />
   );
@@ -145,7 +141,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             <Sheet2Info
               title="Visita agendada"
               description="Quantidade de linhas operacionais com etapa de visita aplicável e visita planejada ou obrigatória ainda não realizada."
-              formula="Aplicável para AEP, AET e Mapeamento Psicossocial. Conta diaVisitaPlanejada preenchido OU (visitaObrigatoria=true E visitaRealizada=false). Se houver visita realizada sem data planejada, a linha mostra Sem registro."
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.visitaAgendada}</MetricCard.Value>
@@ -156,7 +151,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             <Sheet2Info
               title="Visita realizada"
               description="Quantidade de linhas operacionais com etapa de visita aplicável e visita técnica realizada ou confirmada por relatório anexado."
-              formula="Aplicável para AEP, AET e Mapeamento Psicossocial. Conta visitaTecnica preenchida OU anexar_relat_rio_elaborado preenchido."
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.visitaRealizada}</MetricCard.Value>
@@ -167,7 +161,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             <Sheet2Info
               title="Laudo emitido"
               description="Quantidade de linhas operacionais com relatório/laudo anexado no card."
-              formula="Campos de laudo/anexo preenchidos: relatório elaborado, laudos COPSOQ ou anexar laudo"
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.laudoEmitido}</MetricCard.Value>
@@ -178,7 +171,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             <Sheet2Info
               title="Em dia"
               description="Jornadas sem prazo de relatório vencido, sem situação operacional travada e dentro do SLA aplicável à fase atual."
-              formula={`NOT atraso. ${prazoFormula}`}
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.emDia}</MetricCard.Value>
@@ -189,7 +181,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             <Sheet2Info
               title="Atraso"
               description="Jornadas com algum sinal objetivo de atraso no prazo do relatório, status operacional ou SLA da fase atual."
-              formula={prazoFormula}
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.atraso}</MetricCard.Value>
@@ -204,7 +195,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
               <Sheet2Info
                 title="Distribuição por Tier"
                 description="Ranking de empresas por tier no recorte atual."
-                formula="Contagem de empresas por valor do campo Tier"
               />
             </CardTitle>
             <CardDescription>Top 5</CardDescription>
@@ -220,7 +210,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
               <Sheet2Info
                 title="Distribuição por Squad"
                 description="Ranking de empresas por squad no recorte atual."
-                formula="Contagem de empresas por valor do campo Squad"
               />
             </CardTitle>
             <CardDescription>Top 5</CardDescription>
@@ -250,7 +239,6 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
                       <Sheet2Info
                         title="Fase"
                         description="Macrofase calculada a partir da fase atual do card no Pipefy. Quando a fase bruta não encaixa em nenhuma regra conhecida, aparece como Outras."
-                        formula={phaseFormula}
                       />
                     </span>
                   </th>

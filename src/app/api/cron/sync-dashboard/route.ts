@@ -16,6 +16,32 @@ export const maxDuration = 300;
 
 type SyncTotals = { scanned: number; filtered: number; detailed: number };
 
+function mergePesquisaSnapshots(
+  previous: PesquisaSnapshotPayload | null | undefined,
+  next: PesquisaSnapshotPayload | null,
+): PesquisaSnapshotPayload | null {
+  if (!previous) return next;
+  if (!next) return previous;
+  if (previous.status !== "ready" || next.status !== "ready") return next.status === "ready" ? next : previous;
+
+  const itemsById = new Map<string, PesquisaSnapshotItem>();
+  previous.items.forEach((item) => itemsById.set(item.id, item));
+  next.items.forEach((item) => itemsById.set(item.id, item));
+
+  const items = Array.from(itemsById.values());
+  const tmValues = items
+    .map((item) => item.tmLaudoCopsoqDias)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+
+  return {
+    status: "ready",
+    items,
+    tmLaudoCopsoqDias: tmValues.length
+      ? Math.round(tmValues.reduce((acc, value) => acc + value, 0) / tmValues.length)
+      : null,
+  };
+}
+
 // Rota chamada pelo agendador do GitHub Actions para manter o
 // snapshot do dashboard atualizado sem depender do usuário abrir o painel.
 // Protegida por CRON_SECRET via header `Authorization: Bearer <secret>`.
@@ -33,6 +59,7 @@ export async function GET(req: Request) {
   }
 
   const startedAt = Date.now();
+  const forceFullSync = new URL(req.url).searchParams.get("full") === "1";
   const timings: Record<string, number> = {};
   const markTiming = (key: string, since: number) => {
     timings[key] = Date.now() - since;
@@ -79,6 +106,7 @@ export async function GET(req: Request) {
         syncState = state;
       },
       previousSyncState: previousCache?.syncState ?? null,
+      useGlobalCopsoqScan: forceFullSync || !previousCache,
       knownRoadmapCardIds: previousCache?.syncState
         ? []
         : Array.from(
@@ -95,7 +123,7 @@ export async function GET(req: Request) {
     await writeDashboardCache({
       rows,
       totals,
-      pesquisaSnapshot,
+      pesquisaSnapshot: forceFullSync ? pesquisaSnapshot : mergePesquisaSnapshots(previousCache?.pesquisaSnapshot, pesquisaSnapshot),
       syncState,
     });
     markTiming("writeCacheMs", writeStartedAt);
@@ -107,7 +135,7 @@ export async function GET(req: Request) {
       rows: rows.length,
       totals,
       errors: errors.length,
-      mode: previousCache ? "incremental" : "seed",
+      mode: forceFullSync || !previousCache ? "full" : "incremental",
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Falha desconhecida no sync.";

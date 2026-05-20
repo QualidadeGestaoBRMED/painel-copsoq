@@ -84,7 +84,7 @@ export const KPI_DEFINITIONS: Record<string, KpiDefinition> = {
   },
   quorumPesquisa: {
     key: "quorumPesquisa",
-    title: "Pesquisas com quórum atingido x pesquisas totais",
+    title: "Quórum de pesquisas",
     shortDescription: "Percentual de quórum sobre o total de cards COPSOQ.",
     definition: "Percentual de cards COPSOQ (no recorte filtrado) com quórum atingido.",
     formula: "(cards COPSOQ com quorumAtingido=true / total de cards COPSOQ) * 100.",
@@ -106,7 +106,7 @@ export const KPI_DEFINITIONS: Record<string, KpiDefinition> = {
     shortDescription: "Distribuição de tipo de demanda dos iniciados nos últimos 6 meses.",
     definition: "Mostra quais serviços compõem as jornadas iniciadas na mesma janela mensal exibida no gráfico ao lado.",
     formula:
-      "Agrupa por card avô/jornada, filtra jornadas iniciadas nos últimos 6 meses por dataInicioFluxo/dataSolicitacao e soma os serviceDemandTypes identificados. Jornadas com pacote múltiplo podem somar em mais de um tipo.",
+      "Agrupa por card raiz/jornada, filtra jornadas iniciadas nos últimos 6 meses por dataInicioFluxo/dataSolicitacao e soma os serviceDemandTypes identificados. Jornadas com pacote múltiplo podem somar em mais de um tipo.",
     dataSource: "Roadmap NR-01 do mesmo recorte e mesma janela do gráfico Iniciados x Completos.",
     emptyState: "Exibe zero para tipos sem ocorrência.",
   },
