@@ -167,7 +167,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
           <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-4 h-28 w-full">
             <BarChart accessibilityLayer data={viewModel.pesquisasAtivasTipoData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
               <CartesianGrid vertical={false} />
-              <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
+              <XAxis dataKey="tipo" tickLine={false} axisLine={false} tickFormatter={(value) => (value === "PSICOSSOCIAL" ? "PSIC" : String(value))} />
               <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} />
               <ChartTooltip
                 cursor={false}
@@ -209,7 +209,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
           <ChartContainer config={pesquisasAtivasTipoConfig} className="mt-4 h-28 w-full">
             <BarChart accessibilityLayer data={viewModel.laudosEmElaboracaoTipoData} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
               <CartesianGrid vertical={false} />
-              <XAxis dataKey="tipo" tickLine={false} axisLine={false} />
+              <XAxis dataKey="tipo" tickLine={false} axisLine={false} tickFormatter={(value) => (value === "PSICOSSOCIAL" ? "PSIC" : String(value))} />
               <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={32} />
               <ChartTooltip
                 cursor={false}
