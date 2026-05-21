@@ -10,6 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
 import { Badge } from "@/src/components/ui/badge";
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
+import { HoverTooltip } from "@/src/components/ui/hover-tooltip";
 import { Progress } from "@/src/components/ui/progress";
 import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import { cn } from "@/src/lib/utils";
@@ -259,17 +260,31 @@ function computeQuorum(data: QuorumData) {
 }
 
 function QuorumPanel({ data }: { data: QuorumData }) {
-  const { setores, consideradas, minimoTotal, percentual } = computeQuorum(data);
+  const { consideradas, minimoTotal, percentual } = computeQuorum(data);
   const atingido = data.quorum_atingido;
-  const ghes = Object.entries(data.respostas_por_ghe ?? {});
 
   return (
     <div className="mt-3 rounded-md border border-border bg-background/70 p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quórum da pesquisa</p>
+          <div className="flex items-center gap-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quórum da pesquisa</p>
+            <HoverTooltip
+              trigger={
+                <span
+                  tabIndex={0}
+                  className="inline-flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] font-semibold text-muted-foreground"
+                  aria-label="Sobre o cálculo do quórum"
+                >
+                  ?
+                </span>
+              }
+            >
+              Esse número diz respeito ao necessário para que o quórum seja atingido, não ao quantitativo total de colaboradores.
+            </HoverTooltip>
+          </div>
           <p className="text-xs text-muted-foreground">
-            {data.total_respostas} de {data.total_vidas} respostas · {consideradas}/{minimoTotal} consideradas
+            {consideradas}/{minimoTotal} respostas consideradas
           </p>
         </div>
         <Badge variant={atingido ? "default" : "destructive"}>
@@ -277,39 +292,43 @@ function QuorumPanel({ data }: { data: QuorumData }) {
         </Badge>
       </div>
       <Progress value={Math.min(100, percentual)} />
-      {ghes.map(([gheName, ghe]) => (
-        <div key={gheName} className="mt-3">
-          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{gheName}</p>
-          <div className="overflow-hidden rounded-md border border-border">
-            <table className="w-full text-[11px]">
-              <thead className="bg-muted/40 text-muted-foreground">
-                <tr>
-                  <th className="px-2 py-1 text-left font-medium">Setor</th>
-                  <th className="px-2 py-1 text-right font-medium">Respostas</th>
-                  <th className="px-2 py-1 text-right font-medium">Mínimo</th>
-                  <th className="px-2 py-1 text-right font-medium">Considerado</th>
-                  <th className="px-2 py-1 text-center font-medium">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ghe.setores.map((s) => (
-                  <tr key={s.setor} className="border-t border-border">
-                    <td className="px-2 py-1">{s.setor}</td>
-                    <td className="px-2 py-1 text-right">{s.respostas}</td>
-                    <td className="px-2 py-1 text-right">{s.minimo_requerido}</td>
-                    <td className="px-2 py-1 text-right">{Math.min(s.respostas, s.minimo_requerido)}</td>
-                    <td className="px-2 py-1 text-center">
-                      <Badge variant={s.quorum_atingido ? "default" : "muted"}>
-                        {s.quorum_atingido ? "ok" : "pendente"}
-                      </Badge>
-                    </td>
+      {/*
+        Detalhamento por GHE/setor — desativado por enquanto, pode voltar.
+        const ghes = Object.entries(data.respostas_por_ghe ?? {});
+        {ghes.map(([gheName, ghe]) => (
+          <div key={gheName} className="mt-3">
+            <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{gheName}</p>
+            <div className="overflow-hidden rounded-md border border-border">
+              <table className="w-full text-[11px]">
+                <thead className="bg-muted/40 text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-1 text-left font-medium">Setor</th>
+                    <th className="px-2 py-1 text-right font-medium">Respostas</th>
+                    <th className="px-2 py-1 text-right font-medium">Mínimo</th>
+                    <th className="px-2 py-1 text-right font-medium">Considerado</th>
+                    <th className="px-2 py-1 text-center font-medium">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {ghe.setores.map((s) => (
+                    <tr key={s.setor} className="border-t border-border">
+                      <td className="px-2 py-1">{s.setor}</td>
+                      <td className="px-2 py-1 text-right">{s.respostas}</td>
+                      <td className="px-2 py-1 text-right">{s.minimo_requerido}</td>
+                      <td className="px-2 py-1 text-right">{Math.min(s.respostas, s.minimo_requerido)}</td>
+                      <td className="px-2 py-1 text-center">
+                        <Badge variant={s.quorum_atingido ? "default" : "muted"}>
+                          {s.quorum_atingido ? "ok" : "pendente"}
+                        </Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      */}
     </div>
   );
 }
