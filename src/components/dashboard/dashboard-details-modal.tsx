@@ -278,13 +278,26 @@ function QuorumPanel({ data }: { data: QuorumData }) {
               </span>
               <span
                 role="tooltip"
-                className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-80 space-y-1.5 rounded-md border border-border bg-popover p-2.5 text-left text-[11px] leading-snug text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+                className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-96 space-y-2 rounded-md border border-border bg-popover p-3 text-left text-[11px] leading-snug text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
               >
                 <p>
-                  Mede o atingimento das metas por setor. Para evitar distorções, as respostas excedentes de um setor não cobrem a falta de outro.
+                  O valor é medido pelas respostas <strong className="text-foreground">por setor</strong>, e cada um deles possui uma <strong className="text-foreground">meta mínima</strong>. <strong className="text-foreground">O quórum</strong> só é <strong className="text-foreground">atingido</strong> quando <strong className="text-foreground">todos os setores batem sua meta</strong>.
                 </p>
-                <p className="text-muted-foreground">
-                  Exemplo: Se o Setor A (meta 4) enviar 10 respostas, apenas 4 entram no cálculo. Se o Setor B (meta 2) enviar 0, entra 0. O resultado final será 4 de 6 (66,67%).
+                <p>
+                  <strong className="text-foreground">Lembre-se:</strong> as respostas a mais (excedentes) de um setor não compensam a falta de resposta em outro setor.
+                </p>
+                <p className="font-semibold text-foreground">Por exemplo: 3 setores do mesmo GHE</p>
+                <p>
+                  <strong className="text-foreground">Setor A</strong> tem meta de 4 respostas e recebeu 10 ✅
+                </p>
+                <p>
+                  <strong className="text-foreground">Setor B</strong> tem meta de 2 respostas e recebeu 6 ✅
+                </p>
+                <p>
+                  <strong className="text-foreground">Setor C</strong> tem meta de 1 resposta e recebeu 0 <span className="font-bold text-destructive">X</span>
+                </p>
+                <p>
+                  <strong className="text-foreground">Resultado:</strong> 6 de 7 respostas necessárias; <strong className="text-foreground">quórum não atingido por conta do setor C</strong>, mesmo com 16 respostas no total.
                 </p>
               </span>
             </span>
