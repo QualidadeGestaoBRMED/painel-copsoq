@@ -10,7 +10,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
 import { Badge } from "@/src/components/ui/badge";
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
-import { HoverTooltip } from "@/src/components/ui/hover-tooltip";
 import { Progress } from "@/src/components/ui/progress";
 import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import { cn } from "@/src/lib/utils";
@@ -269,22 +268,29 @@ function QuorumPanel({ data }: { data: QuorumData }) {
         <div>
           <div className="flex items-center gap-1.5">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quórum da pesquisa</p>
-            <HoverTooltip
-              trigger={
-                <span
-                  tabIndex={0}
-                  className="inline-flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] font-semibold text-muted-foreground"
-                  aria-label="Sobre o cálculo do quórum"
-                >
-                  ?
-                </span>
-              }
-            >
-              Esse número diz respeito ao necessário para que o quórum seja atingido, não ao quantitativo total de colaboradores.
-            </HoverTooltip>
+            <span className="group relative inline-flex items-center">
+              <span
+                tabIndex={0}
+                className="inline-flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] font-semibold text-muted-foreground"
+                aria-label="Sobre o cálculo do quórum"
+              >
+                ?
+              </span>
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-80 space-y-1.5 rounded-md border border-border bg-popover p-2.5 text-left text-[11px] leading-snug text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+              >
+                <p>
+                  Mede o atingimento das metas por setor. Para evitar distorções, as respostas excedentes de um setor não cobrem a falta de outro.
+                </p>
+                <p className="text-muted-foreground">
+                  Exemplo: Se o Setor A (meta 4) enviar 10 respostas, apenas 4 entram no cálculo. Se o Setor B (meta 2) enviar 0, entra 0. O resultado final será 4 de 6 (66,67%).
+                </p>
+              </span>
+            </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            {consideradas}/{minimoTotal} respostas consideradas
+            {consideradas} de {minimoTotal} respostas necessárias
           </p>
         </div>
         <Badge variant={atingido ? "default" : "destructive"}>
