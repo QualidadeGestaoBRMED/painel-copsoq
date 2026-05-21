@@ -294,7 +294,7 @@ function QuorumPanel({ data }: { data: QuorumData }) {
           </p>
         </div>
         <Badge variant={atingido ? "default" : "destructive"}>
-          {percentual.toFixed(2).replace(".", ",")}% {atingido ? "atingido" : "pendente"}
+          {percentual.toFixed(2).replace(".", ",")}% atingido
         </Badge>
       </div>
       <Progress value={Math.min(100, percentual)} />
