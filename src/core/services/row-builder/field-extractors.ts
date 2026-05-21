@@ -1,11 +1,8 @@
 import { normalizeText } from "@/src/core/utils/normalize";
+import { isFilled } from "@/src/core/utils/values";
 import type { Primitive } from "@/src/types/dashboard";
 
 export type FieldEntry = { id: string; label: string; value: Primitive };
-
-function isFilled(value: Primitive | string | undefined) {
-  return value !== undefined && value !== null && String(value).trim() !== "";
-}
 
 export function parseFieldEntries(
   fields: Array<{ field: { id: string; label?: string | null }; report_value: Primitive }>,

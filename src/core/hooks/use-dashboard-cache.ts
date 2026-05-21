@@ -4,7 +4,7 @@ import { useCallback } from "react";
 
 import type { DashboardRow, DashboardSyncState, PesquisaSnapshotPayload } from "@/src/types/dashboard";
 
-const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v13";
+const DEFAULT_CACHE_KEY = "nr1-dashboard-cache-v14";
 const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000;
 // Prefixo usado para encontrar todas as versões do cache local no logout
 // (mesmo as antigas que ainda não foram limpas pelo bump de versão).
@@ -16,12 +16,10 @@ const CACHE_KEY_PREFIX = "nr1-dashboard-cache";
 export function clearDashboardLocalCache() {
   if (typeof window === "undefined") return;
   try {
-    const keys: string[] = [];
-    for (let i = 0; i < window.localStorage.length; i++) {
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
       const key = window.localStorage.key(i);
-      if (key && key.startsWith(CACHE_KEY_PREFIX)) keys.push(key);
+      if (key?.startsWith(CACHE_KEY_PREFIX)) window.localStorage.removeItem(key);
     }
-    keys.forEach((key) => window.localStorage.removeItem(key));
   } catch {
     // localStorage pode estar bloqueado (private mode); ignora.
   }
@@ -107,7 +105,7 @@ export function useDashboardCache({
           } satisfies DashboardCachePayload),
         );
       } catch {
-        // noop: browsers may block storage in private contexts
+        // localStorage pode estar bloqueado (private mode) ou cheio (quota).
       }
     },
     [cacheKey],

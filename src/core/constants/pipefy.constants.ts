@@ -50,6 +50,7 @@ export const FIELD_IDS = {
   etiqueta: ["etiqueta_st"],
   quadroAtivosNr1: ["quadro_de_ativos_nr1"],
   quorum: ["quorum_atingido", "qu_rum_atingido_checklist", "qu_rum_atingido_aet"],
+  quorumData: ["quorum_data"],
   gestorConta: [
     "informar_o_respons_vel_pela_sua_conta_na_br_med_restored",
     "informar_o_respons_vel_pela_sua_conta_na_br_med",

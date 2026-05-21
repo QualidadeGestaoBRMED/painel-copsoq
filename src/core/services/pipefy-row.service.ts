@@ -32,7 +32,7 @@ import {
   pickField,
   resolveField,
 } from "@/src/core/services/row-builder/field-extractors";
-export { extractGroupName };
+
 type LinkedCopsoqCard = {
   id?: string;
   current_phase?: { name: string | null } | null;
@@ -63,29 +63,13 @@ export function normalize(value: Primitive | undefined) {
   return String(value ?? "").trim().toUpperCase();
 }
 
-// Normaliza\u00e7\u00e3o centralizada em src/core/utils/normalize.ts.
-export { normalizeText } from "@/src/core/utils/normalize";
 import { normalizeText } from "@/src/core/utils/normalize";
-
-export function isFilled(value: Primitive | string | undefined) {
-  return value !== undefined && value !== null && String(value).trim() !== "";
-}
+import { isFilled } from "@/src/core/utils/values";
 
 // Cálculos de data centralizados em src/core/utils/dates.ts. Reexportamos pra
 // não quebrar imports existentes.
-import {
-  businessDaysBetweenDates,
-  dateToDays,
-  diffDaysBetween,
-} from "@/src/core/utils/dates";
-export { dateToDays, diffDaysBetween };
-
+import { businessDaysBetweenDates, dateToDays, diffDaysBetween, parseDate } from "@/src/core/utils/dates";
 import { toBoolLike } from "@/src/core/utils/booleans";
-export { toBoolLike };
-
-// Parsing/format de datas reexportados de utils/dates.ts.
-export { parseDate, formatDate, formatDays } from "@/src/core/utils/dates";
-import { parseDate } from "@/src/core/utils/dates";
 
 function calcCurrentPhase(phasesHistory: PhaseHistory[]) {
   const sorted = [...phasesHistory]

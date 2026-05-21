@@ -43,43 +43,34 @@ function formatEventDate(value: string | null) {
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }).format(new Date(value));
 }
 
+const monthlyConfig = {
+  iniciados: { label: "Iniciados", color: "hsl(var(--secondary))" },
+  completos: { label: "Completos", color: "hsl(var(--primary))" },
+} satisfies ChartConfig;
+
+const quorumConfig = {
+  qtd: { label: "Quantidade", color: "hsl(var(--accent))" },
+} satisfies ChartConfig;
+
+const pesquisasAtivasTipoConfig = {
+  qtd: { label: "Quantidade", color: "hsl(var(--primary))" },
+} satisfies ChartConfig;
+
+const demandPieConfig = {
+  aep: { label: "AEP", color: "hsl(var(--primary))" },
+  aet: { label: "AET", color: "hsl(var(--secondary))" },
+  rdt: { label: "RDT", color: "hsl(var(--accent))" },
+  mapeamento_psic_: { label: "Mapeamento Psic.", color: "hsl(var(--destructive))" },
+  pgr: { label: "PGR", color: "hsl(var(--foreground))" },
+  outros: { label: "Aguardando definição", color: "hsl(var(--muted-foreground))" },
+  value: { label: "Quantidade" },
+} satisfies ChartConfig;
+
 export function DashboardMainKpis({ metrics, viewModel }: Props) {
   const [flowMonthFilter, setFlowMonthFilter] = useState<MonthFilter>("Todos");
   const [flowStatusFilter, setFlowStatusFilter] = useState<FlowStatusFilter>("Todos");
   const [flowDemandFilter, setFlowDemandFilter] = useState<DemandFilter>("Todos");
   const [flowGroupFilter, setFlowGroupFilter] = useState("Todos");
-
-  const monthlyConfig = {
-    iniciados: {
-      label: "Iniciados",
-      color: "hsl(var(--secondary))",
-    },
-    completos: {
-      label: "Completos",
-      color: "hsl(var(--primary))",
-    },
-  } satisfies ChartConfig;
-
-  const quorumConfig = {
-    qtd: {
-      label: "Quantidade",
-      color: "hsl(var(--accent))",
-    },
-  } satisfies ChartConfig;
-
-  const pesquisasAtivasTipoConfig = {
-    qtd: { label: "Quantidade", color: "hsl(var(--primary))" },
-  } satisfies ChartConfig;
-
-  const demandPieConfig = {
-    aep: { label: "AEP", color: "hsl(var(--primary))" },
-    aet: { label: "AET", color: "hsl(var(--secondary))" },
-    rdt: { label: "RDT", color: "hsl(var(--accent))" },
-    mapeamento_psic_: { label: "Mapeamento Psic.", color: "hsl(var(--destructive))" },
-    pgr: { label: "PGR", color: "hsl(var(--foreground))" },
-    outros: { label: "Aguardando definição", color: "hsl(var(--muted-foreground))" },
-    value: { label: "Quantidade" },
-  } satisfies ChartConfig;
 
   const demandData = useMemo(() => {
     const counts = new Map<FlowDemandType, number>();

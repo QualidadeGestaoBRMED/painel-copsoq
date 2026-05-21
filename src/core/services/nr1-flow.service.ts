@@ -1,5 +1,6 @@
 import { pesquisaTipoToDemandType } from "@/src/core/services/demand-classification.service";
-import { diffDaysBetween, normalizeText } from "@/src/core/services/pipefy-row.service";
+import { diffDaysBetween } from "@/src/core/utils/dates";
+import { normalizeText } from "@/src/core/utils/normalize";
 import type {
   DashboardRow,
   FlowDemandType,

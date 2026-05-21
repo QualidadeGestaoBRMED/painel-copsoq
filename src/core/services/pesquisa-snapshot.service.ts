@@ -1,9 +1,11 @@
 import { COPSOQ_ACTIVE_PHASE_HINTS, FIELD_IDS } from "@/src/core/constants/pipefy.constants";
 import { inferCopsoqTipoDemanda, resolveDemandTypeFromExecutionCard } from "@/src/core/services/demand-classification.service";
 import { pickFieldById, parseFieldMap } from "@/src/core/services/pipefy-field-resolver.service";
-import { extractGroupName, normalizeText, toBoolLike } from "@/src/core/services/pipefy-row.service";
+import { extractGroupName } from "@/src/core/services/row-builder/field-extractors";
+import { toBoolLike } from "@/src/core/utils/booleans";
+import { normalizeText } from "@/src/core/utils/normalize";
 import type { Nr1CaseGraph } from "@/src/core/services/nr1-case-graph.service";
-import type { CardNode, FlowDemandType, PesquisaSnapshotPayload, PesquisaTipo, PhaseHistory } from "@/src/types/dashboard";
+import type { CardNode, FlowDemandType, PesquisaSnapshotPayload, PesquisaTipo, PhaseHistory, QuorumData } from "@/src/types/dashboard";
 
 type FetchHistory = (cardId: string) => Promise<{ title: string; phases_history: PhaseHistory[] } | null>;
 
@@ -21,6 +23,17 @@ import { diffBusinessDays } from "@/src/core/utils/dates";
 // Normalização agressiva para comparar nomes de fase vindos do Pipefy.
 import { normalizePhaseKey } from "@/src/core/utils/normalize";
 const normalizePhaseText = normalizePhaseKey;
+
+function parseQuorumData(raw: string | null): QuorumData | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed?.respostas_por_ghe) return null;
+    return parsed as QuorumData;
+  } catch {
+    return null;
+  }
+}
 
 function relationCards<T>(relations: { cards?: T[] } | Array<{ cards?: T[] }> | null | undefined): T[] {
   if (!relations) return [];
@@ -194,6 +207,10 @@ async function buildCopsoqItem({
   const quorumRaw = (FIELD_IDS.quorum as readonly string[])
     .map((id) => childMap[id])
     .find((value): value is string => Boolean(value && value.trim()));
+  const quorumDataRaw = (FIELD_IDS.quorumData as readonly string[])
+    .map((id) => childMap[id])
+    .find((value): value is string => Boolean(value && value.trim()));
+  const quorumData = parseQuorumData(quorumDataRaw ?? null);
   const meta = rootCard && executionCard ? extractMeta(rootCard, executionCard) : extractCopsoqMeta(card);
 
   return {
@@ -206,6 +223,7 @@ async function buildCopsoqItem({
     tipo,
     faseAtual: card.current_phase?.name ?? null,
     quorumAtingido: toBoolLike(quorumRaw ?? null),
+    quorumData,
     empresa: meta.empresa,
     tier: meta.tier,
     squad: meta.squad,

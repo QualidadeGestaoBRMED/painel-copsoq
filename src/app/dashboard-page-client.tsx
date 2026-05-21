@@ -13,12 +13,9 @@ import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositorie
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
 import { computeJornadaStatus } from "@/src/core/services/jornada-status.service";
-import {
-  buildAudit as buildAuditService,
-  formatDays,
-  normalizeText,
-  semaforoClass,
-} from "@/src/core/services/pipefy-row.service";
+import { buildAudit as buildAuditService, semaforoClass } from "@/src/core/services/pipefy-row.service";
+import { formatDays } from "@/src/core/utils/dates";
+import { normalizeText } from "@/src/core/utils/normalize";
 import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type {
@@ -50,19 +47,12 @@ type PersistedDashboardCache = {
   updatedAt: string;
 };
 
-function isNr1RootTag(row: DashboardRow) {
-  return (row.etiqueta ?? "")
-    .split(/[;,|]/)
-    .map((tag) => normalizeText(tag))
-    .some((tag) => tag === "nr1");
-}
+const normalizedTags = (row: DashboardRow) =>
+  (row.etiqueta ?? "").split(/[;,|]/).map((tag) => normalizeText(tag));
 
-function isNr1JourneyTag(row: DashboardRow) {
-  return (row.etiqueta ?? "")
-    .split(/[;,|]/)
-    .map((tag) => normalizeText(tag))
-    .some((tag) => tag === "nr1" || tag.startsWith("nr1 "));
-}
+const isNr1RootTag = (row: DashboardRow) => normalizedTags(row).some((tag) => tag === "nr1");
+const isNr1JourneyTag = (row: DashboardRow) =>
+  normalizedTags(row).some((tag) => tag === "nr1" || tag.startsWith("nr1 "));
 
 function normalizeCompanyDisplayName(value: string) {
   return value.replace(/\s+\(([^()]+)\)\s+\(\1\)\s*$/i, " ($1)").trim();
@@ -697,6 +687,7 @@ export default function Home() {
         formatDays={formatDays}
         flowTree={selectedFlowTree}
         jornadaStatus={selectedGlobalStatus}
+        pesquisaItems={pesquisaSnapshotFiltrado?.items ?? pesquisaSnapshot?.items ?? []}
       />
 
       <DashboardChatSheet

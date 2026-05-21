@@ -1,4 +1,5 @@
-import { isFilled, normalizeText } from "@/src/core/services/pipefy-row.service";
+import { normalizeText } from "@/src/core/utils/normalize";
+import { isFilled } from "@/src/core/utils/values";
 import type { DashboardRow, FlowDemandType, PesquisaSnapshotItem } from "@/src/types/dashboard";
 
 type PesquisaCounts = {
@@ -277,16 +278,17 @@ export function calculateBigNumbers(rows: DashboardRow[], pesquisaSnapshot?: Pes
     return row.nr1Milestones.visitaObrigatoria && !row.nr1Milestones.visitaRealizada;
   });
 
-  const volumeTipoAnaliseMap: Record<string, number> = {};
-  rows.forEach((row) => {
-    const fallbackEtiqueta = (row.etiqueta ?? "")
-      .split(/[;,|]/)
-      .map((tag) => tag.trim())
-      .find((tag) => tag.length > 0);
-    const key = row.tipoAnalise?.trim() || fallbackEtiqueta || "Aguardando definição";
-    volumeTipoAnaliseMap[key] = (volumeTipoAnaliseMap[key] ?? 0) + 1;
-  });
-  const volumeTipoAnalise = Object.entries(volumeTipoAnaliseMap).sort((a, b) => b[1] - a[1]);
+  const volumeTipoAnalise = Object.entries(
+    countBy(
+      rows.map((row) => {
+        const fallbackEtiqueta = (row.etiqueta ?? "")
+          .split(/[;,|]/)
+          .map((tag) => tag.trim())
+          .find((tag) => tag.length > 0);
+        return row.tipoAnalise?.trim() || fallbackEtiqueta || "Aguardando definição";
+      }),
+    ),
+  ).sort((a, b) => b[1] - a[1]);
 
   const quorumAtingido = pesquisaSnapshot?.quorumAtingido ?? 0;
   const quorumTotal = pesquisaSnapshot?.quorumTotal ?? 0;

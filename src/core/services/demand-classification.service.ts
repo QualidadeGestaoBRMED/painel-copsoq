@@ -46,22 +46,12 @@ export type RoadmapServicePlan = {
   source: string;
 };
 
-import {
-  normalizeText as normalizeClassTextShared,
-  normalizeLoose as normalizeLooseShared,
-} from "@/src/core/utils/normalize";
-
-export const normalizeClassText = normalizeClassTextShared;
+import { normalizeText as normalizeClassText, normalizeLoose } from "@/src/core/utils/normalize";
+import { isFilled } from "@/src/core/utils/values";
 
 function hasToken(source: string, token: string) {
   return new RegExp(`(^|[^a-z0-9])${token}([^a-z0-9]|$)`).test(source);
 }
-
-function isFilled(value: Primitive | string | undefined) {
-  return value !== undefined && value !== null && String(value).trim() !== "";
-}
-
-const normalizeLoose = normalizeLooseShared;
 
 function isExplicitPsicServiceField(item: FieldLike) {
   const id = normalizeClassText(item.field?.id);

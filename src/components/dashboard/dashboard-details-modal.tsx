@@ -20,6 +20,8 @@ import type {
   Nr1FlowDemand,
   Nr1FlowStage,
   Nr1FlowTree,
+  PesquisaSnapshotItem,
+  QuorumData,
 } from "@/src/types/dashboard";
 
 type Props = {
@@ -31,6 +33,7 @@ type Props = {
   formatDays: (value: number | null) => string;
   flowTree: Nr1FlowTree | null;
   jornadaStatus?: JornadaStatusSummary | null;
+  pesquisaItems?: PesquisaSnapshotItem[];
 };
 
 type JornadaStatusSummary = {
@@ -38,24 +41,21 @@ type JornadaStatusSummary = {
   statusJornadaMotivo: string;
 };
 
-function statusLabel(status: FlowStageStatus) {
-  if (status === "done") return "concluído";
-  if (status === "current") return "atual";
-  return "pendente";
-}
+type BadgeVariant = "default" | "secondary" | "muted" | "destructive";
 
-function stageDotClass(status: FlowStageStatus) {
-  if (status === "done") return "border-primary bg-primary";
-  if (status === "current") return "border-secondary bg-secondary";
-  return "border-border bg-card";
-}
+const STAGE_STYLE: Record<FlowStageStatus, { label: string; dot: string; badge: BadgeVariant; row: string }> = {
+  done: { label: "concluído", dot: "border-primary bg-primary", badge: "default", row: "border-primary/30 bg-primary/10" },
+  current: { label: "atual", dot: "border-secondary bg-secondary", badge: "secondary", row: "border-secondary/50 bg-secondary/20" },
+  pending: { label: "pendente", dot: "border-border bg-card", badge: "muted", row: "border-border bg-background" },
+};
 
-function badgeVariant(status: FlowStageStatus, blocked = false): "default" | "secondary" | "muted" | "destructive" {
-  if (blocked) return "destructive";
-  if (status === "done") return "default";
-  if (status === "current") return "secondary";
-  return "muted";
-}
+const BLOCKED_BADGE: BadgeVariant = "destructive";
+const BLOCKED_ROW = "border-destructive/40 bg-destructive/10";
+
+const statusLabel = (status: FlowStageStatus) => STAGE_STYLE[status].label;
+const stageDotClass = (status: FlowStageStatus) => STAGE_STYLE[status].dot;
+const badgeVariant = (status: FlowStageStatus, blocked = false): BadgeVariant =>
+  blocked ? BLOCKED_BADGE : STAGE_STYLE[status].badge;
 
 function normalizeMatchText(value: string) {
   return value
@@ -173,12 +173,8 @@ function CopsoqInline({ stages }: { stages: Nr1FlowStage[] }) {
   );
 }
 
-function stageRowClass(status: FlowStageStatus, blocked = false) {
-  if (blocked) return "border-destructive/40 bg-destructive/10";
-  if (status === "done") return "border-primary/30 bg-primary/10";
-  if (status === "current") return "border-secondary/50 bg-secondary/20";
-  return "border-border bg-background";
-}
+const stageRowClass = (status: FlowStageStatus, blocked = false) =>
+  blocked ? BLOCKED_ROW : STAGE_STYLE[status].row;
 
 function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: boolean }) {
   const copsoqCardId = demand.copsoqCardIds[0] ?? null;
@@ -254,6 +250,70 @@ function UnifiedFlow({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bool
   );
 }
 
+function computeQuorum(data: QuorumData) {
+  const setores = Object.values(data.respostas_por_ghe ?? {}).flatMap((ghe) => ghe.setores ?? []);
+  const consideradas = setores.reduce((acc, s) => acc + Math.min(s.respostas, s.minimo_requerido), 0);
+  const minimoTotal = setores.reduce((acc, s) => acc + s.minimo_requerido, 0);
+  const percentual = minimoTotal > 0 ? (consideradas / minimoTotal) * 100 : 0;
+  return { setores, consideradas, minimoTotal, percentual };
+}
+
+function QuorumPanel({ data }: { data: QuorumData }) {
+  const { setores, consideradas, minimoTotal, percentual } = computeQuorum(data);
+  const atingido = data.quorum_atingido;
+  const ghes = Object.entries(data.respostas_por_ghe ?? {});
+
+  return (
+    <div className="mt-3 rounded-md border border-border bg-background/70 p-3">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quórum da pesquisa</p>
+          <p className="text-xs text-muted-foreground">
+            {data.total_respostas} de {data.total_vidas} respostas · {consideradas}/{minimoTotal} consideradas
+          </p>
+        </div>
+        <Badge variant={atingido ? "default" : "destructive"}>
+          {percentual.toFixed(2).replace(".", ",")}% {atingido ? "atingido" : "pendente"}
+        </Badge>
+      </div>
+      <Progress value={Math.min(100, percentual)} />
+      {ghes.map(([gheName, ghe]) => (
+        <div key={gheName} className="mt-3">
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{gheName}</p>
+          <div className="overflow-hidden rounded-md border border-border">
+            <table className="w-full text-[11px]">
+              <thead className="bg-muted/40 text-muted-foreground">
+                <tr>
+                  <th className="px-2 py-1 text-left font-medium">Setor</th>
+                  <th className="px-2 py-1 text-right font-medium">Respostas</th>
+                  <th className="px-2 py-1 text-right font-medium">Mínimo</th>
+                  <th className="px-2 py-1 text-right font-medium">Considerado</th>
+                  <th className="px-2 py-1 text-center font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ghe.setores.map((s) => (
+                  <tr key={s.setor} className="border-t border-border">
+                    <td className="px-2 py-1">{s.setor}</td>
+                    <td className="px-2 py-1 text-right">{s.respostas}</td>
+                    <td className="px-2 py-1 text-right">{s.minimo_requerido}</td>
+                    <td className="px-2 py-1 text-right">{Math.min(s.respostas, s.minimo_requerido)}</td>
+                    <td className="px-2 py-1 text-center">
+                      <Badge variant={s.quorum_atingido ? "default" : "muted"}>
+                        {s.quorum_atingido ? "ok" : "pendente"}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function quorumProgress(row: DashboardRow) {
   if (row.quorumAtingido === true) return { value: 100, label: "Quórum atingido" };
   if (row.quorumAtingido === false) return { value: 0, label: "Quórum pendente" };
@@ -269,8 +329,16 @@ export function DashboardDetailsModal({
   formatDays,
   flowTree,
   jornadaStatus,
+  pesquisaItems = [],
 }: Props) {
   const quorum = selected ? quorumProgress(selected) : { value: 0, label: "-" };
+  const quorumDataByCopsoqId = useMemo(() => {
+    const map = new Map<string, QuorumData>();
+    pesquisaItems.forEach((item) => {
+      if (item.quorumData) map.set(item.id, item.quorumData);
+    });
+    return map;
+  }, [pesquisaItems]);
   const flowCopsoqPhase = flowTree?.demands.find((demand) => demand.currentCopsoqPhase)?.currentCopsoqPhase ?? null;
   const displayedCopsoqPhase = selected?.statusCopsoq || flowCopsoqPhase || null;
   const rootCardId = selected?.rootCardId || flowTree?.demands.flatMap((demand) => demand.rootCardIds)[0] || null;
@@ -349,6 +417,9 @@ export function DashboardDetailsModal({
                   const blocked = isCopsoqBlocking(demand);
                   const delayReasons = delayReasonsForDemand(demand, jornadaStatus?.statusJornadaMotivo);
                   const delayed = delayReasons.length > 0;
+                  const demandQuorum = demand.copsoqCardIds
+                    .map((id) => quorumDataByCopsoqId.get(id))
+                    .find((data): data is QuorumData => Boolean(data));
                   return (
                     <AccordionItem key={demand.type} value={demand.type} disabled={demand.status === "pending" && !demand.planned}>
                       <Card className={cn("overflow-hidden rounded-md shadow-none", (blocked || delayed) && "border-l-4 border-l-destructive")}>
@@ -392,6 +463,17 @@ export function DashboardDetailsModal({
                             </Alert>
                           ) : null}
                           <UnifiedFlow demand={demand} blocked={blocked} />
+                          {demandQuorum ? (
+                            <QuorumPanel data={demandQuorum} />
+                          ) : demand.copsoqCardIds.length > 0 ? (
+                            <div className="mt-3 rounded-md border border-dashed border-border bg-muted/20 p-3 text-[11px] text-muted-foreground">
+                              <p className="font-semibold uppercase tracking-wide">Quórum da pesquisa</p>
+                              <p className="mt-1">
+                                Dados de quórum ainda não disponíveis para a pesquisa{" "}
+                                {demand.copsoqCardIds.join(", ")}.
+                              </p>
+                            </div>
+                          ) : null}
                         </AccordionContent>
                       </Card>
                     </AccordionItem>
