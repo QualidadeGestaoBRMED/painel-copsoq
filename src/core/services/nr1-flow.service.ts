@@ -223,11 +223,26 @@ function normalizeDemandType(value: unknown): FlowDemandType {
   return typeof value === "string" && DEMAND_SET.has(value as FlowDemandType) ? (value as FlowDemandType) : "OUTROS";
 }
 
+// RDT foi removido da visão do painel, mas pode aparecer em snapshots antigos / labels cacheadas.
+function hideRdt<T extends FlowDemandType>(demands: T[]): T[] {
+  return demands.filter((demand) => demand !== "RDT");
+}
+
+function stripRdtFromCachedLabel(label: string) {
+  return label
+    .replace(/\s*->\s*RDT\b/gi, "")
+    .replace(/\bRDT\s*->\s*/gi, "")
+    .replace(/\bRDT\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 // Rótulo humano do pacote contratado exibido no topo do modal.
 function serviceLabel(demands: FlowDemandType[]) {
-  if (demands.includes("AEP") && demands.includes("AET")) return "Pacote AEP -> AET";
-  if (demands.length === 1) return DEMAND_LABELS[demands[0]];
-  if (demands.length > 1) return demands.map((demand) => DEMAND_LABELS[demand]).join(" -> ");
+  const visible = hideRdt(demands);
+  if (visible.includes("AEP") && visible.includes("AET")) return "Pacote AEP -> AET";
+  if (visible.length === 1) return DEMAND_LABELS[visible[0]];
+  if (visible.length > 1) return visible.map((demand) => DEMAND_LABELS[demand]).join(" -> ");
   return DEMAND_LABELS.OUTROS;
 }
 
@@ -241,7 +256,7 @@ function resolveRowServicePlan(row: DashboardRow) {
   const demands = explicitDemands.length > 0 ? explicitDemands : [fallbackDemand];
   const uniqueDemands = Array.from(new Set(demands)).sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b));
   const cachedLabel =
-    typeof runtimeRow.servicePackageLabel === "string" ? runtimeRow.servicePackageLabel.trim() : "";
+    typeof runtimeRow.servicePackageLabel === "string" ? stripRdtFromCachedLabel(runtimeRow.servicePackageLabel.trim()) : "";
   const label =
     cachedLabel && cachedLabel !== "Não classificado"
       ? cachedLabel
@@ -307,7 +322,7 @@ export function buildNr1FlowTree({
   });
   if (demandTypes.size === 0) demandTypes.add(normalizeDemandType(selected.tipoDemanda));
 
-  const demands: Nr1FlowDemand[] = Array.from(demandTypes)
+  const demands: Nr1FlowDemand[] = hideRdt(Array.from(demandTypes))
     .sort((a, b) => DEMAND_ORDER.indexOf(a) - DEMAND_ORDER.indexOf(b))
     .map((type) => {
       const rowsByType = selectedRows.filter((row) => normalizeDemandType(row.tipoDemanda) === type);

@@ -140,7 +140,7 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Visita agendada
             <Sheet2Info
               title="Visita agendada"
-              description="Quantidade de linhas operacionais com etapa de visita aplicável e visita planejada ou obrigatória ainda não realizada."
+              description='Existe uma informação de data no campo "Informar data inicial da realização da visita".'
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.visitaAgendada}</MetricCard.Value>
@@ -150,7 +150,7 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Visita realizada
             <Sheet2Info
               title="Visita realizada"
-              description="Quantidade de linhas operacionais com etapa de visita aplicável e visita técnica realizada ou confirmada por relatório anexado."
+              description='Campo "Anexar relatório elaborado" está preenchido.'
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.visitaRealizada}</MetricCard.Value>
@@ -160,7 +160,7 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Laudo emitido
             <Sheet2Info
               title="Laudo emitido"
-              description="Quantidade de linhas operacionais com relatório/laudo anexado no card."
+              description='Campos "Anexar relatório", "Laudo COPSOQ AEP" e/ou "Laudo COPSOQ AET" preenchidos.'
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.laudoEmitido}</MetricCard.Value>

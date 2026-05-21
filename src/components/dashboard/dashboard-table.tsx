@@ -174,7 +174,7 @@ export function DashboardTable({
                         Status da jornada
                       </span>
                       <span className="mt-1 block normal-case tracking-normal text-muted-foreground">
-                        Avaliamos os <span className="font-medium text-foreground">filhos</span> da jornada (AEP/AET/RDT). O card pai parado em
+                        Avaliamos os <span className="font-medium text-foreground">filhos</span> da jornada (AEP/AET). O card pai parado em
                         uma fase enquanto o filho corre <span className="font-medium text-foreground">não</span> entra como atraso. Marcamos
                         como <span className="font-medium text-foreground">Atrasado</span> se algum filho tem prazo do
                         relatório vencido ou se o tempo na fase atual excede o SLA abaixo.

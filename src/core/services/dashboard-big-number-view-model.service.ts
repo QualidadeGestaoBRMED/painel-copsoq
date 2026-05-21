@@ -5,9 +5,8 @@ export function normalizeDemandKey(value: string) {
 }
 
 export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
-  const demandValues = {
-    ...metrics.volumeTipoDemanda
-  };
+  // RDT foi removido da visão do painel; mantemos no domínio, mas ignoramos aqui.
+  const { RDT: _ignoredRdt, ...demandValues } = metrics.volumeTipoDemanda;
 
   return {
     pesquisaUnavailable: metrics.pesquisaSourceStatus !== "ready",
@@ -41,7 +40,6 @@ export function buildDashboardBigNumberViewModel(metrics: DashboardBigNumbers) {
     demandLabels: {
       aep: "AEP",
       aet: "AET",
-      rdt: "RDT",
       mapeamento_psic_: "Mapeamento Psic.",
       pgr: "PGR",
       outros: "Serviços não iniciados",

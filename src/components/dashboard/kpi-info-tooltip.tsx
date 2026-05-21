@@ -5,10 +5,11 @@ import { HoverTooltip } from "@/src/components/ui/hover-tooltip";
 type Props = {
   title: string;
   description: string;
-  emptyState: string;
+  /** Mantido na API por compatibilidade; não é mais renderizado. */
+  emptyState?: string;
 };
 
-export function KpiInfoTooltip({ title, description, emptyState }: Props) {
+export function KpiInfoTooltip({ title, description }: Props) {
   return (
     <HoverTooltip
       side="center"
@@ -25,7 +26,6 @@ export function KpiInfoTooltip({ title, description, emptyState }: Props) {
     >
       <span className="block font-semibold text-foreground">{title}</span>
       <span className="mt-1 block text-muted-foreground">{description}</span>
-      <span className="mt-1 block text-muted-foreground">{emptyState}</span>
     </HoverTooltip>
   );
 }

@@ -59,7 +59,6 @@ const pesquisasAtivasTipoConfig = {
 const demandPieConfig = {
   aep: { label: "AEP", color: "hsl(var(--primary))" },
   aet: { label: "AET", color: "hsl(var(--secondary))" },
-  rdt: { label: "RDT", color: "hsl(var(--accent))" },
   mapeamento_psic_: { label: "Mapeamento Psic.", color: "hsl(var(--destructive))" },
   pgr: { label: "PGR", color: "hsl(var(--foreground))" },
   outros: { label: "Aguardando definição", color: "hsl(var(--muted-foreground))" },
@@ -80,6 +79,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
       .filter((item) => flowMonthFilter === "Todos" || item.monthKey === flowMonthFilter)
       .forEach((item) => {
         item.servicos.forEach((service) => {
+          if (service === "RDT") return;
           counts.set(service, (counts.get(service) ?? 0) + 1);
         });
       });
