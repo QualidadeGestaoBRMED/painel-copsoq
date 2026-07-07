@@ -381,7 +381,7 @@ export function DashboardDetailsModal({
         role="dialog"
         aria-modal="true"
         aria-label={`Detalhes de ${selected.empresa}`}
-        className="max-h-[88vh] w-full max-w-5xl overflow-y-auto rounded-lg border border-border bg-card text-card-foreground shadow-lg"
+        className="max-h-[88vh] w-full max-w-6xl overflow-y-auto rounded-lg border border-border bg-card text-card-foreground shadow-lg"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-card px-5 py-4">
