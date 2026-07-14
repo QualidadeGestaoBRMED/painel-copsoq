@@ -42,7 +42,8 @@ function getDatabaseUrl() {
 }
 
 // Pool global evita recriar conexões PostgreSQL a cada hot reload/request no Next.
-function getPool() {
+// Exportado para os módulos de dados do reenvio compartilharem as conexões.
+export function getPool() {
   const connectionString = getDatabaseUrl();
   if (!connectionString) {
     throw new Error("DATABASE_URL ausente no .env.");

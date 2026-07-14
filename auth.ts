@@ -38,13 +38,25 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       clientSecret: GOOGLE_CLIENT_SECRET,
     }),
   ],
-  session: { strategy: "jwt" },
+  // Sessão curta: app crítico e JWT não tem revogação server-side — expirar
+  // rápido limita a janela de um token roubado.
+  session: { strategy: "jwt", maxAge: 60 * 60 * 12 },
   pages: { signIn: "/login" },
   callbacks: {
-    async signIn({ user, account }) {
+    async signIn({ user, account, profile }) {
       if (account?.provider !== "google") return false;
+      // Google sinaliza e-mails não verificados; sem essa checagem uma conta
+      // com e-mail forjado no domínio passaria pelo endsWith abaixo.
+      if (profile?.email_verified !== true) return false;
       const email = String(user.email ?? "").toLowerCase();
       return email.endsWith(`@${ALLOWED_DOMAIN}`);
+    },
+    // Usado pelo middleware: páginas só renderizam com sessão válida.
+    // Sem isso o shell de /dashboard e /reenvio abre para qualquer visitante.
+    authorized({ auth, request }) {
+      const { pathname } = request.nextUrl;
+      if (pathname.startsWith("/login")) return true;
+      return Boolean(auth?.user);
     },
   },
 });

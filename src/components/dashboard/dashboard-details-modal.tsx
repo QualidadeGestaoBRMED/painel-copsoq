@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { ChevronDown, TriangleAlert, X } from "lucide-react";
+import Link from "next/link";
+
+import { ChevronDown, Send, TriangleAlert, X } from "lucide-react";
 
 import {
   Accordion,
@@ -203,6 +205,19 @@ function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bo
               </span>
               {isPesquisa && copsoqCardId ? <IdLink label="Pesquisa" id={copsoqCardId} /> : null}
               {stageBlocked ? <span className="text-xs font-medium text-destructive">bloqueado</span> : null}
+              {isPesquisa && copsoqCardId ? (
+                <Link
+                  href={`/reenvio?cardId=${copsoqCardId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title="Abrir reenvio desta pesquisa"
+                  className="inline-flex items-center gap-1 rounded-md border border-primary px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <Send className="h-3 w-3" />
+                  Reenviar
+                </Link>
+              ) : null}
               <span className="ml-auto text-xs tabular-nums text-muted-foreground">
                 {stage.days !== null ? `${stage.days} dias` : ""}
               </span>
@@ -211,7 +226,7 @@ function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bo
                   type="button"
                   aria-expanded={copsoqOpen}
                   onClick={() => setCopsoqOpen((open) => !open)}
-                  className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-primary transition-color  s hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
                   COPSOQ
                   <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", copsoqOpen && "rotate-180")} />

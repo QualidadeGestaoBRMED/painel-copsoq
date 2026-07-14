@@ -1,3 +1,5 @@
+import { timingSafeEqual } from "node:crypto";
+
 import { NextResponse } from "next/server";
 
 import { readDashboardCache, writeDashboardCache } from "@/src/data/dashboard-cache.data";
@@ -42,6 +44,14 @@ function mergePesquisaSnapshots(
   };
 }
 
+// Comparação constant-time: `!==` retorna mais rápido no primeiro byte
+// diferente, o que permite adivinhar o secret por medição de tempo.
+function safeEqual(a: string, b: string) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  return bufA.length === bufB.length && timingSafeEqual(bufA, bufB);
+}
+
 // Rota chamada pelo agendador do GitHub Actions para manter o
 // snapshot do dashboard atualizado sem depender do usuário abrir o painel.
 // Protegida por CRON_SECRET via header `Authorization: Bearer <secret>`.
@@ -54,7 +64,7 @@ export async function GET(req: Request) {
       { status: 500 },
     );
   }
-  if (auth !== `Bearer ${expected}`) {
+  if (!safeEqual(auth, `Bearer ${expected}`)) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
 

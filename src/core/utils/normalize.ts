@@ -27,3 +27,9 @@ export const normalizeKey = normalizeLoose;
 export function normalizePhaseKey(value: string | null | undefined): string {
   return normalizeText(value).replace(/[^a-z0-9]/g, "");
 }
+
+// Slug: normalizeLoose com hífens no lugar de espaços, limitado em tamanho.
+// Use em nomes de arquivo e URLs ("Indústria Boa Colheita Ltda" → "industria-boa-colheita-ltda").
+export function slugify(value: string | null | undefined, maxLength = 40): string {
+  return normalizeLoose(value).replace(/\s+/g, "-").slice(0, maxLength).replace(/-+$/, "");
+}
