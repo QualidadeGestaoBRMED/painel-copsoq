@@ -114,25 +114,14 @@ function stageDays(item: PhaseHistory | undefined) {
   return diffDaysBetween(item.firstTimeIn, end);
 }
 
-function flowKeyFromValues(empresa: string | null | undefined, grupo: string | null | undefined) {
-  const empresaKey = normalizeText(empresa);
-  const grupoKey = normalizeText(grupo);
-  return `${grupoKey || empresaKey}|${empresaKey}`;
-}
-
-function flowKeyFromRow(row: DashboardRow) {
-  return flowKeyFromValues(row.empresa, row.grupoEmpresa);
-}
-
-function flowKeyFromPesquisa(item: PesquisaSnapshotItem) {
-  return flowKeyFromValues(item.empresa, item.grupoEmpresa);
-}
-
-// A seleção do modal deve reunir linhas da mesma empresa/grupo sem misturar empresas homônimas de outro grupo.
+// A seleção do modal reúne linhas da mesma jornada (mesmo card raiz). O fallback por empresa
+// existe só para linhas de cache antigo sem rootCardId: quando ambos os roots são conhecidos e
+// diferem, são contratos independentes da mesma empresa e não podem se fundir.
 function matchesSelected(row: DashboardRow, selected: DashboardRow) {
   const selectedRootId = selected.rootCardId || selected.id;
   const rowRootId = row.rootCardId || row.id;
   if (selectedRootId && rowRootId && selectedRootId === rowRootId) return true;
+  if (selected.rootCardId && row.rootCardId && selected.rootCardId !== row.rootCardId) return false;
 
   const selectedEmpresa = normalizeText(selected.empresa);
   const selectedGroup = normalizeText(selected.grupoEmpresa);
@@ -375,31 +364,4 @@ export function buildNr1FlowTree({
     servicePackageSource: servicePlan.source,
     demands,
   };
-}
-
-export function buildDemandVolumeByJourney(rows: DashboardRow[], pesquisaItems: PesquisaSnapshotItem[]) {
-  const volume: Record<FlowDemandType, number> = {
-    AEP: 0,
-    AET: 0,
-    RDT: 0,
-    "MAPEAMENTO PSIC.": 0,
-    PGR: 0,
-    OUTROS: 0,
-  };
-  const seen = new Set<string>();
-  rows.forEach((row) => {
-    const demand = normalizeDemandType(row.tipoDemanda);
-    const key = `${flowKeyFromRow(row)}|${demand}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    volume[demand] += 1;
-  });
-  pesquisaItems.forEach((item) => {
-    const demand = pesquisaTipoToDemandType(item.tipo);
-    const key = `${flowKeyFromPesquisa(item)}|${demand}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    volume[demand] += 1;
-  });
-  return volume;
 }

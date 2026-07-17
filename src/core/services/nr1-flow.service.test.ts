@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
+import { makePesquisa, makeRow } from "@/src/test/fixtures";
+
+describe("buildNr1FlowTree — comportamento preservado", () => {
+  it("reúne demandas AEP e AET da mesma jornada (mesmo rootCardId)", () => {
+    const aep = makeRow({
+      id: "child-aep",
+      empresa: "Alfa",
+      rootCardId: "root-1",
+      tipoDemanda: "AEP",
+      serviceDemandTypes: ["AEP", "AET"],
+      faseAtual: "Agendamento de Visita Externa",
+    });
+    const aet = makeRow({
+      id: "child-aet",
+      empresa: "Alfa",
+      rootCardId: "root-1",
+      tipoDemanda: "AET",
+      serviceDemandTypes: ["AEP", "AET"],
+      faseAtual: "Triagem Técnica (Segurança do Trabalho)",
+    });
+
+    const tree = buildNr1FlowTree({ selected: aep, rows: [aep, aet], pesquisaItems: [] });
+
+    expect(tree.demands.map((demand) => demand.type)).toEqual(["AEP", "AET"]);
+    expect(tree.servicePackageLabel).toBe("Pacote AEP -> AET");
+    expect(tree.demands.every((demand) => demand.rootCardIds.includes("root-1"))).toBe(true);
+  });
+
+  it("agrupa card pai e filho oculto que compartilham o mesmo rootCardId", () => {
+    const pai = makeRow({ id: "root-1", empresa: "Alfa", rootCardId: "root-1", faseAtual: "ARQUIVO" });
+    const filho = makeRow({
+      id: "child-1",
+      empresa: "Alfa",
+      rootCardId: "root-1",
+      faseAtual: "Aguardando Relatórios",
+    });
+
+    const tree = buildNr1FlowTree({ selected: pai, rows: [pai, filho], pesquisaItems: [] });
+
+    expect(tree.demands).toHaveLength(1);
+    expect(tree.demands[0].rowsCount).toBe(2);
+    expect(tree.demands[0].executionCardIds.sort()).toEqual(["child-1", "root-1"]);
+  });
+
+  it("vincula pesquisa COPSOQ pelos parentIds das linhas selecionadas", () => {
+    const row = makeRow({
+      id: "child-1",
+      empresa: "Alfa",
+      rootCardId: "root-1",
+      relatedCopsoqCardIds: ["copsoq-1"],
+      faseAtual: "Pesquisa COPSOQ",
+    });
+    const pesquisa = makePesquisa({ id: "copsoq-1", parentIds: ["child-1"], empresa: "Alfa" });
+
+    const tree = buildNr1FlowTree({ selected: row, rows: [row], pesquisaItems: [pesquisa] });
+
+    expect(tree.demands[0].copsoqCardIds).toEqual(["copsoq-1"]);
+    expect(tree.demands[0].copsoqCount).toBe(1);
+  });
+
+  it("pesquisa cujo parentId não pertence à seleção fica de fora", () => {
+    const row = makeRow({ id: "child-1", empresa: "Alfa", rootCardId: "root-1" });
+    const alheia = makePesquisa({ id: "copsoq-x", parentIds: ["outro-card"], empresa: "Alfa" });
+
+    const tree = buildNr1FlowTree({ selected: row, rows: [row], pesquisaItems: [alheia] });
+
+    expect(tree.demands[0].copsoqCardIds).toEqual([]);
+  });
+
+  it("usa o maior lead time entre as linhas da jornada", () => {
+    const rowA = makeRow({ id: "a", empresa: "Alfa", rootCardId: "root-1", leadTimeTotalDays: 10 });
+    const rowB = makeRow({ id: "b", empresa: "Alfa", rootCardId: "root-1", leadTimeTotalDays: 45 });
+
+    const tree = buildNr1FlowTree({ selected: rowA, rows: [rowA, rowB], pesquisaItems: [] });
+
+    expect(tree.leadTimeDays).toBe(45);
+  });
+
+  it("não exibe ramo RDT mesmo quando a linha é RDT", () => {
+    const rdt = makeRow({
+      id: "rdt-1",
+      empresa: "Alfa",
+      rootCardId: "root-1",
+      tipoDemanda: "RDT",
+      serviceDemandTypes: ["RDT"],
+    });
+
+    const tree = buildNr1FlowTree({ selected: rdt, rows: [rdt], pesquisaItems: [] });
+
+    expect(tree.demands.some((demand) => demand.type === "RDT")).toBe(false);
+  });
+
+  it("marca a macroetapa de visita como atual pela fase corrente", () => {
+    const row = makeRow({
+      id: "child-1",
+      empresa: "Alfa",
+      rootCardId: "root-1",
+      faseAtual: "Agendamento de Visita Externa",
+    });
+
+    const tree = buildNr1FlowTree({ selected: row, rows: [row], pesquisaItems: [] });
+    const visita = tree.demands[0].roadmapStages.find((stage) => stage.id === "visita");
+
+    expect(visita?.status).toBe("current");
+  });
+});
+
+describe("buildNr1FlowTree — jornadas independentes da mesma empresa", () => {
+  const empresa = "Expresso 2000 (Expresso M2000)";
+
+  function makeTwoJourneys() {
+    const jornadaA = makeRow({
+      id: "aep-A",
+      empresa,
+      rootCardId: "root-A",
+      relatedCopsoqCardIds: ["copsoq-A"],
+      faseAtual: "Agendamento de Visita Externa",
+      leadTimeTotalDays: 12,
+    });
+    const jornadaB = makeRow({
+      id: "aep-B",
+      empresa,
+      rootCardId: "root-B",
+      relatedCopsoqCardIds: ["copsoq-B"],
+      faseAtual: "Aguardando Relatórios",
+      leadTimeTotalDays: 30,
+    });
+    const pesquisaA = makePesquisa({ id: "copsoq-A", parentIds: ["aep-A"], empresa });
+    const pesquisaB = makePesquisa({ id: "copsoq-B", parentIds: ["aep-B"], empresa });
+    return { jornadaA, jornadaB, pesquisaA, pesquisaB };
+  }
+
+  it("não funde jornadas com rootCardId diferentes", () => {
+    const { jornadaA, jornadaB, pesquisaA, pesquisaB } = makeTwoJourneys();
+
+    const tree = buildNr1FlowTree({
+      selected: jornadaA,
+      rows: [jornadaA, jornadaB],
+      pesquisaItems: [pesquisaA, pesquisaB],
+    });
+
+    expect(tree.demands).toHaveLength(1);
+    expect(tree.demands[0].rootCardIds).toEqual(["root-A"]);
+    expect(tree.demands[0].executionCardIds).toEqual(["aep-A"]);
+    expect(tree.demands[0].copsoqCardIds).toEqual(["copsoq-A"]);
+    expect(tree.leadTimeDays).toBe(12);
+  });
+
+  it("cada jornada enxerga apenas a própria pesquisa e fase", () => {
+    const { jornadaA, jornadaB, pesquisaA, pesquisaB } = makeTwoJourneys();
+
+    const treeB = buildNr1FlowTree({
+      selected: jornadaB,
+      rows: [jornadaA, jornadaB],
+      pesquisaItems: [pesquisaA, pesquisaB],
+    });
+
+    expect(treeB.demands[0].copsoqCardIds).toEqual(["copsoq-B"]);
+    expect(treeB.leadTimeDays).toBe(30);
+  });
+
+  it("mantém o fallback por empresa quando falta rootCardId (cache antigo)", () => {
+    const nova = makeRow({ id: "aep-A", empresa, rootCardId: "root-A" });
+    const legada = makeRow({ id: "aep-legacy", empresa, rootCardId: "" });
+
+    const tree = buildNr1FlowTree({ selected: nova, rows: [nova, legada], pesquisaItems: [] });
+
+    expect(tree.demands[0].executionCardIds.sort()).toEqual(["aep-A", "aep-legacy"]);
+  });
+
+  it("empresas homônimas de grupos diferentes não se misturam quando os roots diferem", () => {
+    const filialX = makeRow({ id: "x", empresa: "Matriz", grupoEmpresa: "Grupo X", rootCardId: "root-x" });
+    const filialY = makeRow({ id: "y", empresa: "Matriz", grupoEmpresa: "Grupo Y", rootCardId: "root-y" });
+
+    const tree = buildNr1FlowTree({ selected: filialX, rows: [filialX, filialY], pesquisaItems: [] });
+
+    expect(tree.demands[0].executionCardIds).toEqual(["x"]);
+  });
+});

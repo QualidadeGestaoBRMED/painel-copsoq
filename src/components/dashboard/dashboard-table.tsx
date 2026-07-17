@@ -13,7 +13,7 @@ import type { DashboardRow } from "@/src/types/dashboard";
 
 type JornadaStatusValue = "Atrasado" | "Em dia";
 
-// SLAs do projeto NR-01, em dias úteis. Fonte única: src/core/constants/pipefy.constants.ts.
+// SLAs do projeto NR-01, em dias úteis. Leva em consideração primeiro doc fornecido > src/core/constants/pipefy.constants.ts.
 const SLA_REFERENCIA: Array<{ etapa: string; dias: string }> = [
   { etapa: "Agendamento de visita externa", dias: `${NR1_SLA_DAYS.visita} dias úteis` },
   { etapa: "Agendamento AET fora do RJ", dias: `${NR1_SLA_DAYS.agendamentoAetForaRj} dias úteis` },
@@ -27,8 +27,7 @@ const SLA_REFERENCIA: Array<{ etapa: string; dias: string }> = [
 
 type PrazoSort = "none" | "atrasoFirst" | "noPrazoFirst";
 
-// Score menor = mais crítico. Usa o status já calculado da jornada (que considera
-// filhos vs pai). Fallback pra critérios da row quando o globalStatus não existir.
+
 function statusPriority(
   row: DashboardRow,
   globalStatus: DashboardGlobalStatusView | undefined,
