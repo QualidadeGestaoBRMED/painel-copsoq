@@ -41,6 +41,8 @@ type SyncDashboardParams = {
     tmLaudoCopsoqDias: number | null;
   }) => void;
   onSyncState?: (state: DashboardSyncState) => void;
+  // Tempo de cada etapa, para o cron conseguir apontar o gargalo pelos logs.
+  onTiming?: (key: string, ms: number) => void;
   previousSyncState?: DashboardSyncState | null;
   knownRoadmapCardIds?: string[];
   forceArchiveSeed?: boolean;
@@ -346,10 +348,22 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
 
   const shouldSeedArchive = forceArchiveSeed || (previousDetailsById.size === 0 && knownRoadmapCardIds.length === 0);
   const phaseIdsToScan = shouldSeedArchive ? PHASE_IDS : PHASE_IDS.filter((id) => id !== ROADMAP_ARCHIVE_PHASE_ID);
+  // ARQUIVO tem ordem de magnitude a mais de cards que as outras fases somadas.
+  params.onTiming?.("seedArchive", shouldSeedArchive ? 1 : 0);
+  const timeStage = async <T>(key: string, run: () => Promise<T>) => {
+    const startedAt = Date.now();
+    try {
+      return await run();
+    } finally {
+      params.onTiming?.(key, Date.now() - startedAt);
+    }
+  };
 
   // Busca cards SST por fases explicitamente permitidas. ARQUIVO MORTO fica fora.
   // Depois que existe qualquer base, ARQUIVO é revisado por ID, sem repaginar milhares de cards.
-  const phaseBatches = await Promise.all(phaseIdsToScan.map((id) => fetchAllCardsByPhase(id)));
+  const phaseBatches = await timeStage("roadmapScanMs", () =>
+    Promise.all(phaseIdsToScan.map((id) => fetchAllCardsByPhase(id))),
+  );
   const pesquisaCardsPromise = useGlobalCopsoqScan ? fetchCopsoqCards() : Promise.resolve([]);
   if (shouldStop?.()) return;
 
@@ -362,30 +376,31 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   rememberCardUpdatedAt(scannedCards, currentUpdatedAtById);
   const discoveredNr1Cards = scannedCards.filter(isRoadmapNr1Card);
   const detailsById = previousDetailsById;
-  const detailsErrors = await hydrateMissingOrChangedDetails(
-    discoveredNr1Cards,
-    detailsById,
-    currentUpdatedAtById,
-    previousUpdatedAtById,
+  const detailsErrors = await timeStage("detailsRootMs", () =>
+    hydrateMissingOrChangedDetails(discoveredNr1Cards, detailsById, currentUpdatedAtById, previousUpdatedAtById),
   );
   detailsErrors.forEach(({ cardId, message }) => onCardError(cardId, message));
   // Pai -> filho SST.
   const nr1CardsWithExecutionChildren = addExecutionChildrenFromDetails(discoveredNr1Cards, detailsById);
-  const childDetailsErrors = await hydrateMissingOrChangedDetails(
-    nr1CardsWithExecutionChildren,
-    detailsById,
-    currentUpdatedAtById,
-    previousUpdatedAtById,
+  const childDetailsErrors = await timeStage("detailsChildMs", () =>
+    hydrateMissingOrChangedDetails(
+      nr1CardsWithExecutionChildren,
+      detailsById,
+      currentUpdatedAtById,
+      previousUpdatedAtById,
+    ),
   );
   childDetailsErrors.forEach(({ cardId, message }) => onCardError(cardId, message));
-  const missingRoots = await fetchMissingRootCards(nr1CardsWithExecutionChildren, detailsById);
+  const missingRoots = await timeStage("missingRootsMs", () =>
+    fetchMissingRootCards(nr1CardsWithExecutionChildren, detailsById),
+  );
   const nr1Cards = addExecutionChildrenFromDetails(
     [...nr1CardsWithExecutionChildren, ...missingRoots.rootCards],
     detailsById,
   );
 
   // Filho SST -> neto COPSOQ.
-  const pesquisaCardsFromPipe = await pesquisaCardsPromise;
+  const pesquisaCardsFromPipe = await timeStage("copsoqScanWaitMs", () => pesquisaCardsPromise);
   rememberCardUpdatedAt(pesquisaCardsFromPipe, currentUpdatedAtById);
   // O scan varre o pipe COPSOQ inteiro. Se ele trouxe cards, o que ficou de fora não existe mais.
   const liveCopsoqCardIds = pesquisaCardsFromPipe.length
@@ -406,7 +421,8 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   // Snapshot COPSOQ sai uma vez por sync e alimenta KPIs que são específicos do pipe de pesquisa.
   if (params.onPesquisaSnapshot) {
     try {
-      const snapshot = await buildPesquisaSnapshot({
+      const snapshot = await timeStage("pesquisaSnapshotMs", () =>
+        buildPesquisaSnapshot({
         graph,
         fetchHistory: async (cardId) => {
           const cached = copsoqHistoryById.get(cardId);
@@ -417,7 +433,8 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
           if (history) copsoqHistoryById.set(cardId, history);
           return history;
         },
-      });
+        }),
+      );
       params.onPesquisaSnapshot(snapshot);
     } catch {
       params.onPesquisaSnapshot({ status: "degraded", items: [], tmLaudoCopsoqDias: null });
@@ -471,7 +488,9 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
     }
   }
 
-  await Promise.all(Array.from({ length: Math.min(concurrency, demandsToSync.length) }, () => worker()));
+  await timeStage("buildRowsMs", () =>
+    Promise.all(Array.from({ length: Math.min(concurrency, demandsToSync.length) }, () => worker())),
+  );
   if (shouldStop?.()) return;
   params.onSyncState?.({
     version: 1,

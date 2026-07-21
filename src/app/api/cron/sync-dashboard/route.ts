@@ -64,6 +64,7 @@ export async function GET(req: Request) {
   const rows: DashboardRow[] = [];
   let totals: SyncTotals = { scanned: 0, filtered: 0, detailed: 0 };
   let pesquisaSnapshot: PesquisaSnapshotPayload | null = null;
+  let pesquisaItemsCount = 0;
   let syncState: DashboardSyncState | null = null;
   const errors: Array<{ cardId: string; message: string }> = [];
 
@@ -86,9 +87,13 @@ export async function GET(req: Request) {
         tmLaudoCopsoqDias: number | null;
       }) => {
         pesquisaSnapshot = snapshot;
+        pesquisaItemsCount = snapshot.items.length;
       },
       onSyncState: (state) => {
         syncState = state;
+      },
+      onTiming: (key, ms) => {
+        timings[key] = ms;
       },
       previousSyncState: previousCache?.syncState ?? null,
       // O scan do pipe COPSOQ leva ~6s e é a única fonte que sabe quais pesquisas ainda existem.
@@ -114,6 +119,20 @@ export async function GET(req: Request) {
       syncState,
     });
     markTiming("writeCacheMs", writeStartedAt);
+
+    // O agendador descarta o corpo da resposta, então o perfil de tempo só sobrevive no log.
+    console.log(
+      JSON.stringify({
+        event: "cron_sync_finished",
+        ts: new Date().toISOString(),
+        mode: forceFullSync || !previousCache ? "full" : "incremental",
+        tookMs: Date.now() - startedAt,
+        timings,
+        rows: rows.length,
+        pesquisaItems: pesquisaItemsCount,
+        errors: errors.length,
+      }),
+    );
 
     return NextResponse.json({
       ok: true,
