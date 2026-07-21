@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { readDashboardCache, writeDashboardCache } from "@/src/data/dashboard-cache.data";
+import { resolvePesquisaSnapshot } from "@/src/core/services/pesquisa-snapshot.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type {
   DashboardRow,
@@ -17,32 +18,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 type SyncTotals = { scanned: number; filtered: number; detailed: number };
-
-function mergePesquisaSnapshots(
-  previous: PesquisaSnapshotPayload | null | undefined,
-  next: PesquisaSnapshotPayload | null,
-): PesquisaSnapshotPayload | null {
-  if (!previous) return next;
-  if (!next) return previous;
-  if (previous.status !== "ready" || next.status !== "ready") return next.status === "ready" ? next : previous;
-
-  const itemsById = new Map<string, PesquisaSnapshotItem>();
-  previous.items.forEach((item) => itemsById.set(item.id, item));
-  next.items.forEach((item) => itemsById.set(item.id, item));
-
-  const items = Array.from(itemsById.values());
-  const tmValues = items
-    .map((item) => item.tmLaudoCopsoqDias)
-    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-
-  return {
-    status: "ready",
-    items,
-    tmLaudoCopsoqDias: tmValues.length
-      ? Math.round(tmValues.reduce((acc, value) => acc + value, 0) / tmValues.length)
-      : null,
-  };
-}
 
 // Comparação constant-time: `!==` retorna mais rápido no primeiro byte
 // diferente, o que permite adivinhar o secret por medição de tempo.
@@ -89,6 +64,7 @@ export async function GET(req: Request) {
   const rows: DashboardRow[] = [];
   let totals: SyncTotals = { scanned: 0, filtered: 0, detailed: 0 };
   let pesquisaSnapshot: PesquisaSnapshotPayload | null = null;
+  let pesquisaItemsCount = 0;
   let syncState: DashboardSyncState | null = null;
   const errors: Array<{ cardId: string; message: string }> = [];
 
@@ -111,12 +87,18 @@ export async function GET(req: Request) {
         tmLaudoCopsoqDias: number | null;
       }) => {
         pesquisaSnapshot = snapshot;
+        pesquisaItemsCount = snapshot.items.length;
       },
       onSyncState: (state) => {
         syncState = state;
       },
+      onTiming: (key, ms) => {
+        timings[key] = ms;
+      },
       previousSyncState: previousCache?.syncState ?? null,
-      useGlobalCopsoqScan: forceFullSync || !previousCache,
+      // O scan do pipe COPSOQ leva ~6s e é a única fonte que sabe quais pesquisas ainda existem.
+      // Sem ele, a lista sai só de relações em cache e pesquisa excluída nunca some do painel.
+      useGlobalCopsoqScan: true,
       knownRoadmapCardIds: previousCache?.syncState
         ? []
         : Array.from(
@@ -133,10 +115,24 @@ export async function GET(req: Request) {
     await writeDashboardCache({
       rows,
       totals,
-      pesquisaSnapshot: forceFullSync ? pesquisaSnapshot : mergePesquisaSnapshots(previousCache?.pesquisaSnapshot, pesquisaSnapshot),
+      pesquisaSnapshot: resolvePesquisaSnapshot(previousCache?.pesquisaSnapshot, pesquisaSnapshot),
       syncState,
     });
     markTiming("writeCacheMs", writeStartedAt);
+
+    // O agendador descarta o corpo da resposta, então o perfil de tempo só sobrevive no log.
+    console.log(
+      JSON.stringify({
+        event: "cron_sync_finished",
+        ts: new Date().toISOString(),
+        mode: forceFullSync || !previousCache ? "full" : "incremental",
+        tookMs: Date.now() - startedAt,
+        timings,
+        rows: rows.length,
+        pesquisaItems: pesquisaItemsCount,
+        errors: errors.length,
+      }),
+    );
 
     return NextResponse.json({
       ok: true,
