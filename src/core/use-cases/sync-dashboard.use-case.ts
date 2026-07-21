@@ -247,16 +247,27 @@ function addExecutionChildrenFromDetails(cards: CardNode[], detailsById: Map<str
 }
 
 // Abre card intermediário e encontra os netos COPSOQ ligados à demanda.
-function addCopsoqChildrenFromDetails(copsoqCards: CardNode[], detailsById: Map<string, CardDetails>) {
+// As relações saem de detalhes em cache, que continuam citando pesquisas já excluídas no Pipefy:
+// apagar um neto não altera o updated_at do avô, então o detalhe dele nunca é rebuscado.
+// Quando o scan do pipe COPSOQ rodou, ele é a autoridade sobre quais pesquisas ainda existem.
+export function addCopsoqChildrenFromDetails(
+  copsoqCards: CardNode[],
+  detailsById: Map<string, CardDetails>,
+  liveCopsoqCardIds: Set<string> | null,
+) {
   const cardsById = new Map(copsoqCards.map((card) => [card.id, card]));
+  const stillExists = (cardId: string) => !liveCopsoqCardIds || liveCopsoqCardIds.has(cardId);
+
   detailsById.forEach((details) => {
     relationCards(details.child_relations)
       .filter((child) => String(child.pipe?.id ?? "") === COPSOQ_PIPE_ID)
+      .filter((child) => stillExists(child.id))
       .forEach((child) => appendOrMergeRelatedCard(cardsById, childToCardNode(child, details.id)));
 
     relationCards(details.child_relations)
       .flatMap((child) => relationCards(child.child_relations).map((grandchild) => ({ child, grandchild })))
       .filter(({ grandchild }) => String(grandchild.pipe?.id ?? "") === COPSOQ_PIPE_ID)
+      .filter(({ grandchild }) => stillExists(grandchild.id))
       .forEach(({ child, grandchild }) =>
         appendOrMergeRelatedCard(cardsById, childToCardNode(grandchild, child.id)),
       );
@@ -376,7 +387,11 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
   // Filho SST -> neto COPSOQ.
   const pesquisaCardsFromPipe = await pesquisaCardsPromise;
   rememberCardUpdatedAt(pesquisaCardsFromPipe, currentUpdatedAtById);
-  const pesquisaCards = addCopsoqChildrenFromDetails(pesquisaCardsFromPipe, detailsById);
+  // O scan varre o pipe COPSOQ inteiro. Se ele trouxe cards, o que ficou de fora não existe mais.
+  const liveCopsoqCardIds = pesquisaCardsFromPipe.length
+    ? new Set(pesquisaCardsFromPipe.map((card) => card.id))
+    : null;
+  const pesquisaCards = addCopsoqChildrenFromDetails(pesquisaCardsFromPipe, detailsById, liveCopsoqCardIds);
   rememberCardUpdatedAt(pesquisaCards, currentUpdatedAtById);
   const graph = buildNr1CaseGraph({ roadmapCards: nr1Cards, copsoqCards: pesquisaCards });
   const demandsToSync = graph.cases.flatMap((nr1Case) =>

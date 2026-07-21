@@ -275,3 +275,15 @@ export async function buildPesquisaSnapshot({
     tmLaudoCopsoqDias: avgNumbers(items.map((item) => item.tmLaudoCopsoqDias)),
   };
 }
+
+// Escolhe a fotografia COPSOQ que vai para o cache.
+// O scan varre o pipe inteiro a cada sync, então a fotografia nova já é completa e manda.
+// Unir com a anterior (o que se fazia antes) ressuscitava pesquisa excluída no Pipefy para sempre,
+// porque item que entrou na união nunca saía. A anterior só volta se a atual falhou.
+export function resolvePesquisaSnapshot(
+  previous: PesquisaSnapshotPayload | null | undefined,
+  next: PesquisaSnapshotPayload | null,
+): PesquisaSnapshotPayload | null {
+  if (next?.status === "ready") return next;
+  return previous ?? next;
+}

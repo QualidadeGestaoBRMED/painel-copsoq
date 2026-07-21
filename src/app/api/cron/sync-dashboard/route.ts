@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { readDashboardCache, writeDashboardCache } from "@/src/data/dashboard-cache.data";
+import { resolvePesquisaSnapshot } from "@/src/core/services/pesquisa-snapshot.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type {
   DashboardRow,
@@ -17,32 +18,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 type SyncTotals = { scanned: number; filtered: number; detailed: number };
-
-function mergePesquisaSnapshots(
-  previous: PesquisaSnapshotPayload | null | undefined,
-  next: PesquisaSnapshotPayload | null,
-): PesquisaSnapshotPayload | null {
-  if (!previous) return next;
-  if (!next) return previous;
-  if (previous.status !== "ready" || next.status !== "ready") return next.status === "ready" ? next : previous;
-
-  const itemsById = new Map<string, PesquisaSnapshotItem>();
-  previous.items.forEach((item) => itemsById.set(item.id, item));
-  next.items.forEach((item) => itemsById.set(item.id, item));
-
-  const items = Array.from(itemsById.values());
-  const tmValues = items
-    .map((item) => item.tmLaudoCopsoqDias)
-    .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
-
-  return {
-    status: "ready",
-    items,
-    tmLaudoCopsoqDias: tmValues.length
-      ? Math.round(tmValues.reduce((acc, value) => acc + value, 0) / tmValues.length)
-      : null,
-  };
-}
 
 // Comparação constant-time: `!==` retorna mais rápido no primeiro byte
 // diferente, o que permite adivinhar o secret por medição de tempo.
@@ -116,7 +91,9 @@ export async function GET(req: Request) {
         syncState = state;
       },
       previousSyncState: previousCache?.syncState ?? null,
-      useGlobalCopsoqScan: forceFullSync || !previousCache,
+      // O scan do pipe COPSOQ leva ~6s e é a única fonte que sabe quais pesquisas ainda existem.
+      // Sem ele, a lista sai só de relações em cache e pesquisa excluída nunca some do painel.
+      useGlobalCopsoqScan: true,
       knownRoadmapCardIds: previousCache?.syncState
         ? []
         : Array.from(
@@ -133,7 +110,7 @@ export async function GET(req: Request) {
     await writeDashboardCache({
       rows,
       totals,
-      pesquisaSnapshot: forceFullSync ? pesquisaSnapshot : mergePesquisaSnapshots(previousCache?.pesquisaSnapshot, pesquisaSnapshot),
+      pesquisaSnapshot: resolvePesquisaSnapshot(previousCache?.pesquisaSnapshot, pesquisaSnapshot),
       syncState,
     });
     markTiming("writeCacheMs", writeStartedAt);
