@@ -183,6 +183,34 @@ export type QuorumData = {
   respostas_por_ghe: Record<string, { setores: QuorumSetor[] }>;
 };
 
+// Resposta ao vivo de GET /api/v2/cards/{id}/status-quorum. A forma de
+// `respostas_por_ghe` e a presença de `minimo_requerido` variam conforme o
+// agrupamento (ver contrato); campos null são omitidos pela API.
+export type QuorumPolitica = "padrao" | "hibrida";
+export type QuorumAgrupamento = "por_ghe_setor" | "por_ghe" | "geral";
+
+// Um GHE com os setores colapsados (agrupamento "por_ghe").
+export type QuorumGheAgregado = {
+  total_colaboradores: number;
+  respostas: number;
+  minimo_requerido: number;
+  quorum_atingido: boolean;
+};
+
+export type QuorumStatus = {
+  fase: string;
+  avaliacao_id: number;
+  quorum_atingido: boolean;
+  total_vidas: number;
+  total_respostas: number;
+  politica_amostragem: QuorumPolitica;
+  agrupamento: QuorumAgrupamento;
+  minimo_requerido?: number | null; // presente só quando agrupamento = "geral"
+  respostas_por_ghe?:
+    | Record<string, { setores: QuorumSetor[] }> // por_ghe_setor
+    | Record<string, QuorumGheAgregado>; // por_ghe
+};
+
 export type PesquisaSnapshotItem = {
   id: string;
   parentIds: string[];

@@ -10,9 +10,9 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/src/components/ui/accordion";
+import { QuorumLivePanel } from "@/src/components/dashboard/quorum-live-panel";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
-import { Progress } from "@/src/components/ui/progress";
 import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
 import { pipefyCardUrl } from "@/src/core/utils/pipefy";
 import { cn } from "@/src/lib/utils";
@@ -241,100 +241,6 @@ function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bo
   );
 }
 
-function computeQuorum(data: QuorumData) {
-  const setores = Object.values(data.respostas_por_ghe ?? {}).flatMap((ghe) => ghe.setores ?? []);
-  const consideradas = setores.reduce((acc, s) => acc + Math.min(s.respostas, s.minimo_requerido), 0);
-  const minimoTotal = setores.reduce((acc, s) => acc + s.minimo_requerido, 0);
-  const percentual = minimoTotal > 0 ? (consideradas / minimoTotal) * 100 : 0;
-  return { setores, consideradas, minimoTotal, percentual };
-}
-
-function QuorumPanel({ data }: { data: QuorumData }) {
-  const { consideradas, minimoTotal, percentual } = computeQuorum(data);
-  const atingido = data.quorum_atingido;
-
-  return (
-    <div className="mt-4 border-t border-border pt-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quórum da pesquisa</p>
-            <span className="group relative inline-flex items-center">
-              <span
-                tabIndex={0}
-                className="inline-flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-border text-[9px] font-semibold text-muted-foreground"
-                aria-label="Sobre o cálculo do quórum"
-              >
-                ?
-              </span>
-              <span
-                role="tooltip"
-                className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-96 space-y-2 rounded-md border border-border bg-popover p-3 text-left text-[11px] leading-snug text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
-              >
-                <p>
-                  O valor é medido pelas respostas <strong className="text-foreground">por setor</strong>, e cada um deles possui uma <strong className="text-foreground">meta mínima</strong>. <strong className="text-foreground">O quórum</strong> só é <strong className="text-foreground">atingido</strong> quando <strong className="text-foreground">todos os setores batem sua meta</strong>.
-                </p>
-                <p>
-                  <strong className="text-foreground">Lembre-se:</strong> as respostas a mais (excedentes) de um setor não compensam a falta de resposta em outro setor.
-                </p>
-                <p className="font-semibold text-foreground">Por exemplo: 3 setores do mesmo GHE</p>
-                <p>
-                  <strong className="text-foreground">Setor A</strong> tem meta de 4 respostas e recebeu 10 ✅
-                </p>
-                <p>
-                  <strong className="text-foreground">Setor B</strong> tem meta de 2 respostas e recebeu 6 ✅
-                </p>
-                <p>
-                  <strong className="text-foreground">Setor C</strong> tem meta de 1 resposta e recebeu 0 <span className="font-bold text-destructive">X</span>
-                </p>
-                <p>
-                  <strong className="text-foreground">Resultado:</strong> 6 de 7 respostas necessárias; <strong className="text-foreground">quórum não atingido por conta do setor C</strong>, mesmo com 16 respostas no total.
-                </p>
-              </span>
-            </span>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {consideradas} de {minimoTotal} respostas necessárias
-          </p>
-        </div>
-        <p className={cn("text-lg font-bold leading-none tabular-nums", atingido ? "text-primary" : "text-foreground")}>
-          {Math.round(percentual)}%
-        </p>
-      </div>
-      <Progress className="mt-2 h-1.5" value={Math.min(100, percentual)} />
-      <div className="mt-3 space-y-3">
-        {Object.entries(data.respostas_por_ghe ?? {}).map(([gheName, ghe]) => (
-          <div key={gheName}>
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{gheName}</p>
-            <div className="mt-1.5 space-y-2">
-              {ghe.setores.map((s) => {
-                const setorPercentual = s.minimo_requerido > 0
-                  ? (Math.min(s.respostas, s.minimo_requerido) / s.minimo_requerido) * 100
-                  : 100;
-                return (
-                  <div key={s.setor}>
-                    <div className="flex items-baseline justify-between gap-2 text-xs">
-                      <span className="font-medium">{s.setor}</span>
-                      <span className={cn("tabular-nums", s.quorum_atingido ? "font-semibold text-primary" : "text-muted-foreground")}>
-                        {Math.round(setorPercentual)}%
-                      </span>
-                    </div>
-                    <Progress
-                      className="mt-1 h-1.5"
-                      value={setorPercentual}
-                      indicatorClassName={s.quorum_atingido ? "bg-primary" : "bg-amber-400"}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function quorumProgress(row: DashboardRow) {
   if (row.quorumAtingido === true) return { value: 100, label: "Quórum atingido" };
   if (row.quorumAtingido === false) return { value: 0, label: "Quórum pendente" };
@@ -438,9 +344,10 @@ export function DashboardDetailsModal({
                   const blocked = isCopsoqBlocking(demand);
                   const delayReasons = delayReasonsForDemand(demand, jornadaStatus?.statusJornadaMotivo);
                   const delayed = delayReasons.length > 0;
-                  const demandQuorum = demand.copsoqCardIds
-                    .map((id) => quorumDataByCopsoqId.get(id))
-                    .find((data): data is QuorumData => Boolean(data));
+                  const demandQuorumEntry = demand.copsoqCardIds
+                    .map((id) => ({ id, data: quorumDataByCopsoqId.get(id) }))
+                    .find((entry): entry is { id: string; data: QuorumData } => Boolean(entry.data));
+                  const quorumCardId = demandQuorumEntry?.id ?? demand.copsoqCardIds[0] ?? null;
                   const status = blocked
                     ? { dot: "bg-destructive", text: "text-destructive", label: "COPSOQ bloqueando" }
                     : delayed
@@ -494,12 +401,8 @@ export function DashboardDetailsModal({
                             </div>
                           ) : null}
                           <StageTimeline demand={demand} blocked={blocked} />
-                          {demandQuorum ? (
-                            <QuorumPanel data={demandQuorum} />
-                          ) : demand.copsoqCardIds.length > 0 ? (
-                            <p className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">
-                              Quórum ainda não disponível para a pesquisa {demand.copsoqCardIds.join(", ")}.
-                            </p>
+                          {quorumCardId ? (
+                            <QuorumLivePanel cardId={quorumCardId} initialData={demandQuorumEntry?.data ?? null} />
                           ) : null}
                         </AccordionContent>
                       </Card>
