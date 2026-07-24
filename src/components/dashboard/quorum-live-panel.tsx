@@ -6,9 +6,7 @@ import { Loader2, TriangleAlert } from "lucide-react";
 
 import { Progress } from "@/src/components/ui/progress";
 import {
-  QUORUM_POLITICA_OPTIONS,
   QUORUM_VISTA_OPTIONS,
-  type QuorumPoliticaAlias,
   type QuorumVistaAlias,
 } from "@/src/core/constants/quorum.constants";
 import { cn } from "@/src/lib/utils";
@@ -201,26 +199,26 @@ function InfoTooltip() {
         className="pointer-events-none absolute bottom-full left-0 z-50 mb-2 w-96 space-y-2 rounded-md border border-border bg-popover p-3 text-left text-[11px] leading-snug text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
       >
         <p>
-          O valor é medido pelas respostas <strong className="text-foreground">por setor</strong>, e cada um deles possui uma <strong className="text-foreground">meta mínima</strong>. <strong className="text-foreground">O quórum</strong> só é <strong className="text-foreground">atingido</strong> quando <strong className="text-foreground">todos os setores batem sua meta</strong>.
+          O valor é medido pelas respostas <strong className="text-foreground">por GHE</strong>, e cada um deles possui uma <strong className="text-foreground">meta mínima</strong>. <strong className="text-foreground">O quórum</strong> só é <strong className="text-foreground">atingido</strong> quando <strong className="text-foreground">todos os GHEs batem sua meta</strong>.
         </p>
         <p>
-          <strong className="text-foreground">Lembre-se:</strong> as respostas a mais (excedentes) de um setor não compensam a falta de resposta em outro setor.
+          <strong className="text-foreground">Lembre-se:</strong> as respostas a mais (excedentes) de um GHE não compensam a falta de resposta em outro GHE.
         </p>
-        <p className="font-semibold text-foreground">Por exemplo: 3 setores do mesmo GHE</p>
+        <p className="font-semibold text-foreground">Por exemplo: 3 GHEs</p>
         <p>
-          <strong className="text-foreground">Setor A</strong> tem meta de 4 respostas e recebeu 10 ✅
-        </p>
-        <p>
-          <strong className="text-foreground">Setor B</strong> tem meta de 2 respostas e recebeu 6 ✅
+          <strong className="text-foreground">GHE A</strong> tem meta de 4 respostas e recebeu 10 ✅
         </p>
         <p>
-          <strong className="text-foreground">Setor C</strong> tem meta de 1 resposta e recebeu 0 <span className="font-bold text-destructive">X</span>
+          <strong className="text-foreground">GHE B</strong> tem meta de 2 respostas e recebeu 6 ✅
         </p>
         <p>
-          <strong className="text-foreground">Resultado:</strong> 6 de 7 respostas necessárias; <strong className="text-foreground">quórum não atingido por conta do setor C</strong>, mesmo com 16 respostas no total.
+          <strong className="text-foreground">GHE C</strong> tem meta de 1 resposta e recebeu 0 <span className="font-bold text-destructive">X</span>
+        </p>
+        <p>
+          <strong className="text-foreground">Resultado:</strong> 6 de 7 respostas necessárias; <strong className="text-foreground">quórum não atingido por conta do GHE C</strong>, mesmo com 16 respostas no total.
         </p>
         <p className="mt-1 border-t border-border pt-2 text-muted-foreground">
-          <strong className="text-foreground">Nota:</strong> a regra vigente é a <strong className="text-foreground">por setor · padrão</strong> (acima). Os demais agrupamentos (Por GHE, Geral) e a política Híbrida são apenas <strong className="text-foreground">simulação</strong> — não alteram o quórum oficial em processamento.
+          <strong className="text-foreground">Nota:</strong> a regra vigente é a <strong className="text-foreground">por GHE</strong> (acima), com metodologia <strong className="text-foreground">híbrida</strong>. Os demais agrupamentos (Por setor, Geral) são apenas <strong className="text-foreground">simulação</strong> — não alteram o quórum oficial em processamento.
         </p>
       </span>
     </span>
@@ -232,8 +230,9 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
   // fallback quando o endpoint novo está fora do ar (sempre por setor/padrão).
   const snapshot = useMemo(() => (initialData ? statusFromSnapshot(initialData) : null), [initialData]);
 
-  const [vista, setVista] = useState<QuorumVistaAlias>("setor");
-  const [politica, setPolitica] = useState<QuorumPoliticaAlias>("padrao");
+  // Abre na visão oficial (por GHE). O snapshot só tem nível setor, então a
+  // pintura inicial e o fallback caem para setor até a chamada ao vivo voltar.
+  const [vista, setVista] = useState<QuorumVistaAlias>("ghe");
   const [data, setData] = useState<QuorumStatus | null>(snapshot);
   // "live" = veio do endpoint novo; "fallback" = snapshot antigo porque a API caiu.
   // Começa neutro (null): o aviso de indisponível só aparece após um fetch falhar,
@@ -259,11 +258,10 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
       setSource("fallback");
       setError(null);
       setVista("setor");
-      setPolitica("padrao");
       return true;
     };
 
-    fetch(`/api/quorum?cardId=${encodeURIComponent(cardId)}&vista=${vista}&politica=${politica}`, {
+    fetch(`/api/quorum?cardId=${encodeURIComponent(cardId)}&vista=${vista}&politica=hibrida`, {
       signal: controller.signal,
     })
       .then(async (res) => {
@@ -290,7 +288,7 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
         if (seq === requestSeq.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [cardId, vista, politica, snapshot, reloadKey]);
+  }, [cardId, vista, snapshot, reloadKey]);
 
   const summary = useMemo(() => (data ? aggregate(data) : null), [data]);
   const offline = source === "fallback";
@@ -330,13 +328,12 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
 
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         <Segmented options={QUORUM_VISTA_OPTIONS} value={vista} onChange={setVista} ariaLabel="Agrupamento" disabled={offline} />
-        <Segmented options={QUORUM_POLITICA_OPTIONS} value={politica} onChange={setPolitica} ariaLabel="Política de amostragem" disabled={offline} />
       </div>
 
       {offline ? (
         <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           <TriangleAlert className="h-3 w-3 shrink-0 text-amber-500" />
-          API de quórum indisponível — exibindo o último snapshot (por setor · padrão).
+          API de quórum indisponível — exibindo o último snapshot consolidado (por setor).
           <button
             type="button"
             onClick={() => setReloadKey((key) => key + 1)}

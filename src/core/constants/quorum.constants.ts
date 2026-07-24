@@ -19,18 +19,15 @@ export const QUORUM_POLITICA_ALIASES: Record<string, QuorumPolitica> = {
 export type QuorumVistaAlias = keyof typeof QUORUM_VISTA_ALIASES;
 export type QuorumPoliticaAlias = keyof typeof QUORUM_POLITICA_ALIASES;
 
-export const QUORUM_VISTA_DEFAULT: QuorumVistaAlias = "setor";
-export const QUORUM_POLITICA_DEFAULT: QuorumPoliticaAlias = "padrao";
+export const QUORUM_VISTA_DEFAULT: QuorumVistaAlias = "ghe";
+// Híbrida é a única metodologia oferecida no painel. O alias "padrao" segue
+// existindo para o snapshot pré-computado e compatibilidade com a API externa.
+export const QUORUM_POLITICA_DEFAULT: QuorumPoliticaAlias = "hibrida";
 
 export const QUORUM_VISTA_OPTIONS: Array<{ alias: QuorumVistaAlias; label: string }> = [
   { alias: "setor", label: "Por setor" },
   { alias: "ghe", label: "Por GHE" },
   { alias: "geral", label: "Geral" },
-];
-
-export const QUORUM_POLITICA_OPTIONS: Array<{ alias: QuorumPoliticaAlias; label: string }> = [
-  { alias: "padrao", label: "Padrão" },
-  { alias: "hibrida", label: "Híbrida" },
 ];
 
 // Retorna o parâmetro cru da API para um alias, ou null se o alias for inválido.
