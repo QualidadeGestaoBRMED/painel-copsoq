@@ -24,8 +24,9 @@ export const QUORUM_VISTA_DEFAULT: QuorumVistaAlias = "ghe";
 // existindo para o snapshot pré-computado e compatibilidade com a API externa.
 export const QUORUM_POLITICA_DEFAULT: QuorumPoliticaAlias = "hibrida";
 
+// "setor" segue como alias válido (snapshot e API externa), mas não é mais
+// oferecido no painel — a visão oficial é por GHE.
 export const QUORUM_VISTA_OPTIONS: Array<{ alias: QuorumVistaAlias; label: string }> = [
-  { alias: "setor", label: "Por setor" },
   { alias: "ghe", label: "Por GHE" },
   { alias: "geral", label: "Geral" },
 ];

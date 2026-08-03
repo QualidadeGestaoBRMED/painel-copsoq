@@ -12,18 +12,33 @@ import {
 import { cn } from "@/src/lib/utils";
 import type { QuorumData, QuorumGheAgregado, QuorumSetor, QuorumStatus } from "@/src/types/dashboard";
 
-// O snapshot pré-calculado (por setor, política padrão) serve de pintura
-// instantânea enquanto a chamada ao vivo ainda não voltou.
+// O snapshot pré-calculado serve de pintura instantânea enquanto a chamada ao
+// vivo ainda não voltou. O snapshot vem por setor (nível bruto do webhook);
+// como o painel não mostra mais setor, colapsamos os setores em GHE para
+// o fallback bater com a visão oficial. O quórum do GHE passa a ser o do próprio
+// GHE (respostas ≥ meta somada dos setores).
 function statusFromSnapshot(data: QuorumData): QuorumStatus {
+  const respostas_por_ghe: Record<string, QuorumGheAgregado> = {};
+  for (const [ghe, grupo] of Object.entries(data.respostas_por_ghe ?? {})) {
+    const agg = (grupo.setores ?? []).reduce(
+      (acc, setor) => ({
+        total_colaboradores: acc.total_colaboradores + setor.total_colaboradores,
+        respostas: acc.respostas + setor.respostas,
+        minimo_requerido: acc.minimo_requerido + setor.minimo_requerido,
+      }),
+      { total_colaboradores: 0, respostas: 0, minimo_requerido: 0 },
+    );
+    respostas_por_ghe[ghe] = { ...agg, quorum_atingido: agg.respostas >= agg.minimo_requerido };
+  }
   return {
     fase: "",
     avaliacao_id: data.card_id,
-    quorum_atingido: data.quorum_atingido,
+    quorum_atingido: Object.values(respostas_por_ghe).every((ghe) => ghe.quorum_atingido),
     total_vidas: data.total_vidas,
     total_respostas: data.total_respostas,
-    politica_amostragem: "padrao",
-    agrupamento: "por_ghe_setor",
-    respostas_por_ghe: data.respostas_por_ghe,
+    politica_amostragem: "hibrida",
+    agrupamento: "por_ghe",
+    respostas_por_ghe,
   };
 }
 
@@ -227,11 +242,11 @@ function InfoTooltip() {
 
 export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initialData?: QuorumData | null }) {
   // Snapshot pré-calculado = método antigo. É a pintura inicial e também o
-  // fallback quando o endpoint novo está fora do ar (sempre por setor/padrão).
+  // fallback quando o endpoint novo está fora do ar. Vem por setor, mas já é
+  // colapsado em GHE por statusFromSnapshot para casar com a visão oficial.
   const snapshot = useMemo(() => (initialData ? statusFromSnapshot(initialData) : null), [initialData]);
 
-  // Abre na visão oficial (por GHE). O snapshot só tem nível setor, então a
-  // pintura inicial e o fallback caem para setor até a chamada ao vivo voltar.
+  // Abre na visão oficial (por GHE).
   const [vista, setVista] = useState<QuorumVistaAlias>("ghe");
   const [data, setData] = useState<QuorumStatus | null>(snapshot);
   // "live" = veio do endpoint novo; "fallback" = snapshot antigo porque a API caiu.
@@ -250,14 +265,14 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
     setLoading(true);
     setError(null);
 
-    // Endpoint indisponível → volta ao método antigo (snapshot), forçando a
-    // vista default por setor/padrão, já que é a única forma que o snapshot tem.
+    // Endpoint indisponível → volta ao snapshot (já colapsado em GHE), forçando
+    // a visão por GHE, que é a única que o fallback consegue reconstruir.
     const fallbackToSnapshot = () => {
       if (!snapshot) return false;
       setData(snapshot);
       setSource("fallback");
       setError(null);
-      setVista("setor");
+      setVista("ghe");
       return true;
     };
 
@@ -333,7 +348,7 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
       {offline ? (
         <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           <TriangleAlert className="h-3 w-3 shrink-0 text-amber-500" />
-          API de quórum indisponível — exibindo o último snapshot consolidado (por setor).
+          API de quórum indisponível — exibindo o último snapshot consolidado (por GHE).
           <button
             type="button"
             onClick={() => setReloadKey((key) => key + 1)}

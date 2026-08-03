@@ -2,7 +2,9 @@ name: Sync dashboard snapshot
 
 on:
   schedule:
-    - cron: "7,17,27,37,47,57 * * * *"
+    # A cada 30 min. O sync leva ~11 min; rodar mais junto que isso faz um run
+    # atropelar o outro (o grupo de concorrência cancela o anterior).
+    - cron: "5,35 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -11,31 +13,27 @@ concurrency:
 
 jobs:
   sync:
-    name: Trigger dashboard sync
+    name: Run dashboard sync
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # O sync roda direto aqui (script Node), não via função da Vercel — a
+    # serverless morre em maxDuration=300s, curto para os ~11 min do sync.
+    timeout-minutes: 20
     steps:
-      - name: Call cron endpoint
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run sync
         env:
-          DASHBOARD_CRON_URL: ${{ secrets.DASHBOARD_CRON_URL }}
-          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PIPEFY_TOKEN: ${{ secrets.PIPEFY_TOKEN }}
         run: |
           set -euo pipefail
-
-          if [ -z "${DASHBOARD_CRON_URL}" ]; then
-            echo "DASHBOARD_CRON_URL secret is required."
-            exit 1
-          fi
-
-          if [ -z "${CRON_SECRET}" ]; then
-            echo "CRON_SECRET secret is required."
-            exit 1
-          fi
-
-          url="${DASHBOARD_CRON_URL%/}/api/cron/sync-dashboard"
-          curl --fail --show-error --silent \
-            --max-time 840 \
-            --retry 2 \
-            --retry-delay 10 \
-            --header "Authorization: Bearer ${CRON_SECRET}" \
-            "${url}"
+          if [ -z "${DATABASE_URL}" ]; then echo "secret DATABASE_URL é obrigatório."; exit 1; fi
+          if [ -z "${PIPEFY_TOKEN}" ]; then echo "secret PIPEFY_TOKEN é obrigatório."; exit 1; fi
+          npm run sync
