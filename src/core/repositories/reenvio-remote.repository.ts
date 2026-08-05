@@ -3,7 +3,8 @@ import "server-only";
 // Cliente da API externa que dispara o reenvio de pesquisas COPSOQ/HSE-IT.
 // Documentação: https://copsoq-quest-api.onrender.com/docs
 //
-// `card_id` nesse contrato é o card da PESQUISA COPSOQ (confirmado com o
+// Contrato: GET/POST /api/v2/participantes/{avaliacao_id}/reenvio.
+// O `avaliacao_id` nessa rota é o card da PESQUISA COPSOQ (confirmado com o
 // time que mantém a API) — não o card de execução AEP/AET do Roadmap.
 
 function baseUrl() {
@@ -58,7 +59,7 @@ async function callReenvioApi(cardId: string, method: "GET" | "POST") {
     );
   }
 
-  const response = await fetch(`${base}/pesquisas/${cardId}/reenvio`, {
+  const response = await fetch(`${base}/api/v2/participantes/${cardId}/reenvio`, {
     method,
     headers: { "X-API-Key": key },
     cache: "no-store",
