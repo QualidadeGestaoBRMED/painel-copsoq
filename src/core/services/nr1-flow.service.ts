@@ -1,6 +1,7 @@
 import { pesquisaTipoToDemandType } from "@/src/core/services/demand-classification.service";
 import { diffDaysBetween } from "@/src/core/utils/dates";
 import { normalizeText } from "@/src/core/utils/normalize";
+import { isRoteamentoDemandasAprovadas } from "@/src/core/utils/phases";
 import type {
   DashboardRow,
   FlowDemandType,
@@ -62,12 +63,16 @@ const LAUDO_STAGE: RoadmapStageDef = {
 const APROVACAO_STAGE: RoadmapStageDef = {
   id: "aprovacao",
   label: "Aprovação",
-  match: (name) => name.includes("aprov") || name.includes("apresentacao") || name.includes("arquivo"),
+  match: (name) =>
+    !isRoteamentoDemandasAprovadas(name) &&
+    (name.includes("aprov") || name.includes("apresentacao") || name.includes("arquivo")),
 };
 const APRESENTACAO_STAGE: RoadmapStageDef = {
   id: "apresentacao",
   label: "Apresentação",
-  match: (name) => name.includes("apresentacao") || name.includes("aprov") || name.includes("arquivo"),
+  match: (name) =>
+    !isRoteamentoDemandasAprovadas(name) &&
+    (name.includes("apresentacao") || name.includes("aprov") || name.includes("arquivo")),
 };
 
 // Macrofases exibidas no modal. Cada serviço tem uma jornada própria.
@@ -80,7 +85,9 @@ const ROADMAP_STAGE_DEFS_BY_DEMAND: Record<FlowDemandType, RoadmapStageDef[]> = 
     {
       id: "pgr",
       label: "PGR / Aprovação",
-      match: (name) => name.includes("pgr") || name.includes("aprov") || name.includes("arquivo"),
+      match: (name) =>
+        !isRoteamentoDemandasAprovadas(name) &&
+        (name.includes("pgr") || name.includes("aprov") || name.includes("arquivo")),
     },
   ],
   "MAPEAMENTO PSIC.": [TRIAGEM_STAGE, VISITA_STAGE, PESQUISA_STAGE, LAUDO_STAGE, APRESENTACAO_STAGE],

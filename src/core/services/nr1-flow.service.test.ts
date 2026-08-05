@@ -108,6 +108,52 @@ describe("buildNr1FlowTree — comportamento preservado", () => {
   });
 });
 
+describe("buildNr1FlowTree — 'Demandas Aprovadas' não é a aprovação final", () => {
+  // Histórico real do card AEP 1332488355 (SESC - BOTAFOGO): 5 segundos na fase de roteamento.
+  const historico: PhaseHistory[] = [
+    { phase: { name: "Triagem Técnica (Segurança do Trabalho)" }, firstTimeIn: "2026-04-08T12:04:57Z", lastTimeOut: "2026-04-13T13:22:26Z", duration: 431817 },
+    { phase: { name: "Agendamento de Visita Externa" }, firstTimeIn: "2026-04-13T13:22:26Z", lastTimeOut: "2026-04-30T13:03:31Z", duration: 312787 },
+    { phase: { name: "Demandas Aprovadas (Segurança do Trabalho)" }, firstTimeIn: "2026-04-13T13:22:14Z", lastTimeOut: "2026-04-13T13:22:19Z", duration: 5 },
+    { phase: { name: "Aguardando Relatórios" }, firstTimeIn: "2026-04-16T13:21:33Z", lastTimeOut: null, duration: 6976288 },
+  ];
+
+  it("não marca Aprovação como concluída por causa da fase de roteamento", () => {
+    const row = makeRow({
+      id: "child-1",
+      empresa: "SESC",
+      rootCardId: "root-1",
+      tipoDemanda: "AEP",
+      faseAtual: "Aguardando Relatórios",
+      phasesHistory: historico,
+    });
+
+    const tree = buildNr1FlowTree({ selected: row, rows: [row], pesquisaItems: [] });
+    const aprovacao = tree.demands[0].roadmapStages.find((stage) => stage.id === "aprovacao");
+
+    expect(aprovacao?.status).toBe("pending");
+    expect(aprovacao?.days).toBeNull();
+  });
+
+  it("continua marcando Aprovação quando o card chega na apresentação ao cliente", () => {
+    const row = makeRow({
+      id: "child-1",
+      empresa: "SESC",
+      rootCardId: "root-1",
+      tipoDemanda: "AEP",
+      faseAtual: "Aguardando Apresentação ao Cliente - NR1",
+      phasesHistory: [
+        ...historico,
+        { phase: { name: "Aguardando Apresentação ao Cliente - NR1" }, firstTimeIn: "2026-08-01T00:00:00Z", lastTimeOut: null, duration: 100 },
+      ],
+    });
+
+    const tree = buildNr1FlowTree({ selected: row, rows: [row], pesquisaItems: [] });
+    const aprovacao = tree.demands[0].roadmapStages.find((stage) => stage.id === "aprovacao");
+
+    expect(aprovacao?.status).toBe("current");
+  });
+});
+
 describe("buildNr1FlowTree — subfluxo COPSOQ com etapa pulada", () => {
   function buildCopsoq(faseAtual: string, phasesHistory: PhaseHistory[] = []) {
     const row = makeRow({

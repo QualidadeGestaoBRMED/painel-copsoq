@@ -1662,6 +1662,61 @@ Permite ao usuário fazer perguntas em linguagem natural sobre o **recorte filtr
 
 ---
 
+## 17. Matchers de fase: armadilhas conhecidas
+
+As macroetapas do modal e vários campos derivados são resolvidos por `includes()` sobre o nome
+normalizado da fase. Alguns nomes do pipe SST colidem entre si. Levantamento feito em 05/08/2026
+sobre o snapshot em produção (691 linhas, 500 delas AEP/AET/Mapeamento).
+
+### 17.1 Corrigido: "Demandas Aprovadas" não é aprovação final
+
+`Demandas Aprovadas (Segurança do Trabalho)` é fase de roteamento interno logo após a triagem —
+cards passam segundos por ela. Como contém `aprov`, era capturada pela macroetapa final
+`Aprovação`/`Apresentação`, que aparecia concluída ("0 dias") em cards que nunca chegaram lá.
+Atingia 28 ramos; hoje o predicado `isRoteamentoDemandasAprovadas` (`src/core/utils/phases.ts`)
+exclui a fase em `nr1-flow.service.ts` (Aprovação, Apresentação, PGR) e em `resolveCurrentStep`
+(`pipefy-row.service.ts`), que a mandava direto para a última etapa do stepper.
+
+### 17.2 Em aberto: `dataFinalizacaoCliente` conta fases não terminais
+
+`finalClienteStart` (`pipefy-row.service.ts`) usa a primeira fase do histórico que contenha
+`aprov` OU `pgr` OU `cliente`. Das 199 linhas com o campo preenchido: 164 vêm de
+`Demandas Aprovadas`, 26 de `Aguardando Retorno do Cliente` (espera por documento, não
+finalização) e apenas 9 de fases terminais de fato. O campo alimenta o KPI de fluxo mensal
+(completos) em `dashboard-metrics.service.ts`. Corrigir muda números acompanhados pelo time —
+decisão pendente sobre qual conjunto de fases define "demanda completa".
+
+### 17.3 Em aberto: fase atual sem macroetapa correspondente
+
+286 das 500 linhas AEP/AET/Mapeamento estão em fases que nenhuma macroetapa da jornada casa, então
+nenhuma etapa do roadmap fica marcada como atual. A maior parte é `Aguardando Relatórios` (228),
+que pela regra do fluxo é a **espera pelo resultado do COPSOQ** ("quórum atingido? se não →
+Aguardando Relatórios"), confirmada nos dados: 199 desses cards têm a pesquisa ainda não
+finalizada. As demais: `Pendência Atendimento` (20), `Pendência - ROADMAP` (12),
+`Demanda Finalizada Cliente` (12), `Aguardando Retorno do Cliente` (10),
+`Demandas do Dia` (4).
+
+### 17.4 Em aberto: "Triagem ST" exibe o tempo da Análise Contratual
+
+O matcher da triagem é `triagem` OU `analise`, e `histories.find` devolve a **primeira**
+ocorrência do array — `Análise Contratual` sempre vem antes de `Triagem Técnica`. O ponto de
+conclusão fica correto, mas a duração exibida é a da análise contratual (segundos) em vez da
+triagem real (dias). Atinge as 500 linhas.
+
+### 17.5 Dois "laudos" distintos
+
+Não confundir:
+
+- **`Laudo` do subfluxo COPSOQ**: fase do pipe de pesquisa (Em Pesquisa → Checklist → Avaliação →
+  Laudo → Finalizado). É o laudo da pesquisa psicossocial.
+- **`Laudo / Relatório` do roadmap**: macroetapa do pipe SST que corresponde a
+  `Demandas em Elaboração` + `Controle de Qualidade`. É a produção técnica do AEP/AET.
+
+`Aguardando Relatórios` não pertence a nenhum dos dois: é espera pelo COPSOQ, e o `LAUDO_STAGE` a
+exclui explicitamente.
+
+---
+
 **Fim do Relatório**
 
 Este documento consolida todas as regras de negócio, cálculos, fluxos e decisões arquiteturais do Painel NR-01. Serve como referência técnica e operacional para manutenção, expansão e treinamento de novos desenvolvedores.

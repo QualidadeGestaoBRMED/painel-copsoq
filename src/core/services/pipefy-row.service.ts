@@ -64,6 +64,7 @@ export function normalize(value: Primitive | undefined) {
 }
 
 import { normalizeText } from "@/src/core/utils/normalize";
+import { isRoteamentoDemandasAprovadas } from "@/src/core/utils/phases";
 import { isFilled } from "@/src/core/utils/values";
 
 // Cálculos de data centralizados em src/core/utils/dates.ts. Reexportamos pra
@@ -102,7 +103,7 @@ function inferCurrentStepIndex({
   if (pgrDone) return 4;
   if (relatorioAepDone) return 3;
   const fase = normalizeText(faseAtual);
-  if (fase.includes("aprov")) return 4;
+  if (fase.includes("aprov") && !isRoteamentoDemandasAprovadas(fase)) return 4;
   if (fase.includes("relatorio") || fase.includes("laudo") || fase.includes("aep")) return 3;
   if (fase.includes("pesquisa") || fase.includes("copsoq")) return 2;
   if (fase.includes("agenda") || fase.includes("visita")) return 1;
