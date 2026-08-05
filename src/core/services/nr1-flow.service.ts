@@ -184,7 +184,7 @@ function buildCopsoqStages(type: FlowDemandType, items: PesquisaSnapshotItem[]):
   const currentPhaseNames = items.map((item) => normalizeText(item.faseAtual)).filter(Boolean);
   const isFinalized = currentPhaseNames.some((name) => name.includes("final"));
 
-  return copsoqStageDefsForDemand(type).map((stage) => {
+  const stages = copsoqStageDefsForDemand(type).map((stage): Nr1FlowStage => {
     const matching = histories.find((item) => stage.match(normalizeText(item.phase?.name)));
     const isCurrent = !isFinalized && currentPhaseNames.some((phaseName) => stage.match(phaseName));
     const isDone =
@@ -198,6 +198,13 @@ function buildCopsoqStages(type: FlowDemandType, items: PesquisaSnapshotItem[]):
       days: stageDays(matching),
     };
   });
+
+  // Etapas opcionais (Checklist não existe em toda pesquisa) ficariam como um buraco no meio do
+  // subfluxo. Se alguma etapa posterior já foi alcançada, a anterior conta como vencida.
+  const lastReached = stages.reduce((last, stage, index) => (stage.status === "pending" ? last : index), -1);
+  return stages.map((stage, index) =>
+    stage.status === "pending" && index < lastReached ? { ...stage, status: "done" } : stage,
+  );
 }
 
 // Status do ramo: atual ganha prioridade; se não há atual mas há histórico, tratamos como concluído/iniciado.

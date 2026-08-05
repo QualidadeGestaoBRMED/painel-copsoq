@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { makePesquisa, makeRow } from "@/src/test/fixtures";
+import type { PhaseHistory } from "@/src/types/dashboard";
 
 describe("buildNr1FlowTree — comportamento preservado", () => {
   it("reúne demandas AEP e AET da mesma jornada (mesmo rootCardId)", () => {
@@ -104,6 +105,50 @@ describe("buildNr1FlowTree — comportamento preservado", () => {
     const visita = tree.demands[0].roadmapStages.find((stage) => stage.id === "visita");
 
     expect(visita?.status).toBe("current");
+  });
+});
+
+describe("buildNr1FlowTree — subfluxo COPSOQ com etapa pulada", () => {
+  function buildCopsoq(faseAtual: string, phasesHistory: PhaseHistory[] = []) {
+    const row = makeRow({
+      id: "child-1",
+      empresa: "Alfa",
+      rootCardId: "root-1",
+      tipoDemanda: "AEP",
+      relatedCopsoqCardIds: ["copsoq-1"],
+      faseAtual: "Pesquisa COPSOQ",
+    });
+    const pesquisa = makePesquisa({ id: "copsoq-1", parentIds: ["child-1"], empresa: "Alfa", faseAtual, phasesHistory });
+    const tree = buildNr1FlowTree({ selected: row, rows: [row], pesquisaItems: [pesquisa] });
+    return tree.demands[0].copsoqStages;
+  }
+
+  const emPesquisaConcluida: PhaseHistory[] = [
+    { phase: { name: "Em Pesquisa" }, firstTimeIn: "2026-05-01T00:00:00Z", lastTimeOut: "2026-07-24T00:00:00Z", duration: 84 },
+    { phase: { name: "Avaliação" }, firstTimeIn: "2026-07-24T00:00:00Z", lastTimeOut: null, duration: null },
+  ];
+
+  it("preenche Checklist quando a pesquisa pulou a fase e já está em Avaliação", () => {
+    const stages = buildCopsoq("Avaliação", emPesquisaConcluida);
+    const byId = Object.fromEntries(stages.map((stage) => [stage.id, stage]));
+
+    expect(byId["em-pesquisa"].status).toBe("done");
+    expect(byId.checklist.status).toBe("done");
+    expect(byId.checklist.days).toBeNull();
+    expect(byId.avaliacao.status).toBe("current");
+    expect(byId.laudo.status).toBe("pending");
+    expect(byId.finalizado.status).toBe("pending");
+  });
+
+  it("não antecipa Checklist enquanto a pesquisa ainda está em coleta", () => {
+    const stages = buildCopsoq("Em Pesquisa", [
+      { phase: { name: "Em Pesquisa" }, firstTimeIn: "2026-05-01T00:00:00Z", lastTimeOut: null, duration: null },
+    ]);
+    const byId = Object.fromEntries(stages.map((stage) => [stage.id, stage]));
+
+    expect(byId["em-pesquisa"].status).toBe("current");
+    expect(byId.checklist.status).toBe("pending");
+    expect(byId.avaliacao.status).toBe("pending");
   });
 });
 
