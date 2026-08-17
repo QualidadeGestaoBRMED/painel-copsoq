@@ -1,0 +1,68 @@
+// Tipos do CRUD de participantes da API COPSOQ (contrato STC-242,
+// `{API_HOST}/api/v2`, tag "Participantes"). Espelham o contrato HTTP em
+// snake_case — nada de renomear campo aqui, para o payload que sai do painel
+// ser exatamente o que a API documenta.
+
+export type ParticipanteCanal = "email" | "whatsapp";
+
+// `dt` = campanha por link individual; `cpf`/`passaporte` = campanha por
+// CPF (a API detecta CPF vs passaporte pela estrutura do valor).
+export type ParticipanteIdentifierType = "dt" | "cpf" | "passaporte";
+
+export type Participante = {
+  id: string;
+  avaliacao_id: number;
+  identifier_type: ParticipanteIdentifierType;
+  name: string | null;
+  document: string | null;
+  email: string | null;
+  phone: string | null;
+  ghe: number | null;
+  sector: string | null;
+  role: string | null;
+  channels: ParticipanteCanal[];
+  active: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+// A listagem nunca devolve contato/documento completo: vem mascarada e com
+// `responded`. Para editar é obrigatório o GET unitário (dados reais).
+export type ParticipanteListItem = Omit<Participante, "document" | "email" | "phone" | "updated_at"> & {
+  email_preview: string | null;
+  phone_preview: string | null;
+  document_preview: string | null;
+  responded: boolean;
+  updated_at?: string | null;
+};
+
+export type ParticipanteInput = {
+  name?: string;
+  email?: string;
+  phone?: string;
+  document?: string;
+  ghe?: number;
+  sector?: string;
+  role?: string;
+  channels?: ParticipanteCanal[];
+};
+
+export type ParticipanteDesativacao = {
+  id: string;
+  avaliacao_id: number;
+  active: boolean;
+  deactivated_at: string | null;
+};
+
+// Erro de validação (422) já reduzido ao que a tela precisa: nome do campo e
+// mensagem limpa (sem o prefixo "Value error, " do Pydantic).
+export type ParticipanteFieldError = {
+  field: string;
+  message: string;
+};
+
+// Modalidade da campanha. A API **não expõe** isso em nenhuma resposta; só dá
+// para inferir pelo `identifier_type` dos participantes já cadastrados —
+// avaliação sem ninguém importado fica "desconhecida" e o jeito é tentar
+// criar e tratar o 422 de `document` obrigatório.
+export type ParticipanteModalidade = "dt" | "cpf" | "desconhecida";

@@ -1,0 +1,693 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  ChevronDown,
+  Eye,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  TriangleAlert,
+  Users,
+  X,
+} from "lucide-react";
+
+import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
+import { Badge } from "@/src/components/ui/badge";
+import { Button } from "@/src/components/ui/button";
+import { Input } from "@/src/components/ui/input";
+import { Label } from "@/src/components/ui/label";
+import {
+  buildCreatePayload,
+  buildPatchPayload,
+  EMPTY_PARTICIPANTE_FORM,
+  filterParticipantes,
+  formatDocumento,
+  formatTelefone,
+  formValuesFromParticipante,
+  motivoBloqueioEdicao,
+  PARTICIPANTE_CANAIS,
+  resumoParticipantes,
+  validateParticipanteForm,
+  type ParticipanteFiltro,
+  type ParticipanteFormValues,
+} from "@/src/core/services/participante-form.service";
+import { cn } from "@/src/lib/utils";
+import type {
+  Participante,
+  ParticipanteCanal,
+  ParticipanteFieldError,
+  ParticipanteListItem,
+} from "@/src/types/participante";
+
+// CRUD de participantes de uma pesquisa COPSOQ, embutido na árvore da pesquisa
+// dentro do modal do card. Consome as rotas /api/participantes (BFF) — a chave
+// da API COPSOQ nunca chega ao browser.
+//
+// O que molda esta tela:
+//  1. A listagem vem inteira e mascarada (sem paginação/busca) → filtro e busca
+//     são feitos aqui; editar exige um GET unitário para ter os dados reais.
+//  2. Cadastrar não convida → dito na cara do operador, não escondido.
+//  3. Desativar não é exposto por decisão de produto (a rota BFF existe, mas
+//     nenhum caminho da UI chega nela) — não há reativar do outro lado.
+
+type FetchResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string; fieldErrors: ParticipanteFieldError[] };
+
+async function callApi<T>(url: string, init?: RequestInit): Promise<FetchResult<T>> {
+  try {
+    const response = await fetch(url, {
+      ...init,
+      headers: init?.body ? { "Content-Type": "application/json", ...(init?.headers ?? {}) } : init?.headers,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status,
+        error: (payload as { error?: string }).error ?? "Falha na requisição.",
+        fieldErrors: (payload as { fieldErrors?: ParticipanteFieldError[] }).fieldErrors ?? [],
+      };
+    }
+    return { ok: true, data: payload as T };
+  } catch {
+    return { ok: false, status: 0, error: "Falha de rede ao falar com o painel.", fieldErrors: [] };
+  }
+}
+
+const FILTROS: Array<{ value: ParticipanteFiltro; label: string }> = [
+  { value: "todos", label: "Todos" },
+  { value: "pendentes", label: "Pendentes" },
+  { value: "respondidos", label: "Responderam" },
+];
+
+function ParticipanteRow({
+  item,
+  podeGerenciar,
+  onOpen,
+  busy,
+}: {
+  item: ParticipanteListItem;
+  podeGerenciar: boolean;
+  onOpen: (kind: "edit" | "view") => void;
+  busy: boolean;
+}) {
+  const bloqueioEdicao = motivoBloqueioEdicao(item);
+  const contato = [item.email_preview, item.phone_preview].filter(Boolean).join(" · ");
+  const lotacao = [
+    item.ghe === null || item.ghe === undefined ? null : `GHE ${item.ghe}`,
+    item.sector,
+    item.role,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <li
+      className={cn(
+        "flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-2.5 py-2 text-xs odd:bg-muted/20",
+        !item.active && "opacity-60",
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-medium text-foreground">{item.name || "(sem nome)"}</span>
+          {item.responded ? <Badge variant="default">respondeu</Badge> : null}
+          {!item.active ? <Badge variant="muted">desativado</Badge> : null}
+          {item.identifier_type !== "dt" ? <Badge variant="outline">{item.identifier_type}</Badge> : null}
+        </div>
+        <p className="mt-0.5 truncate text-muted-foreground">
+          {contato || "sem contato"}
+          {item.document_preview ? ` · doc ${formatDocumento(item.document_preview)}` : ""}
+        </p>
+        {lotacao ? <p className="truncate text-muted-foreground">{lotacao}</p> : null}
+      </div>
+      {podeGerenciar ? (
+        <div className="flex shrink-0 items-center gap-1">
+          {/* Quem já respondeu (ou está desativado) não pode ser editado, mas os
+              dados reais continuam consultáveis: o botão só troca de modo. */}
+          <button
+            type="button"
+            onClick={() => onOpen(bloqueioEdicao ? "view" : "edit")}
+            disabled={busy}
+            title={bloqueioEdicao ? `${bloqueioEdicao} Você ainda pode ver os dados.` : "Editar participante"}
+            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            {bloqueioEdicao ? <Eye className="h-3 w-3" /> : <Pencil className="h-3 w-3" />}
+            {bloqueioEdicao ? "Ver" : "Editar"}
+          </button>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+// Overlay próprio em vez de reaproveitar o modal do card: o formulário nasce
+// por cima dele e precisa engolir o Escape (senão fecharia o card inteiro e o
+// operador perderia o que digitou).
+function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onClose();
+    };
+    // Captura no window roda antes do listener de Escape do modal do card.
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4"
+      onClick={(event) => {
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-lg"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function FieldError({ errors, field }: { errors: ParticipanteFieldError[]; field: string }) {
+  const error = errors.find((item) => item.field === field);
+  if (!error) return null;
+  return <p className="mt-1 text-[11px] text-destructive">{error.message}</p>;
+}
+
+// "view" é o mesmo formulário só de leitura: quem já respondeu não pode ser
+// editado, mas os dados reais (CPF, e-mail e celular sem máscara) continuam
+// consultáveis por quem está na allowlist.
+type FormMode =
+  | { kind: "create" }
+  | { kind: "edit"; item: ParticipanteListItem }
+  | { kind: "view"; item: ParticipanteListItem };
+
+function ParticipanteForm({
+  cardId,
+  mode,
+  onClose,
+  onSaved,
+}: {
+  cardId: string;
+  mode: FormMode;
+  onClose: () => void;
+  onSaved: (mensagem: string) => void;
+}) {
+  const editing = mode.kind === "edit";
+  const viewing = mode.kind === "view";
+  const creating = mode.kind === "create";
+  const [values, setValues] = useState<ParticipanteFormValues>(EMPTY_PARTICIPANTE_FORM);
+  // Dados reais vindos do GET unitário — base do diff do PATCH.
+  const [original, setOriginal] = useState<Participante | null>(null);
+  const [loading, setLoading] = useState(mode.kind !== "create");
+  const [saving, setSaving] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<ParticipanteFieldError[]>([]);
+
+  useEffect(() => {
+    if (mode.kind === "create") return;
+    let cancelled = false;
+    setLoading(true);
+    // A listagem só traz máscara; sem o GET unitário o formulário abriria com
+    // "j***@empresa.com" e salvaria isso como e-mail real.
+    callApi<Participante>(
+      `/api/participantes/${mode.item.id}?cardId=${encodeURIComponent(cardId)}`,
+    ).then((result) => {
+      if (cancelled) return;
+      if (result.ok) {
+        setOriginal(result.data);
+        setValues(formValuesFromParticipante(result.data));
+      } else {
+        setErro(result.error);
+      }
+      setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cardId, mode]);
+
+  const set = <K extends keyof ParticipanteFormValues>(field: K, value: ParticipanteFormValues[K]) =>
+    setValues((current) => ({ ...current, [field]: value }));
+
+  const toggleCanal = (canal: ParticipanteCanal) =>
+    setValues((current) => ({
+      ...current,
+      channels: current.channels.includes(canal)
+        ? current.channels.filter((item) => item !== canal)
+        : [...current.channels, canal],
+    }));
+
+  // Aviso ao vivo: esvaziar campo não apaga nada na API (omitir e mandar null
+  // têm o mesmo efeito — preservar). Melhor dizer antes de salvar.
+  const naoLimpaveis = useMemo(
+    () => (original ? buildPatchPayload(original, values).naoLimpaveis : []),
+    [original, values],
+  );
+
+  // `readOnly` em vez de `disabled`: o operador precisa poder selecionar e
+  // copiar CPF, e-mail e celular de quem já respondeu.
+  const campoProps = viewing ? { readOnly: true, className: "mt-1 h-9 bg-muted/40" } : { className: "mt-1 h-9" };
+
+  const submit = async () => {
+    if (viewing) return;
+    setErro(null);
+    const errors = validateParticipanteForm(values, { mode: editing ? "edit" : "create" });
+    if (errors.length) {
+      setFieldErrors(errors);
+      return;
+    }
+    setFieldErrors([]);
+    setSaving(true);
+
+    const result = editing && original
+      ? await (async () => {
+          const { payload } = buildPatchPayload(original, values);
+          if (!Object.keys(payload).length) {
+            return {
+              ok: false as const,
+              status: 400,
+              error: naoLimpaveis.length
+                ? "Só há campos esvaziados — a API não apaga campos, então não há o que salvar."
+                : "Nenhuma alteração para salvar.",
+              fieldErrors: [],
+            };
+          }
+          return callApi<Participante>(`/api/participantes/${original.id}`, {
+            method: "PATCH",
+            body: JSON.stringify(payload),
+          });
+        })()
+      : await callApi<Participante>("/api/participantes", {
+          method: "POST",
+          body: JSON.stringify({ cardId, ...buildCreatePayload(values) }),
+        });
+
+    setSaving(false);
+    if (!result.ok) {
+      setErro(result.error);
+      setFieldErrors(result.fieldErrors);
+      return;
+    }
+    onSaved(
+      editing
+        ? "Participante atualizado. O link já enviado não muda — só um reenvio reflete a alteração."
+        : "Participante cadastrado. Nenhum convite foi disparado.",
+    );
+  };
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h4 className="text-base font-semibold">
+            {viewing ? "Detalhes do participante" : editing ? "Editar participante" : "Novo participante"}
+          </h4>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Pesquisa {cardId}
+            {mode.kind === "create" ? "" : ` · ${mode.item.name || mode.item.id}`}
+          </p>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar formulário">
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+
+      {loading ? (
+        <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando dados do participante…
+        </p>
+      ) : (
+        <>
+          {creating ? (
+            <Alert variant="warning" className="mt-4">
+              <AlertTitle className="text-xs">Cadastrar não convida</AlertTitle>
+              <AlertDescription>
+                O cadastro não dispara e-mail nem WhatsApp. O participante acessa pelo link genérico divulgado ou
+                recebe o link em um reenvio.
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          {mode.kind === "view" ? (
+            <Alert className="mt-4">
+              <AlertTitle className="text-xs">Somente leitura</AlertTitle>
+              <AlertDescription>
+                {motivoBloqueioEdicao(mode.item) ?? "Este participante não pode ser editado."}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Label htmlFor="participante-name">Nome{creating ? " *" : ""}</Label>
+              <Input
+                id="participante-name"
+                {...campoProps}
+                value={values.name}
+                onChange={(event) => set("name", event.target.value)}
+                placeholder="Maria Silva"
+              />
+              <FieldError errors={fieldErrors} field="name" />
+            </div>
+
+            <div>
+              <Label htmlFor="participante-email">E-mail</Label>
+              <Input
+                id="participante-email"
+                type="email"
+                {...campoProps}
+                value={values.email}
+                onChange={(event) => set("email", event.target.value)}
+                placeholder="maria@empresa.com"
+              />
+              <FieldError errors={fieldErrors} field="email" />
+            </div>
+
+            <div>
+              <Label htmlFor="participante-phone">Celular</Label>
+              <Input
+                id="participante-phone"
+                inputMode="tel"
+                {...campoProps}
+                value={values.phone}
+                // Máscara ao vivo: o estado guarda o valor com pontuação e o
+                // E.164 é derivado só na hora de montar o payload.
+                onChange={(event) => set("phone", formatTelefone(event.target.value))}
+                placeholder="+55 (11) 99999-9999"
+              />
+              <FieldError errors={fieldErrors} field="phone" />
+            </div>
+
+            <div>
+              <Label htmlFor="participante-document">CPF ou passaporte{viewing ? "" : " *"}</Label>
+              <Input
+                id="participante-document"
+                {...campoProps}
+                value={values.document}
+                onChange={(event) => set("document", event.target.value)}
+                placeholder="123.456.789-00"
+              />
+              <FieldError errors={fieldErrors} field="document" />
+            </div>
+
+            <div>
+              <Label htmlFor="participante-ghe">GHE{creating ? " *" : ""}</Label>
+              <Input
+                id="participante-ghe"
+                inputMode="numeric"
+                {...campoProps}
+                value={values.ghe}
+                onChange={(event) => set("ghe", event.target.value)}
+                placeholder="1"
+              />
+              <FieldError errors={fieldErrors} field="ghe" />
+            </div>
+
+            <div>
+              <Label htmlFor="participante-sector">Setor{creating ? " *" : ""}</Label>
+              <Input
+                id="participante-sector"
+                {...campoProps}
+                value={values.sector}
+                onChange={(event) => set("sector", event.target.value)}
+                placeholder="Produção"
+              />
+              <FieldError errors={fieldErrors} field="sector" />
+            </div>
+
+            <div>
+              <Label htmlFor="participante-role">Função{creating ? " *" : ""}</Label>
+              <Input
+                id="participante-role"
+                {...campoProps}
+                value={values.role}
+                onChange={(event) => set("role", event.target.value)}
+                placeholder="Operadora"
+              />
+              <FieldError errors={fieldErrors} field="role" />
+            </div>
+
+            <div className="sm:col-span-2">
+              <Label>Canais</Label>
+              <div className="mt-1.5 flex flex-wrap gap-4">
+                {PARTICIPANTE_CANAIS.map((canal) => (
+                  <label key={canal} className="inline-flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={values.channels.includes(canal)}
+                      onChange={() => toggleCanal(canal)}
+                      disabled={viewing}
+                      className="h-4 w-4 rounded border-input text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                    />
+                    {canal === "email" ? "E-mail" : "WhatsApp"}
+                  </label>
+                ))}
+              </div>
+              <FieldError errors={fieldErrors} field="channels" />
+            </div>
+          </div>
+
+          {editing && naoLimpaveis.length ? (
+            <p className="mt-3 flex items-start gap-1.5 text-[11px] text-muted-foreground">
+              <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
+              A API não apaga campos: {naoLimpaveis.join(", ")} vai continuar com o valor atual mesmo em branco.
+            </p>
+          ) : null}
+
+          {erro ? (
+            <Alert variant="destructive" className="mt-3">
+              {erro}
+            </Alert>
+          ) : null}
+
+          <div className="mt-4 flex justify-end gap-2">
+            {viewing ? (
+              <Button size="sm" onClick={onClose}>
+                Fechar
+              </Button>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
+                  Cancelar
+                </Button>
+                <Button size="sm" onClick={submit} disabled={saving}>
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                  {editing ? "Salvar alterações" : "Cadastrar"}
+                </Button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </Overlay>
+  );
+}
+
+export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: string; alwaysOpen?: boolean }) {
+  // Carrega só quando o operador abre: a lista vem inteira (sem paginação) e
+  // não faz sentido puxá-la para toda demanda que o modal expande sozinho.
+  // Na rota dedicada (`alwaysOpen`) o card já é o assunto da tela, então abre
+  // direto e o cabeçalho vira só resumo.
+  const [open, setOpen] = useState(alwaysOpen);
+  const [items, setItems] = useState<ParticipanteListItem[] | null>(null);
+  const [podeGerenciar, setPodeGerenciar] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+
+  const [busca, setBusca] = useState("");
+  const [filtro, setFiltro] = useState<ParticipanteFiltro>("todos");
+  const [form, setForm] = useState<FormMode | null>(null);
+
+  const requestSeq = useRef(0);
+
+  const carregar = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    setErro(null);
+    const result = await callApi<{
+      participantes: ParticipanteListItem[];
+      podeGerenciar: boolean;
+    }>(`/api/participantes?cardId=${encodeURIComponent(cardId)}`);
+    if (seq !== requestSeq.current) return;
+    if (result.ok) {
+      setItems(result.data.participantes);
+      setPodeGerenciar(Boolean(result.data.podeGerenciar));
+    } else {
+      setErro(result.error);
+    }
+    setLoading(false);
+  }, [cardId]);
+
+  useEffect(() => {
+    if (!open || items !== null) return;
+    void carregar();
+  }, [open, items, carregar]);
+
+  const resumo = useMemo(() => resumoParticipantes(items ?? []), [items]);
+  const visiveis = useMemo(() => filterParticipantes(items ?? [], { busca, filtro }), [items, busca, filtro]);
+
+  const cabecalho = (
+    <>
+      <Users className="h-3.5 w-3.5" />
+      Participantes
+      {items ? (
+        <span className="font-normal normal-case tracking-normal">
+          {resumo.total} · {resumo.respondidos} responderam
+          {resumo.desativados ? ` · ${resumo.desativados} desativados` : ""}
+        </span>
+      ) : null}
+      {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
+    </>
+  );
+
+  return (
+    <div className={cn("rounded-md border border-border bg-card", !alwaysOpen && "mt-3")}>
+      {alwaysOpen ? (
+        <div className="flex w-full items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {cabecalho}
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        >
+          {cabecalho}
+          <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+        </button>
+      )}
+
+      {open ? (
+        <div className="border-t border-border px-3 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[180px] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={busca}
+                onChange={(event) => setBusca(event.target.value)}
+                placeholder="Buscar por nome, setor, função…"
+                className="h-8 pl-8 text-xs"
+                aria-label="Buscar participante"
+              />
+            </div>
+            <div role="group" aria-label="Filtro" className="inline-flex rounded-md border border-border bg-muted/40 p-0.5">
+              {FILTROS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={filtro === option.value}
+                  onClick={() => setFiltro(option.value)}
+                  className={cn(
+                    "rounded px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                    filtro === option.value
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {podeGerenciar ? (
+              <Button size="sm" className="h-8 text-xs" onClick={() => setForm({ kind: "create" })}>
+                <Plus className="h-3.5 w-3.5" />
+                Adicionar
+              </Button>
+            ) : null}
+          </div>
+
+          {aviso ? (
+            <Alert className="mt-3 flex items-start justify-between gap-2">
+              <span className="text-xs">{aviso}</span>
+              <button
+                type="button"
+                onClick={() => setAviso(null)}
+                aria-label="Fechar aviso"
+                className="shrink-0 text-primary/70 hover:text-primary"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </Alert>
+          ) : null}
+
+          {erro ? (
+            <div className="mt-3">
+              <Alert variant="destructive" className="text-xs">
+                {erro}
+              </Alert>
+              <button
+                type="button"
+                onClick={() => void carregar()}
+                className="mt-1.5 text-[11px] font-medium text-primary underline underline-offset-2 hover:no-underline"
+              >
+                Tentar novamente
+              </button>
+            </div>
+          ) : null}
+
+          {items === null && loading ? (
+            <p className="mt-3 text-xs text-muted-foreground">Carregando participantes…</p>
+          ) : null}
+
+          {items !== null && items.length === 0 && !erro ? (
+            <p className="mt-3 text-xs text-muted-foreground">
+              Nenhum participante importado nesta pesquisa ainda.
+              {podeGerenciar ? " Você pode cadastrar manualmente acima." : ""}
+            </p>
+          ) : null}
+
+          {items !== null && items.length > 0 ? (
+            visiveis.length ? (
+              <ul className={cn("mt-2 divide-y divide-border/60", loading && "opacity-60 transition-opacity")}>
+                {visiveis.map((item) => (
+                  <ParticipanteRow
+                    key={item.id}
+                    item={item}
+                    podeGerenciar={podeGerenciar}
+                    busy={loading}
+                    onOpen={(kind) => setForm(kind === "edit" ? { kind: "edit", item } : { kind: "view", item })}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-xs text-muted-foreground">Nenhum participante bate com o filtro.</p>
+            )
+          ) : null}
+
+          {items !== null && items.length > 0 && !podeGerenciar ? (
+            <p className="mt-2 text-[11px] text-muted-foreground">
+              Somente leitura: contato e documento aparecem mascarados e a edição é restrita à allowlist de
+              participantes.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {form ? (
+        <ParticipanteForm
+          cardId={cardId}
+          mode={form}
+          onClose={() => setForm(null)}
+          onSaved={(mensagem) => {
+            setForm(null);
+            setAviso(mensagem);
+            void carregar();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

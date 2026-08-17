@@ -1,0 +1,480 @@
+// Regras puras do CRUD de participantes: validação do formulário, tradução do
+// envelope de erro da API e montagem do PATCH parcial. Fica em `core/` para
+// rodar igual no servidor (rotas BFF) e no client (formulário) e para ser
+// testável sem HTTP.
+
+import type {
+  Participante,
+  ParticipanteCanal,
+  ParticipanteFieldError,
+  ParticipanteInput,
+  ParticipanteListItem,
+  ParticipanteModalidade,
+} from "@/src/types/participante";
+
+export const PARTICIPANTE_CANAIS: ParticipanteCanal[] = ["email", "whatsapp"];
+
+// E.164 exigido pela API — mesmo regex do contrato.
+const E164 = /^\+[1-9]\d{1,14}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isParticipanteId(value: string | null | undefined): boolean {
+  return UUID.test(String(value ?? "").trim());
+}
+
+// Estado do formulário: tudo string (é o que <input> devolve), convertido só na
+// hora de montar o payload.
+export type ParticipanteFormValues = {
+  name: string;
+  email: string;
+  phone: string;
+  document: string;
+  ghe: string;
+  sector: string;
+  role: string;
+  channels: ParticipanteCanal[];
+};
+
+export const EMPTY_PARTICIPANTE_FORM: ParticipanteFormValues = {
+  name: "",
+  email: "",
+  phone: "",
+  document: "",
+  ghe: "",
+  sector: "",
+  role: "",
+  channels: ["email"],
+};
+
+export function formValuesFromParticipante(participante: Participante): ParticipanteFormValues {
+  return {
+    name: participante.name ?? "",
+    email: participante.email ?? "",
+    phone: formatTelefone(participante.phone),
+    document: formatDocumento(participante.document),
+    ghe: participante.ghe === null || participante.ghe === undefined ? "" : String(participante.ghe),
+    sector: participante.sector ?? "",
+    role: participante.role ?? "",
+    channels: participante.channels?.length ? participante.channels : ["email"],
+  };
+}
+
+// Ajuda o operador em vez de deixar a API devolver 422: aceita telefone
+// digitado do jeito brasileiro ("(11) 99999-9999") e devolve E.164. Se não der
+// para reconhecer com segurança, devolve o que foi digitado — a validação
+// abaixo aponta o erro em vez de mandar um palpite para a API.
+export function normalizePhone(value: string): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const compact = raw.replace(/[\s()\-.]/g, "");
+  if (compact.startsWith("+")) {
+    // A máscara da tela já nasce com "+55", então um número pela metade
+    // ("+55 (11) 999") chegaria aqui parecendo E.164 válido e passaria direto
+    // para a API. Número brasileiro só vale com DDD + 8 ou 9 dígitos.
+    const brasileiro = compact.match(/^\+55(\d+)$/);
+    if (brasileiro && brasileiro[1].length !== 10 && brasileiro[1].length !== 11) return raw;
+    return compact;
+  }
+  const digits = compact.replace(/\D/g, "");
+  if (!digits) return raw;
+  if (digits.length === 10 || digits.length === 11) return `+55${digits}`;
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) return `+${digits}`;
+  return raw;
+}
+
+// Máscara de exibição do telefone: "+55 (11) 99999-9999". É **só UI** — o que
+// sai para a API é o E.164 de `normalizePhone`, que ignora a pontuação.
+//
+// DDI explícito diferente de 55 passa intocado: a máscara brasileira não serve
+// e o operador precisa poder colar um E.164 estrangeiro.
+export function formatTelefone(value: string | null | undefined): string {
+  const raw = String(value ?? "");
+  if (!raw.trim()) return "";
+  if (/^\s*\+(?!55)/.test(raw)) return raw.trim();
+
+  const digits = raw.replace(/\D/g, "");
+  // Só descarta o "55" da frente quando ele é claramente DDI: valor com "+"
+  // (a própria máscara) ou mais dígitos do que um número local cabe. Assim
+  // "55999998888" continua sendo DDD 55, não DDI + número torto.
+  const semDdi = raw.trim().startsWith("+") || digits.length > 11 ? digits.replace(/^55/, "") : digits;
+  const local = semDdi.slice(0, 11);
+  // Sem dígito nenhum devolve o que veio, senão o operador não consegue apagar
+  // o "+55 (" que a máscara acabou de escrever.
+  if (!local) return raw;
+  if (local.length <= 2) return `+55 (${local}`;
+
+  const ddd = local.slice(0, 2);
+  const numero = local.slice(2);
+  // Celular tem 9 dígitos e começa com 9; fixo tem 8. Decidir o corte pelo
+  // primeiro dígito evita o traço pular de lugar no meio da digitação.
+  const corte = numero.startsWith("9") ? 5 : 4;
+  return numero.length <= corte
+    ? `+55 (${ddd}) ${numero}`
+    : `+55 (${ddd}) ${numero.slice(0, corte)}-${numero.slice(corte)}`;
+}
+
+// `document` vai como a pessoa digitou (o contrato pede explicitamente para não
+// sanitizar nem adivinhar CPF vs passaporte — quem detecta é a API).
+function trimmed(value: string | undefined) {
+  return String(value ?? "").trim();
+}
+
+// A API devolve o CPF só com dígitos ("12345678900"), que é ruim de ler e de
+// conferir contra um documento na mão. Formata apenas o que é inequivocamente
+// CPF: 11 dígitos e nenhuma letra. Passaporte, preview mascarado e valor de
+// tamanho inesperado saem como vieram.
+//
+// É idempotente de propósito — `buildPatchPayload` usa isso para comparar
+// documento, então reformatar não conta como alteração.
+export function formatDocumento(value: string | null | undefined): string {
+  const raw = trimmed(String(value ?? ""));
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length !== 11 || /[a-z]/i.test(raw)) return raw;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
+// Modalidade não é exposta pela API: inferimos pelo `identifier_type` de quem
+// já está cadastrado. Lista vazia ⇒ desconhecida (document fica opcional e o
+// 422 da API é a única fonte de verdade).
+export function inferModalidade(participantes: ParticipanteListItem[]): ParticipanteModalidade {
+  if (!participantes.length) return "desconhecida";
+  const comDocumento = participantes.some(
+    (item) => item.identifier_type === "cpf" || item.identifier_type === "passaporte",
+  );
+  return comDocumento ? "cpf" : "dt";
+}
+
+export type ParticipanteValidationOptions = {
+  // No PATCH o campo ausente preserva o valor atual, então validar "faltou
+  // contato" contra o formulário vazio puniria uma edição legítima.
+  mode: "create" | "edit";
+};
+
+// Erros por campo, na mesma forma do 422 da API — a tela renderiza os dois
+// casos com o mesmo componente.
+export function validateParticipanteForm(
+  values: ParticipanteFormValues,
+  { mode }: ParticipanteValidationOptions,
+): ParticipanteFieldError[] {
+  const errors: ParticipanteFieldError[] = [];
+  const name = trimmed(values.name);
+  const email = trimmed(values.email);
+  const phone = normalizePhone(values.phone);
+  const document = trimmed(values.document);
+
+  if (mode === "create" && !name) {
+    errors.push({ field: "name", message: "Informe o nome do participante." });
+  }
+  // Lotação é obrigatória só na criação: no PATCH o campo ausente preserva o
+  // valor atual, então cobrar aqui reprovaria uma edição legítima de outro
+  // campo. A API aceita os três vazios — a exigência é do painel.
+  if (mode === "create") {
+    if (!trimmed(values.ghe)) {
+      errors.push({ field: "ghe", message: "Informe o GHE." });
+    }
+    if (!trimmed(values.sector)) {
+      errors.push({ field: "sector", message: "Informe o setor." });
+    }
+    if (!trimmed(values.role)) {
+      errors.push({ field: "role", message: "Informe a função." });
+    }
+  }
+  if (email && !EMAIL.test(email)) {
+    errors.push({ field: "email", message: "E-mail inválido." });
+  }
+  if (phone && !E164.test(phone)) {
+    errors.push({
+      field: "phone",
+      message: "Celular incompleto — informe DDD e número, ex.: +55 (11) 99999-9999.",
+    });
+  }
+  // Canal obrigatório: pelo menos e-mail ou celular. Na edição só cobramos
+  // quando os dois foram apagados de propósito — apagar não limpa nada na API,
+  // mas deixar o formulário sem contato nenhum indica engano do operador.
+  if (!email && !phone) {
+    errors.push({
+      field: "email",
+      message: "Informe pelo menos e-mail ou celular — a API exige um canal de contato.",
+    });
+  }
+  if (!values.channels.length) {
+    errors.push({ field: "channels", message: "Selecione pelo menos um canal." });
+  }
+  if (values.channels.includes("email") && !email) {
+    errors.push({ field: "channels", message: "Canal e-mail exige um e-mail preenchido." });
+  }
+  if (values.channels.includes("whatsapp") && !phone) {
+    errors.push({ field: "channels", message: "Canal WhatsApp exige um celular preenchido." });
+  }
+  // Documento é obrigatório em qualquer pesquisa — regra do painel, mais estrita
+  // que a da API (que só cobra em campanha por CPF). Vale também na edição: sem
+  // documento preenchido não há como salvar.
+  if (!document) {
+    errors.push({ field: "document", message: "Informe o documento (CPF ou passaporte)." });
+  }
+  if (trimmed(values.ghe) && !/^\d+$/.test(trimmed(values.ghe))) {
+    errors.push({ field: "ghe", message: "GHE deve ser um número." });
+  }
+
+  return errors;
+}
+
+// Revalidação de um PATCH já montado (parcial): só o que veio no payload é
+// checado — campo ausente preserva o valor atual, então exigir contato aqui
+// reprovaria uma edição legítima de "sector".
+export function validateParticipantePatch(payload: ParticipanteInput): ParticipanteFieldError[] {
+  const errors: ParticipanteFieldError[] = [];
+  if (payload.name !== undefined && !trimmed(payload.name)) {
+    errors.push({ field: "name", message: "Informe o nome do participante." });
+  }
+  if (payload.email !== undefined && !EMAIL.test(trimmed(payload.email))) {
+    errors.push({ field: "email", message: "E-mail inválido." });
+  }
+  if (payload.phone !== undefined && !E164.test(trimmed(payload.phone))) {
+    errors.push({
+      field: "phone",
+      message: "Celular incompleto — informe DDD e número, ex.: +55 (11) 99999-9999.",
+    });
+  }
+  if (payload.document !== undefined && !trimmed(payload.document)) {
+    errors.push({ field: "document", message: "Informe o documento (CPF ou passaporte)." });
+  }
+  if (payload.channels !== undefined) {
+    if (!payload.channels.length) {
+      errors.push({ field: "channels", message: "Selecione pelo menos um canal." });
+    } else if (payload.channels.some((canal) => !PARTICIPANTE_CANAIS.includes(canal))) {
+      errors.push({ field: "channels", message: "Canais inválidos." });
+    }
+  }
+  if (payload.ghe !== undefined && !Number.isInteger(payload.ghe)) {
+    errors.push({ field: "ghe", message: "GHE deve ser um número." });
+  }
+  return errors;
+}
+
+export function buildCreatePayload(values: ParticipanteFormValues): ParticipanteInput {
+  const payload: ParticipanteInput = { name: trimmed(values.name), channels: values.channels };
+  const email = trimmed(values.email);
+  const phone = normalizePhone(values.phone);
+  const document = trimmed(values.document);
+  const ghe = trimmed(values.ghe);
+  const sector = trimmed(values.sector);
+  const role = trimmed(values.role);
+  if (email) payload.email = email;
+  if (phone) payload.phone = phone;
+  if (document) payload.document = document;
+  if (ghe) payload.ghe = Number(ghe);
+  if (sector) payload.sector = sector;
+  if (role) payload.role = role;
+  return payload;
+}
+
+export type ParticipantePatch = {
+  payload: ParticipanteInput;
+  // Campos que o operador esvaziou e que o PATCH não consegue limpar (mandar
+  // null ou omitir têm o mesmo efeito na API: preservar). A tela avisa em vez
+  // de fingir que apagou.
+  naoLimpaveis: string[];
+};
+
+// Só o que mudou vai no PATCH: campo ausente preserva o valor atual.
+export function buildPatchPayload(original: Participante, values: ParticipanteFormValues): ParticipantePatch {
+  const payload: ParticipanteInput = {};
+  const naoLimpaveis: string[] = [];
+
+  const texts: Array<{ field: "name" | "email" | "document" | "sector" | "role"; current: string | null }> = [
+    { field: "name", current: original.name },
+    { field: "email", current: original.email },
+    { field: "document", current: original.document },
+    { field: "sector", current: original.sector },
+    { field: "role", current: original.role },
+  ];
+
+  for (const { field, current } of texts) {
+    const next = trimmed(values[field]);
+    if (!next) {
+      if (trimmed(current ?? "")) naoLimpaveis.push(field);
+      continue;
+    }
+    // Documento é comparado formatado dos dois lados: o formulário abre com a
+    // máscara e a API guarda só dígitos, então a comparação literal acusaria
+    // alteração em todo salvamento e reescreveria o campo sem motivo.
+    const mudou =
+      field === "document"
+        ? formatDocumento(next) !== formatDocumento(current)
+        : next !== trimmed(current ?? "");
+    if (mudou) payload[field] = next;
+  }
+
+  const phone = normalizePhone(values.phone);
+  if (!phone) {
+    if (original.phone) naoLimpaveis.push("phone");
+  } else if (phone !== original.phone) {
+    payload.phone = phone;
+  }
+
+  const ghe = trimmed(values.ghe);
+  if (!ghe) {
+    if (original.ghe !== null && original.ghe !== undefined) naoLimpaveis.push("ghe");
+  } else if (Number(ghe) !== original.ghe) {
+    payload.ghe = Number(ghe);
+  }
+
+  const currentChannels = [...(original.channels ?? [])].sort().join(",");
+  const nextChannels = [...values.channels].sort().join(",");
+  if (nextChannels && nextChannels !== currentChannels) payload.channels = values.channels;
+
+  return { payload, naoLimpaveis };
+}
+
+// ---------------------------------------------------------------------------
+// Erros da API
+// ---------------------------------------------------------------------------
+
+type RawValidationItem = {
+  loc?: unknown;
+  msg?: unknown;
+  ctx?: { error?: unknown } | null;
+};
+
+function fieldFromLoc(loc: unknown): string {
+  if (!Array.isArray(loc)) return "_";
+  // loc = ["body", "phone"] — o último elemento é o campo.
+  const last = loc[loc.length - 1];
+  return typeof last === "string" && last !== "body" ? last : "_";
+}
+
+function messageFromItem(item: RawValidationItem): string {
+  // Validador customizado (`value_error`) traz o texto limpo em ctx.error; o
+  // `msg` do Pydantic vem com o prefixo "Value error, ".
+  const ctxError = item.ctx && typeof item.ctx.error === "string" ? item.ctx.error : "";
+  if (ctxError) return ctxError;
+  const msg = typeof item.msg === "string" ? item.msg : "";
+  return msg.replace(/^Value error,\s*/i, "") || "Valor inválido.";
+}
+
+export type ParticipanteApiError = {
+  status: number;
+  // Mensagem apresentável ao usuário (detail string, `mensagem` do 422 ou fallback).
+  message: string;
+  fieldErrors: ParticipanteFieldError[];
+};
+
+// Traduz o corpo de erro da API COPSOQ (FastAPI) para algo que a tela consome
+// direto. Cobre os dois formatos de 422: lista de validação e `detail` string
+// (usado para "canal obrigatório" e "document obrigatório em campanha CPF").
+// `body_recebido` é ignorado de propósito — nunca deve chegar ao usuário.
+export function parseParticipanteApiError(status: number, body: unknown): ParticipanteApiError {
+  const payload = (body ?? {}) as Record<string, unknown>;
+  const detail = payload.detail;
+  const fieldErrors: ParticipanteFieldError[] = Array.isArray(detail)
+    ? (detail as RawValidationItem[]).map((item) => ({
+        field: fieldFromLoc(item?.loc),
+        message: messageFromItem(item ?? {}),
+      }))
+    : [];
+
+  const mensagem =
+    (typeof detail === "string" && detail) ||
+    (typeof payload.mensagem === "string" && payload.mensagem) ||
+    fallbackMessage(status, fieldErrors);
+
+  return { status, message: mensagem, fieldErrors };
+}
+
+function fallbackMessage(status: number, fieldErrors: ParticipanteFieldError[]): string {
+  if (status === 422) {
+    return fieldErrors.length
+      ? "Verifique os campos destacados."
+      : "Erro de validação do payload. Verifique os dados enviados.";
+  }
+  if (status === 404) return "Participante ou pesquisa não encontrada. Recarregue a lista.";
+  if (status === 429) return "Muitas requisições na API de participantes — aguarde um instante.";
+  if (status >= 500) return "Erro interno da API de participantes.";
+  return `Erro ${status} na API de participantes.`;
+}
+
+// ---------------------------------------------------------------------------
+// Regras de bloqueio (§5 do contrato) — a tela desabilita em vez de deixar o
+// usuário tomar 409.
+// ---------------------------------------------------------------------------
+
+export function motivoBloqueioEdicao(item: ParticipanteListItem): string | null {
+  if (item.responded) return "Não é possível editar um participante que já respondeu.";
+  if (!item.active) return "Participante desativado — a API não aceita edição.";
+  return null;
+}
+
+export function motivoBloqueioDesativacao(item: ParticipanteListItem): string | null {
+  if (item.responded) return "Já respondeu a pesquisa — não pode ser desativado.";
+  if (!item.active) return "Já está desativado.";
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Filtro/ordenação: a listagem vem inteira, sem paginação nem busca — é
+// responsabilidade do cliente.
+// ---------------------------------------------------------------------------
+
+export type ParticipanteFiltro = "todos" | "ativos" | "respondidos" | "pendentes" | "desativados";
+
+function normalizeSearch(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+// Ordem alfabética pelo nome: a API devolve na ordem de importação, que não
+// ajuda quem procura uma pessoa. Comparação com locale pt-BR e `sensitivity:
+// base` para acento e caixa não separarem nomes iguais ("Ávila" perto de
+// "Avila"). Quem está sem nome vai para o fim — não há por que ocupar o topo.
+function compareByName(a: ParticipanteListItem, b: ParticipanteListItem) {
+  const nameA = (a.name ?? "").trim();
+  const nameB = (b.name ?? "").trim();
+  if (!nameA || !nameB) return nameA ? -1 : nameB ? 1 : 0;
+  return nameA.localeCompare(nameB, "pt-BR", { sensitivity: "base" });
+}
+
+export function filterParticipantes(
+  items: ParticipanteListItem[],
+  { busca, filtro }: { busca: string; filtro: ParticipanteFiltro },
+): ParticipanteListItem[] {
+  const termo = normalizeSearch(busca);
+  return items
+    .filter((item) => {
+      if (filtro === "ativos" && !item.active) return false;
+      if (filtro === "desativados" && item.active) return false;
+      if (filtro === "respondidos" && !item.responded) return false;
+      if (filtro === "pendentes" && (item.responded || !item.active)) return false;
+      if (!termo) return true;
+      const haystack = [
+        item.name,
+        item.sector,
+        item.role,
+        item.email_preview,
+        item.phone_preview,
+        item.document_preview,
+        item.ghe === null || item.ghe === undefined ? "" : `ghe ${item.ghe}`,
+      ]
+        .filter(Boolean)
+        .map((value) => normalizeSearch(String(value)))
+        .join(" ");
+      return haystack.includes(termo);
+    })
+    .sort(compareByName);
+}
+
+export function resumoParticipantes(items: ParticipanteListItem[]) {
+  return items.reduce(
+    (acc, item) => ({
+      total: acc.total + 1,
+      ativos: acc.ativos + (item.active ? 1 : 0),
+      respondidos: acc.respondidos + (item.responded ? 1 : 0),
+      desativados: acc.desativados + (item.active ? 0 : 1),
+    }),
+    { total: 0, ativos: 0, respondidos: 0, desativados: 0 },
+  );
+}

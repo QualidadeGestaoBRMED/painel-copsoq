@@ -1,0 +1,366 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  buildCreatePayload,
+  buildPatchPayload,
+  filterParticipantes,
+  formatDocumento,
+  formatTelefone,
+  formValuesFromParticipante,
+  inferModalidade,
+  motivoBloqueioDesativacao,
+  motivoBloqueioEdicao,
+  normalizePhone,
+  parseParticipanteApiError,
+  validateParticipanteForm,
+  validateParticipantePatch,
+  type ParticipanteFormValues,
+} from "@/src/core/services/participante-form.service";
+import type { Participante, ParticipanteListItem } from "@/src/types/participante";
+
+const form = (overrides: Partial<ParticipanteFormValues> = {}): ParticipanteFormValues => ({
+  name: "Maria Silva",
+  email: "maria@empresa.com",
+  phone: "",
+  document: "",
+  ghe: "1",
+  sector: "Produção",
+  role: "Operadora",
+  channels: ["email"],
+  ...overrides,
+});
+
+const participante = (overrides: Partial<Participante> = {}): Participante => ({
+  id: "3f2b1c44-0000-4000-8000-000000000000",
+  avaliacao_id: 1234,
+  identifier_type: "cpf",
+  name: "Maria Silva",
+  document: "12345678900",
+  email: "maria@empresa.com",
+  phone: "+5511999999999",
+  ghe: 1,
+  sector: "Produção",
+  role: "Operadora",
+  channels: ["email"],
+  active: true,
+  created_at: "2026-08-03T12:00:00Z",
+  updated_at: null,
+  ...overrides,
+});
+
+const listItem = (overrides: Partial<ParticipanteListItem> = {}): ParticipanteListItem => ({
+  id: "3f2b1c44-0000-4000-8000-000000000000",
+  avaliacao_id: 1234,
+  identifier_type: "dt",
+  name: "Maria Silva",
+  email_preview: "m***@empresa.com",
+  phone_preview: "***9999",
+  document_preview: null,
+  ghe: 1,
+  sector: "Produção",
+  role: "Operadora",
+  channels: ["email"],
+  active: true,
+  responded: false,
+  created_at: "2026-08-03T12:00:00Z",
+  ...overrides,
+});
+
+describe("normalizePhone", () => {
+  it("converte telefone brasileiro digitado com máscara para E.164", () => {
+    expect(normalizePhone("(11) 99999-9999")).toBe("+5511999999999");
+    expect(normalizePhone("5511999999999")).toBe("+5511999999999");
+  });
+
+  it("preserva o que já vem em E.164 e devolve o original quando não reconhece", () => {
+    expect(normalizePhone("+5511999999999")).toBe("+5511999999999");
+    expect(normalizePhone("11999")).toBe("11999");
+  });
+
+  it("limpa a pontuação da máscara da tela", () => {
+    expect(normalizePhone("+55 (11) 99999-9999")).toBe("+5511999999999");
+    expect(normalizePhone("+55 (11) 3333-4444")).toBe("+551133334444");
+  });
+
+  it("recusa brasileiro pela metade em vez de mandar E.164 curto para a API", () => {
+    // Sem isso a máscara ("+55 (11) 999") viraria "+5511999" e passaria no E.164.
+    expect(normalizePhone("+55 (11) 999")).toBe("+55 (11) 999");
+  });
+
+  it("não mexe em DDI estrangeiro", () => {
+    expect(normalizePhone("+351912345678")).toBe("+351912345678");
+  });
+});
+
+describe("formatTelefone", () => {
+  it("monta a máscara conforme o operador digita", () => {
+    expect(formatTelefone("")).toBe("");
+    expect(formatTelefone("1")).toBe("+55 (1");
+    // Sem ")" com 2 dígitos: é o que permite apagar o DDD de volta.
+    expect(formatTelefone("11")).toBe("+55 (11");
+    expect(formatTelefone("+55 (11")).toBe("+55 (11");
+    expect(formatTelefone("+55 (119")).toBe("+55 (11) 9");
+    expect(formatTelefone("+55 (11) 99999999")).toBe("+55 (11) 99999-999");
+    expect(formatTelefone("+55 (11) 999999999")).toBe("+55 (11) 99999-9999");
+  });
+
+  it("corta em 4 no fixo e em 5 no celular, sem o traço pular de lugar", () => {
+    expect(formatTelefone("1133334444")).toBe("+55 (11) 3333-4444");
+    expect(formatTelefone("11999999999")).toBe("+55 (11) 99999-9999");
+  });
+
+  it("é idempotente e entende o E.164 que vem da API", () => {
+    expect(formatTelefone("+5511999999999")).toBe("+55 (11) 99999-9999");
+    expect(formatTelefone("+55 (11) 99999-9999")).toBe("+55 (11) 99999-9999");
+    expect(formatTelefone(null)).toBe("");
+  });
+
+  it("trata 55 como DDD quando não é DDI", () => {
+    // 11 dígitos = número local: o 55 da frente é DDD de Santa Maria/RS.
+    expect(formatTelefone("55999998888")).toBe("+55 (55) 99999-8888");
+    // 13 dígitos = E.164 sem o "+": aí o 55 é DDI.
+    expect(formatTelefone("5511999999999")).toBe("+55 (11) 99999-9999");
+  });
+
+  it("deixa DDI estrangeiro intocado", () => {
+    expect(formatTelefone("+351912345678")).toBe("+351912345678");
+  });
+});
+
+describe("formatDocumento", () => {
+  it("põe máscara no CPF que a API devolve só com dígitos", () => {
+    expect(formatDocumento("12345678900")).toBe("123.456.789-00");
+  });
+
+  it("é idempotente e não mexe em passaporte, preview mascarado nem vazio", () => {
+    expect(formatDocumento("123.456.789-00")).toBe("123.456.789-00");
+    expect(formatDocumento("AB1234567")).toBe("AB1234567");
+    expect(formatDocumento("***.***.789-00")).toBe("***.***.789-00");
+    expect(formatDocumento(null)).toBe("");
+  });
+});
+
+describe("validateParticipanteForm", () => {
+  it("exige nome na criação", () => {
+    const errors = validateParticipanteForm(form({ name: "  " }), { mode: "create" });
+    expect(errors.map((error) => error.field)).toContain("name");
+  });
+
+  it("exige pelo menos e-mail ou celular", () => {
+    const errors = validateParticipanteForm(form({ email: "", phone: "", channels: [] }), { mode: "create" });
+    expect(errors.some((error) => error.message.includes("pelo menos e-mail ou celular"))).toBe(true);
+  });
+
+  it("recusa telefone fora do E.164 mesmo após normalizar", () => {
+    const errors = validateParticipanteForm(form({ phone: "11999" }), { mode: "create" });
+    expect(errors.some((error) => error.field === "phone")).toBe(true);
+  });
+
+  it("exige documento em qualquer pesquisa, na criação e na edição", () => {
+    const criando = validateParticipanteForm(form({ document: "" }), { mode: "create" });
+    expect(criando.some((error) => error.field === "document")).toBe(true);
+
+    const editando = validateParticipanteForm(form({ document: "  " }), { mode: "edit" });
+    expect(editando.some((error) => error.field === "document")).toBe(true);
+
+    const preenchido = validateParticipanteForm(form({ document: "12345678900" }), { mode: "create" });
+    expect(preenchido.some((error) => error.field === "document")).toBe(false);
+  });
+
+  it("exige GHE, setor e função na criação, mas não na edição", () => {
+    const vazios = { ghe: "", sector: "", role: "  " };
+    const criando = validateParticipanteForm(form(vazios), { mode: "create" });
+    expect(criando.map((error) => error.field)).toEqual(expect.arrayContaining(["ghe", "sector", "role"]));
+
+    // No PATCH campo ausente preserva o valor atual — cobrar aqui reprovaria
+    // uma edição legítima de outro campo.
+    const editando = validateParticipanteForm(form({ ...vazios, document: "12345678900" }), { mode: "edit" });
+    expect(editando.map((error) => error.field)).not.toContain("ghe");
+    expect(editando.map((error) => error.field)).not.toContain("sector");
+    expect(editando.map((error) => error.field)).not.toContain("role");
+  });
+
+  it("cobra contato coerente com o canal escolhido", () => {
+    const errors = validateParticipanteForm(form({ channels: ["whatsapp"], phone: "" }), { mode: "create" });
+    expect(errors.some((error) => error.field === "channels")).toBe(true);
+  });
+});
+
+describe("buildCreatePayload", () => {
+  it("manda só campo preenchido e converte GHE para número", () => {
+    const payload = buildCreatePayload(form({ phone: "(11) 99999-9999", sector: "  ", document: "123.456.789-00" }));
+    expect(payload).toEqual({
+      name: "Maria Silva",
+      channels: ["email"],
+      email: "maria@empresa.com",
+      phone: "+5511999999999",
+      // documento vai como digitado — a API detecta CPF vs passaporte.
+      document: "123.456.789-00",
+      ghe: 1,
+      role: "Operadora",
+    });
+  });
+});
+
+describe("buildPatchPayload", () => {
+  // Formulário espelhando o GET unitário: é assim que a tela de edição abre.
+  const formDoOriginal = (overrides: Partial<ParticipanteFormValues> = {}) =>
+    form({ phone: "+5511999999999", document: "12345678900", ...overrides });
+
+  it("envia apenas o que mudou", () => {
+    const original = participante();
+    const { payload } = buildPatchPayload(original, formDoOriginal({ sector: "Logística" }));
+    expect(payload).toEqual({ sector: "Logística" });
+  });
+
+  it("não tenta limpar campo esvaziado e reporta o que foi ignorado", () => {
+    const original = participante();
+    const { payload, naoLimpaveis } = buildPatchPayload(original, formDoOriginal({ sector: "", role: "" }));
+    expect(payload).toEqual({});
+    expect(naoLimpaveis).toEqual(["sector", "role"]);
+  });
+
+  it("aponta GHE e telefone esvaziados como não limpáveis", () => {
+    const original = participante();
+    const { payload, naoLimpaveis } = buildPatchPayload(original, formDoOriginal({ ghe: "", phone: "" }));
+    expect(payload).toEqual({});
+    expect(naoLimpaveis).toEqual(["phone", "ghe"]);
+  });
+
+  it("não trata a máscara do CPF como alteração", () => {
+    const original = participante({ document: "12345678900" });
+    // É assim que a tela de edição abre: o formulário recebe o CPF formatado.
+    const values = formValuesFromParticipante(original);
+    expect(values.document).toBe("123.456.789-00");
+    expect(buildPatchPayload(original, values).payload).toEqual({});
+
+    const trocado = buildPatchPayload(original, { ...values, document: "98765432100" });
+    expect(trocado.payload).toEqual({ document: "98765432100" });
+  });
+
+  it("compara canais ignorando a ordem", () => {
+    const original = participante({ channels: ["email", "whatsapp"] });
+    const semMudanca = buildPatchPayload(original, formDoOriginal({ channels: ["whatsapp", "email"] }));
+    expect(semMudanca.payload.channels).toBeUndefined();
+
+    const comMudanca = buildPatchPayload(original, formDoOriginal({ channels: ["email"] }));
+    expect(comMudanca.payload.channels).toEqual(["email"]);
+  });
+});
+
+describe("validateParticipantePatch", () => {
+  it("valida só o que está presente no payload parcial", () => {
+    expect(validateParticipantePatch({ sector: "Logística" })).toEqual([]);
+    expect(validateParticipantePatch({ phone: "11999" }).map((error) => error.field)).toEqual(["phone"]);
+    expect(validateParticipantePatch({ channels: [] }).map((error) => error.field)).toEqual(["channels"]);
+    expect(validateParticipantePatch({ document: "  " }).map((error) => error.field)).toEqual(["document"]);
+  });
+});
+
+describe("parseParticipanteApiError", () => {
+  it("mapeia o envelope de validação campo a campo preferindo ctx.error", () => {
+    const parsed = parseParticipanteApiError(422, {
+      detail: [
+        {
+          type: "value_error",
+          loc: ["body", "phone"],
+          msg: "Value error, phone deve estar no formato E.164, ex.: +5511999999999.",
+          ctx: { error: "phone deve estar no formato E.164, ex.: +5511999999999." },
+        },
+        {
+          type: "string_too_short",
+          loc: ["body", "name"],
+          msg: "String should have at least 1 character",
+          ctx: { min_length: 1 },
+        },
+      ],
+      mensagem: "Erro de validação do payload. Verifique o formato dos dados enviados.",
+      body_recebido: '{"name": ""}',
+    });
+
+    expect(parsed.fieldErrors).toEqual([
+      { field: "phone", message: "phone deve estar no formato E.164, ex.: +5511999999999." },
+      { field: "name", message: "String should have at least 1 character" },
+    ]);
+    expect(parsed.message).toBe("Erro de validação do payload. Verifique o formato dos dados enviados.");
+  });
+
+  it("trata 422 com detail string (canal obrigatório / document obrigatório)", () => {
+    const parsed = parseParticipanteApiError(422, { detail: "document é obrigatório em campanha por CPF." });
+    expect(parsed.fieldErrors).toEqual([]);
+    expect(parsed.message).toBe("document é obrigatório em campanha por CPF.");
+  });
+
+  it("repassa o detail de 409 (regra de negócio) e usa fallback quando não há corpo", () => {
+    expect(parseParticipanteApiError(409, { detail: "Participante já respondeu." }).message).toBe(
+      "Participante já respondeu.",
+    );
+    expect(parseParticipanteApiError(404, {}).message).toContain("não encontrada");
+  });
+});
+
+describe("regras de bloqueio", () => {
+  it("bloqueia edição de quem respondeu ou está desativado", () => {
+    expect(motivoBloqueioEdicao(listItem({ responded: true }))).toContain("respondeu");
+    expect(motivoBloqueioEdicao(listItem({ active: false }))).toContain("desativado");
+    expect(motivoBloqueioEdicao(listItem())).toBeNull();
+  });
+
+  it("bloqueia desativação de quem respondeu ou já está desativado", () => {
+    expect(motivoBloqueioDesativacao(listItem({ responded: true }))).toContain("respondeu");
+    expect(motivoBloqueioDesativacao(listItem({ active: false }))).toContain("desativado");
+    expect(motivoBloqueioDesativacao(listItem())).toBeNull();
+  });
+});
+
+describe("inferModalidade", () => {
+  it("infere pelo identifier_type de quem já está cadastrado", () => {
+    expect(inferModalidade([])).toBe("desconhecida");
+    expect(inferModalidade([listItem({ identifier_type: "dt" })])).toBe("dt");
+    expect(inferModalidade([listItem({ identifier_type: "dt" }), listItem({ identifier_type: "cpf" })])).toBe("cpf");
+    expect(inferModalidade([listItem({ identifier_type: "passaporte" })])).toBe("cpf");
+  });
+});
+
+describe("filterParticipantes", () => {
+  const items = [
+    listItem({ id: "a", name: "Maria Silva", responded: false, active: true }),
+    listItem({ id: "b", name: "João Souza", responded: true, active: true, sector: "Logística" }),
+    listItem({ id: "c", name: "Ana Lima", responded: false, active: false }),
+  ];
+
+  it("filtra por situação", () => {
+    expect(filterParticipantes(items, { busca: "", filtro: "todos" })).toHaveLength(3);
+    expect(filterParticipantes(items, { busca: "", filtro: "ativos" }).map((item) => item.id)).toEqual(["b", "a"]);
+    expect(filterParticipantes(items, { busca: "", filtro: "respondidos" }).map((item) => item.id)).toEqual(["b"]);
+    // "Pendentes" = ativo e sem resposta — quem o operador ainda pode cobrar.
+    expect(filterParticipantes(items, { busca: "", filtro: "pendentes" }).map((item) => item.id)).toEqual(["a"]);
+    expect(filterParticipantes(items, { busca: "", filtro: "desativados" }).map((item) => item.id)).toEqual(["c"]);
+  });
+
+  it("busca ignorando acento e caixa, inclusive por setor", () => {
+    expect(filterParticipantes(items, { busca: "joao", filtro: "todos" }).map((item) => item.id)).toEqual(["b"]);
+    expect(filterParticipantes(items, { busca: "LOGISTICA", filtro: "todos" }).map((item) => item.id)).toEqual(["b"]);
+  });
+
+  it("ordena por nome, ignorando acento e caixa, com quem não tem nome no fim", () => {
+    const desordenados = [
+      listItem({ id: "sem-nome", name: "" }),
+      listItem({ id: "zilda", name: "zilda alves" }),
+      listItem({ id: "avila", name: "Avila Costa" }),
+      listItem({ id: "acento", name: "Ávila Barros" }),
+    ];
+    expect(filterParticipantes(desordenados, { busca: "", filtro: "todos" }).map((item) => item.id)).toEqual([
+      "acento",
+      "avila",
+      "zilda",
+      "sem-nome",
+    ]);
+  });
+
+  it("não muda a ordem do array recebido", () => {
+    const originais = [...items];
+    filterParticipantes(items, { busca: "", filtro: "todos" });
+    expect(items).toEqual(originais);
+  });
+});
