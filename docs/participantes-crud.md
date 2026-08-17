@@ -8,6 +8,8 @@ Rota própria: **`/participantes?cardId=<card COPSOQ>`**, no mesmo formato do re
 
 O **Voltar** devolve o painel como estava — filtros, página de KPI e o modal aberto no mesmo card. Como navegar desmonta o dashboard e o React perde esse estado, a saída grava um snapshot em `sessionStorage` ([src/lib/dashboard-return-state.ts](../src/lib/dashboard-return-state.ts)) que o painel consome uma única vez ao montar; sem snapshot (URL direta, favorito), o Voltar é um link comum para `/dashboard`.
 
+Os **dados** do painel não são relidos nessa volta: ficam num cache de módulo em [dashboard-page-client.tsx](../src/app/dashboard-page-client.tsx), porque a leitura completa do snapshot é de ~5 MB (segundos no Neon). Ao voltar, só o carimbo de tempo é conferido (`GET /api/dashboard-cache?meta=1`) e a fotografia é recarregada em silêncio apenas se o cron gravou algo novo.
+
 O `avaliacao_id` do contrato é o **card da pesquisa COPSOQ** — o mesmo id usado pelo quórum e pelo reenvio (`demand.copsoqCardIds[0]`). Por isso o escopo da tela é a pesquisa, não a demanda.
 
 A página só exige sessão; escrever continua preso à allowlist (`podeGerenciar`, decidido na API). O painel é o mesmo componente do dashboard, com `alwaysOpen` — na rota dedicada o card já é o assunto da tela, então ele abre e carrega direto (a listagem vem inteira, sem paginação).

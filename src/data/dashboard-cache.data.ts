@@ -61,9 +61,26 @@ export function getPool() {
   return globalThis.__dashboardPgPool;
 }
 
+let schemaReady: Promise<void> | null = null;
+
 // Cria as duas tabelas usadas pelo painel:
 // tabelas concretas guardam cards/linhas; dashboard_cache mantém só a fotografia final da tela.
-async function ensureSchema() {
+//
+// Memoizado por processo (mesmo padrão de reenvio-security.data.ts): eram sete
+// DDLs em série antes de *cada* leitura do snapshot, ou seja sete idas ao Neon
+// só para confirmar tabelas que já existem. Um deploy novo ou cold start refaz.
+function ensureSchema() {
+  if (!schemaReady) {
+    schemaReady = createSchema().catch((error) => {
+      // Permite nova tentativa no próximo request em vez de cachear a falha.
+      schemaReady = null;
+      throw error;
+    });
+  }
+  return schemaReady;
+}
+
+async function createSchema() {
   await getPool().query(`
     create table if not exists dashboard_cache (
       cache_key text primary key,
@@ -521,6 +538,24 @@ async function readSyncState(client: PoolClient): Promise<DashboardSyncState> {
     detailsById,
     copsoqHistoryById,
   };
+}
+
+// Só o carimbo da fotografia, sem tocar no payload. A tela usa isto para saber
+// se vale reler os ~5 MB do snapshot ao voltar de outra rota: quando o carimbo
+// não mudou, a fotografia que ela já tem em memória serve.
+export async function readDashboardCacheUpdatedAt(): Promise<string | null> {
+  await ensureSchema();
+  const result = await getPool().query<{ updated_at: Date }>(
+    `
+      select updated_at
+      from dashboard_cache
+      where cache_key = $1
+      limit 1
+    `,
+    [CACHE_KEY],
+  );
+  const row = result.rows[0];
+  return row ? row.updated_at.toISOString() : null;
 }
 
 // Retorna a última fotografia consolidada, incluindo o horário exibido no header.

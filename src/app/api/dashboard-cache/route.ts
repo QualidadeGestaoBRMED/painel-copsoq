@@ -3,13 +3,20 @@ import { NextResponse } from "next/server";
 import { withAuthenticatedRoute } from "@/src/lib/api-route";
 import {
   readDashboardCache,
+  readDashboardCacheUpdatedAt,
   type DashboardCachePayload,
   writeDashboardCache,
 } from "@/src/data/dashboard-cache.data";
 
 // Entrega ao front a última fotografia do dashboard sem consultar o Pipefy.
-export const GET = withAuthenticatedRoute(async () => {
+// `?meta=1` devolve só o carimbo de tempo: é o que a tela usa para decidir se
+// precisa rebaixar os ~5 MB do snapshot de novo depois de trocar de rota.
+export const GET = withAuthenticatedRoute(async (req) => {
   try {
+    if (new URL(req.url).searchParams.get("meta") === "1") {
+      const updatedAt = await readDashboardCacheUpdatedAt();
+      return NextResponse.json({ updatedAt });
+    }
     const cache = await readDashboardCache();
     return NextResponse.json({ hit: Boolean(cache), cache });
   } catch (error) {

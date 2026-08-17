@@ -184,6 +184,35 @@ async function fetchPersistedDashboardCache() {
   return payload.hit ? (payload.cache ?? null) : null;
 }
 
+// Só o carimbo de tempo do snapshot: bytes contra megabytes. Serve para decidir
+// se vale reler a fotografia inteira quando já temos uma em memória.
+async function fetchPersistedDashboardUpdatedAt() {
+  const response = await fetch("/api/dashboard-cache?meta=1", { cache: "no-store" });
+  if (!response.ok) return null;
+  const payload = (await response.json()) as { updatedAt?: string | null };
+  return payload.updatedAt ?? null;
+}
+
+// Fotografia viva do painel guardada no módulo, fora do React.
+//
+// Sair para /participantes (ou qualquer rota interna) desmonta a página e o
+// React joga fora rows, snapshot e auditoria — mas o JS da aba continua o
+// mesmo. Sem este cache, voltar refaz o GET /api/dashboard-cache inteiro, que
+// hoje são ~5 MB de JSON vindos do Neon (medido: 3 s com o banco quente, mais
+// de 10 s quando ele está frio) antes de o painel desenhar qualquer coisa.
+// Com ele, voltar é instantâneo e a rede só é usada para conferir o carimbo do
+// snapshot.
+type DashboardMemoryCache = {
+  rows: DashboardRow[];
+  totals: DashboardTotals;
+  pesquisaSnapshot: PesquisaSnapshot | null;
+  lastUpdatedAt: string | null;
+  syncState: DashboardSyncState | null;
+  auditByCard: Record<string, AuditData>;
+};
+
+let dashboardMemoryCache: DashboardMemoryCache | null = null;
+
 // Persiste uma fotografia nova depois que o sync com Pipefy termina sem erro.
 async function savePersistedDashboardCache(payload: {
   rows: DashboardRow[];
@@ -214,19 +243,25 @@ async function claimPersistedDashboardRefresh() {
 }
 
 export default function Home() {
+  // Fotografia da navegação anterior nesta aba, se houver. Lida uma única vez,
+  // no primeiro render: em carga completa da página o módulo é novo e isto é
+  // null (igual ao que o servidor renderizou); em navegação interna não há SSR
+  // do client component, então não há hidratação para divergir.
+  const [hydratedCache] = useState(() => dashboardMemoryCache);
+
   // runRef cancela callbacks antigos quando uma nova carga começa.
   const runRef = useRef(0);
-  const syncStateRef = useRef<DashboardSyncState | null>(null);
+  const syncStateRef = useRef<DashboardSyncState | null>(hydratedCache?.syncState ?? null);
   // Card que o snapshot de volta pediu para reabrir; só dá para atender depois
   // que as linhas chegam, porque o modal trabalha com a row inteira.
   const pendingSelectionRef = useRef<string | null>(null);
 
   // Dados principais já prontos para tabela, KPIs e modal.
-  const [rows, setRows] = useState<DashboardRow[]>([]);
+  const [rows, setRows] = useState<DashboardRow[]>(() => hydratedCache?.rows ?? []);
   const rowsRef = useRef<DashboardRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
-  const [initialBootLoading, setInitialBootLoading] = useState(true);
+  const [loading, setLoading] = useState(!hydratedCache);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(hydratedCache?.lastUpdatedAt ?? null);
+  const [initialBootLoading, setInitialBootLoading] = useState(!hydratedCache);
   const [, setConnection] = useState<{ status: ConnectionStatus; message: string }>({
     status: "idle",
     message: "Carregando dados do painel...",
@@ -242,11 +277,15 @@ export default function Home() {
 
   // Estado do modal e da auditoria sob demanda.
   const [selected, setSelected] = useState<DashboardRow | null>(null);
-  const [totals, setTotals] = useState({ scanned: 0, filtered: 0, detailed: 0 });
-  const [auditByCard, setAuditByCard] = useState<Record<string, AuditData>>({});
+  const [totals, setTotals] = useState(() => hydratedCache?.totals ?? { scanned: 0, filtered: 0, detailed: 0 });
+  const [auditByCard, setAuditByCard] = useState<Record<string, AuditData>>(
+    () => hydratedCache?.auditByCard ?? {},
+  );
   const [auditLoadingCardId, setAuditLoadingCardId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
-  const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
+  const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(
+    () => hydratedCache?.pesquisaSnapshot ?? null,
+  );
   const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
   const [chatOpen, setChatOpen] = useState(false);
 
@@ -457,6 +496,21 @@ export default function Home() {
     if (row) openRow(row);
   }, [rows, loading, openRow]);
 
+  // Aplica na tela uma fotografia lida do banco. `keepAudit` existe para a
+  // revalidação silenciosa: o histórico de fase é buscado card a card no Pipefy
+  // e não precisa ser descartado só porque o snapshot foi reescrito.
+  const applyPersistedCache = useCallback(
+    (persisted: PersistedDashboardCache, { keepAudit = false }: { keepAudit?: boolean } = {}) => {
+      setRows(persisted.rows.map(normalizeRowDisplay));
+      setPesquisaSnapshot(persisted.pesquisaSnapshot);
+      setTotals(persisted.totals);
+      if (!keepAudit) setAuditByCard({});
+      syncStateRef.current = persisted.syncState ?? null;
+      setLastUpdatedAt(persisted.updatedAt);
+    },
+    [],
+  );
+
   // Fluxo de carga: banco primeiro, cache local como contingência, Pipefy só quando precisa atualizar.
   const loadDashboard = useCallback(async (options?: { force?: boolean; background?: boolean; ignoreLock?: boolean; forceArchiveSeed?: boolean }) => {
     const forceSync = options?.force === true;
@@ -469,13 +523,7 @@ export default function Home() {
     if (!forceSync) {
       const persisted = await fetchPersistedDashboardCache().catch(() => null);
       if (persisted) {
-        const normalizedRows = persisted.rows.map(normalizeRowDisplay);
-        setRows(normalizedRows);
-        setPesquisaSnapshot(persisted.pesquisaSnapshot);
-        setTotals(persisted.totals);
-        setAuditByCard({});
-        syncStateRef.current = persisted.syncState ?? null;
-        setLastUpdatedAt(persisted.updatedAt);
+        applyPersistedCache(persisted);
         setConnection({ status: "connected", message: "Dados carregados do banco." });
         setLoading(false);
         return;
@@ -490,14 +538,7 @@ export default function Home() {
       const claimed = await claimPersistedDashboardRefresh();
       if (!claimed) {
         const persisted = await fetchPersistedDashboardCache().catch(() => null);
-        if (persisted) {
-          const normalizedRows = persisted.rows.map(normalizeRowDisplay);
-          setRows(normalizedRows);
-          setPesquisaSnapshot(persisted.pesquisaSnapshot);
-          setTotals(persisted.totals);
-          syncStateRef.current = persisted.syncState ?? null;
-          setLastUpdatedAt(persisted.updatedAt);
-        }
+        if (persisted) applyPersistedCache(persisted, { keepAudit: true });
         setLoading(false);
         setConnection({
           status: "degraded",
@@ -612,12 +653,40 @@ export default function Home() {
         }
       }
     }
-  }, []);
+  }, [applyPersistedCache]);
+
+  // Volta de rota interna: já temos a fotografia em memória, então só o carimbo
+  // do snapshot é conferido. Igual ao que está na tela → nada a fazer, nenhum
+  // megabyte a mais. Diferente → recarrega em silêncio, sem apagar a tela.
+  const revalidatePersistedSnapshot = useCallback(async () => {
+    const updatedAt = await fetchPersistedDashboardUpdatedAt().catch(() => null);
+    if (!updatedAt || updatedAt === hydratedCache?.lastUpdatedAt) return;
+    const persisted = await fetchPersistedDashboardCache().catch(() => null);
+    if (persisted) applyPersistedCache(persisted, { keepAudit: true });
+  }, [applyPersistedCache, hydratedCache]);
 
   // Primeira carga da página.
   useEffect(() => {
+    if (hydratedCache) {
+      void revalidatePersistedSnapshot();
+      return;
+    }
     void loadDashboard();
-  }, [loadDashboard]);
+  }, [hydratedCache, loadDashboard, revalidatePersistedSnapshot]);
+
+  // Espelha a tela no cache de módulo, para a próxima montagem nesta aba não
+  // precisar de rede. Tela vazia não vira fotografia.
+  useEffect(() => {
+    if (rows.length === 0) return;
+    dashboardMemoryCache = {
+      rows,
+      totals,
+      pesquisaSnapshot,
+      lastUpdatedAt,
+      syncState: syncStateRef.current,
+      auditByCard,
+    };
+  }, [rows, totals, pesquisaSnapshot, lastUpdatedAt, auditByCard]);
 
   // Atalho operacional para forçar o refresh incremental pelo console sem apagar snapshot.
   useEffect(() => {
