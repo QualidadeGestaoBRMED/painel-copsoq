@@ -1,0 +1,78 @@
+# CRUD de participantes no painel
+
+Como o painel consome os 5 endpoints de participante da API COPSOQ (contrato STC-242) e onde a tela vive.
+
+## Onde fica
+
+Rota própria: **`/participantes?cardId=<card COPSOQ>`**, no mesmo formato do reenvio. O caminho normal é o modal de detalhes do card → **Roadmap unificado** → demanda → etapa **Pesquisa** → botão **Participantes** (ao lado de **Reenviar**), que navega **na mesma aba** já com o `cardId`. Quem chega em `/participantes` sem id informa o card na própria tela.
+
+O **Voltar** devolve o painel como estava — filtros, página de KPI e o modal aberto no mesmo card. Como navegar desmonta o dashboard e o React perde esse estado, a saída grava um snapshot em `sessionStorage` ([src/lib/dashboard-return-state.ts](../src/lib/dashboard-return-state.ts)) que o painel consome uma única vez ao montar; sem snapshot (URL direta, favorito), o Voltar é um link comum para `/dashboard`.
+
+O `avaliacao_id` do contrato é o **card da pesquisa COPSOQ** — o mesmo id usado pelo quórum e pelo reenvio (`demand.copsoqCardIds[0]`). Por isso o escopo da tela é a pesquisa, não a demanda.
+
+A página só exige sessão; escrever continua preso à allowlist (`podeGerenciar`, decidido na API). O painel é o mesmo componente do dashboard, com `alwaysOpen` — na rota dedicada o card já é o assunto da tela, então ele abre e carrega direto (a listagem vem inteira, sem paginação).
+
+## Camadas
+
+| Arquivo | Papel |
+|---|---|
+| [src/types/participante.ts](../src/types/participante.ts) | tipos espelhando o contrato HTTP (snake_case) |
+| [src/core/services/participante-form.service.ts](../src/core/services/participante-form.service.ts) | regras puras: validação, diff do PATCH, tradução de erro, filtro/busca, bloqueios |
+| [src/core/repositories/participante-remote.repository.ts](../src/core/repositories/participante-remote.repository.ts) | cliente HTTP (`server-only`) das 5 rotas, com `X-API-Key` |
+| [src/lib/participantes-route.ts](../src/lib/participantes-route.ts) | peças comuns das rotas: ids, rate limit, resposta de erro |
+| [src/lib/participantes-access.ts](../src/lib/participantes-access.ts) | allowlist de quem gerencia |
+| `src/app/api/participantes/**` | BFF autenticado (a chave da API nunca vai ao browser) |
+| [src/components/dashboard/participantes-panel.tsx](../src/components/dashboard/participantes-panel.tsx) | painel e formulário de criação/edição |
+| [src/app/participantes/page.tsx](../src/app/participantes/page.tsx) | rota (gate de sessão, lê `?cardId=`) |
+| [src/app/participantes-page-client.tsx](../src/app/participantes-page-client.tsx) | moldura da rota: cabeçalho, escopo e busca de card |
+| [src/lib/dashboard-return-state.ts](../src/lib/dashboard-return-state.ts) | snapshot da tela do painel para o Voltar |
+
+## Rotas do painel → rotas da API
+
+```
+GET   /api/participantes?cardId=123                → GET   /api/v2/participante/123
+GET   /api/participantes/{uuid}?cardId=123         → GET   /api/v2/participante/123/{uuid}
+POST  /api/participantes        {cardId, ...}      → POST  /api/v2/participante/123
+PATCH /api/participantes/{uuid} {campos alterados} → PATCH /api/v2/participante/{uuid}
+POST  /api/participantes/{uuid}/desativar          → POST  /api/v2/participante/{uuid}/desativar
+```
+
+A rota de desativar existe e continua autenticada, mas **nenhum caminho da UI chega nela** — ver decisões abaixo.
+
+`GET` da listagem devolve `{ participantes, modalidade, podeGerenciar }` — os dois últimos são derivados no servidor para a tela decidir o que oferecer.
+
+## Permissão
+
+Dois níveis, igual ao reenvio:
+
+- **Listagem** (mascarada: `email_preview`, `phone_preview`, `document_preview`): qualquer conta autenticada do painel.
+- **Dados reais + criar/editar/desativar**: `PARTICIPANTES_ALLOWED_EMAILS`, com fallback para `REENVIO_ALLOWED_EMAILS`. Vazias = ninguém (fail-closed).
+
+O `GET` unitário está na allowlist porque é ele que devolve CPF, e-mail e telefone sem máscara — e é obrigatório para editar (a listagem mascarada não serve para preencher o formulário).
+
+Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20/min nas escritas.
+
+## Decisões que vêm do contrato
+
+- **Cadastrar não convida.** Aviso fixo no formulário de criação: nenhum e-mail ou WhatsApp é disparado.
+- **Desativar não é exposto.** Decisão de produto: nem botão, nem diálogo, nem atalho — a rota BFF permanece (autenticada e na allowlist) para o dia em que a operação for reaberta. Motivo: não existe endpoint de reativar, então um clique errado é irreversível. Participante desativado por outro caminho continua **visível** na listagem (badge, contador e filtro "Desativados"), só não pode ser criado nem revertido aqui.
+- **Lotação é obrigatória no cadastro.** GHE, setor e função são exigidos na criação (a API aceita vazio — a regra é do painel), com `*` no rótulo. Na edição não são cobrados: campo ausente no PATCH preserva o valor atual, então exigir os três reprovaria uma edição legítima de outro campo.
+- **Documento é obrigatório em qualquer pesquisa.** Regra do painel, mais estrita que a da API (que só cobra em campanha por CPF): vale na criação e na edição — sem documento preenchido não há como salvar. O campo é marcado com `*` e a validação bloqueia o envio; a modalidade da campanha não entra na conta.
+- **Bloqueio vira leitura, não porta fechada.** `responded: true` ou `active: false` impedem editar, mas não consultar: o botão da linha troca de "Editar" para "Ver" e abre o mesmo formulário em modo somente leitura (campos `readOnly` para dar para copiar CPF/contato, sem botão de salvar, com o motivo do bloqueio no topo). Continua exigindo allowlist, porque é o `GET` unitário que alimenta a tela.
+  Avaliação encerrada **não é detectável** pela API — nesse caso o `detail` do 409 é exibido como está.
+- **Não existe limpar campo.** O formulário avisa ao vivo quais campos esvaziados serão preservados, e um PATCH que só teria "limpezas" é recusado antes de sair.
+- **Modalidade da campanha não é exposta.** É inferida pelo `identifier_type` de quem já está cadastrado (pesquisa sem ninguém importado fica "desconhecida") e o `GET` da listagem ainda devolve o campo, mas **a tela não consome mais**: desde que o documento passou a ser obrigatório sempre, a modalidade deixou de mudar qualquer decisão da UI.
+- **Filtro e busca são do cliente.** A API não pagina nem filtra; a busca ignora acento/caixa e cobre nome, setor, função, GHE e os previews.
+- **Celular.** O campo tem máscara ao vivo `+55 (11) 99999-9999` — só exibição, `formatTelefone`. O que sai é o E.164 de `normalizePhone`, que descarta a pontuação. Como a máscara já nasce com `+55`, um número pela metade pareceria E.164 válido: `normalizePhone` passou a exigir DDD + 8 ou 9 dígitos no caso brasileiro, e devolve o valor cru (reprovado pela validação) quando está incompleto. DDI diferente de 55 passa intocado, para não impedir número estrangeiro.
+- **`document` vai como digitado.** A API detecta CPF vs passaporte pela estrutura — o painel não sanitiza. A máscara de `formatDocumento` é só de **exibição** (CPF de 11 dígitos vira `000.000.000-00`; passaporte e preview mascarado passam intactos), e por isso o diff do PATCH compara documento formatado dos dois lados: abrir e salvar não pode reescrever o campo só porque a tela mostra a pontuação.
+- **422 campo a campo.** `loc` vira nome do campo e `ctx.error` é preferido ao `msg` (que vem com o prefixo `"Value error, "`). `body_recebido` nunca é exibido.
+- **401/403/5xx da API viram 502** com mensagem de configuração: é problema do servidor, não do operador.
+
+## Lacunas conhecidas (não contornar sem falar com o backend)
+
+1. Não existe reativar participante.
+2. Não existe delete real (só soft-delete).
+3. Listagem sem paginação/filtro/busca.
+4. Modalidade da campanha não exposta.
+5. Status da avaliação não exposto nesta API — não há como desabilitar a escrita antes de tentar.
+6. Criar não dispara convite.

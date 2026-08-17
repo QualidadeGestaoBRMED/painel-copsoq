@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import Link from "next/link";
 
-import { ChevronDown, Send, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, Send, TriangleAlert, Users, X } from "lucide-react";
 
 import {
   Accordion,
@@ -37,6 +37,8 @@ type Props = {
   flowTree: Nr1FlowTree | null;
   jornadaStatus?: JornadaStatusSummary | null;
   pesquisaItems?: PesquisaSnapshotItem[];
+  /** Chamado antes de sair para /participantes: a página salva o que restaurar. */
+  onLeaveToParticipantes?: () => void;
 };
 
 type JornadaStatusSummary = {
@@ -170,7 +172,15 @@ function CopsoqSteps({ stages }: { stages: Nr1FlowStage[] }) {
   );
 }
 
-function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: boolean }) {
+function StageTimeline({
+  demand,
+  blocked,
+  onLeaveToParticipantes,
+}: {
+  demand: Nr1FlowDemand;
+  blocked: boolean;
+  onLeaveToParticipantes?: () => void;
+}) {
   const copsoqCardId = demand.copsoqCardIds[0] ?? null;
   const copsoqActive = demand.copsoqStages.some((stage) => stage.status === "current");
   // Sub-etapas do COPSOQ só abrem sozinhas quando ainda importam (bloqueio ou
@@ -218,6 +228,24 @@ function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bo
                   Reenviar
                 </Link>
               ) : null}
+              {isPesquisa && copsoqCardId ? (
+                <Link
+                  href={`/participantes?cardId=${copsoqCardId}`}
+                  // Mesma aba: a rota de participantes é continuação do que o
+                  // operador está fazendo aqui, e o "Voltar" de lá recompõe
+                  // este modal. Ctrl/cmd+clique ainda abre em nova aba, e nesse
+                  // caso o snapshot salvo é só descartado no próximo retorno.
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onLeaveToParticipantes?.();
+                  }}
+                  title="Abrir participantes desta pesquisa"
+                  className="inline-flex items-center gap-1 rounded-md border border-primary px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                >
+                  <Users className="h-3 w-3" />
+                  Participantes
+                </Link>
+              ) : null}
               <span className="ml-auto text-xs tabular-nums text-muted-foreground">
                 {stage.days !== null ? `${stage.days} dias` : ""}
               </span>
@@ -253,6 +281,7 @@ export function DashboardDetailsModal({
   flowTree,
   jornadaStatus,
   pesquisaItems = [],
+  onLeaveToParticipantes,
 }: Props) {
   const quorum = selected ? quorumProgress(selected) : { value: 0, label: "-" };
   const quorumDataByCopsoqId = useMemo(() => {
@@ -400,7 +429,11 @@ export function DashboardDetailsModal({
                               </div>
                             </div>
                           ) : null}
-                          <StageTimeline demand={demand} blocked={blocked} />
+                          <StageTimeline
+                            demand={demand}
+                            blocked={blocked}
+                            onLeaveToParticipantes={onLeaveToParticipantes}
+                          />
                           {quorumCardId ? (
                             <QuorumLivePanel cardId={quorumCardId} initialData={demandQuorumEntry?.data ?? null} />
                           ) : null}

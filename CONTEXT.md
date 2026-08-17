@@ -147,4 +147,5 @@ Scripts ad hoc em [scripts/](scripts/) (Node puro) — ver cada arquivo para uso
 - [docs/regras-de-negocio.md](docs/regras-de-negocio.md) — regras de negócio detalhadas do NR-01.
 - [docs/brh-qg-po-008-fluxo-pipefy.md](docs/brh-qg-po-008-fluxo-pipefy.md) — fluxo Pipefy oficial.
 - [docs/kpis-calculo-e-campos.md](docs/kpis-calculo-e-campos.md) — definição e fórmula dos KPIs.
+- [docs/participantes-crud.md](docs/participantes-crud.md) — CRUD de participantes da pesquisa COPSOQ (contrato STC-242).
 - [README.md](README.md) — passos rápidos para rodar e configurar o cron.

@@ -16,6 +16,7 @@ import { computeJornadaStatus } from "@/src/core/services/jornada-status.service
 import { buildAudit as buildAuditService, semaforoClass } from "@/src/core/services/pipefy-row.service";
 import { formatDays } from "@/src/core/utils/dates";
 import { normalizeText } from "@/src/core/utils/normalize";
+import { saveDashboardReturnState, takeDashboardReturnState } from "@/src/lib/dashboard-return-state";
 import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type {
@@ -216,6 +217,9 @@ export default function Home() {
   // runRef cancela callbacks antigos quando uma nova carga começa.
   const runRef = useRef(0);
   const syncStateRef = useRef<DashboardSyncState | null>(null);
+  // Card que o snapshot de volta pediu para reabrir; só dá para atender depois
+  // que as linhas chegam, porque o modal trabalha com a row inteira.
+  const pendingSelectionRef = useRef<string | null>(null);
 
   // Dados principais já prontos para tabela, KPIs e modal.
   const [rows, setRows] = useState<DashboardRow[]>([]);
@@ -254,6 +258,23 @@ export default function Home() {
   useEffect(() => {
     const timer = window.setTimeout(() => setInitialBootLoading(false), 4000);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  // Voltando de uma rota interna (/participantes): recompõe filtros, KPI e o
+  // modal que estava aberto. Sai da splash na hora — quem volta não está
+  // bootando o painel, e a splash cobriria justamente o modal restaurado.
+  useEffect(() => {
+    const returning = takeDashboardReturnState();
+    if (!returning) return;
+    setCompanySearch(returning.companySearch);
+    setSquadFilter(returning.squadFilter);
+    setTierFilter(returning.tierFilter);
+    setGrupoEmpresaFilter(returning.grupoEmpresaFilter);
+    setResponsavelFilter(returning.responsavelFilter);
+    setGestorFilter(returning.gestorFilter);
+    setKpiPage(returning.kpiPage);
+    pendingSelectionRef.current = returning.cardId;
+    setInitialBootLoading(false);
   }, []);
 
   // Opções de filtro derivadas dos dados carregados.
@@ -424,6 +445,17 @@ export default function Home() {
     },
     [loadCardAudit],
   );
+
+  // Segunda metade da restauração: assim que as linhas carregam, reabre o card.
+  // Se ele não estiver mais no snapshot do painel, desiste em silêncio em vez de
+  // ficar tentando a cada carga.
+  useEffect(() => {
+    const pending = pendingSelectionRef.current;
+    if (!pending || loading) return;
+    pendingSelectionRef.current = null;
+    const row = rows.find((item) => item.id === pending);
+    if (row) openRow(row);
+  }, [rows, loading, openRow]);
 
   // Fluxo de carga: banco primeiro, cache local como contingência, Pipefy só quando precisa atualizar.
   const loadDashboard = useCallback(async (options?: { force?: boolean; background?: boolean; ignoreLock?: boolean; forceArchiveSeed?: boolean }) => {
@@ -688,6 +720,18 @@ export default function Home() {
         flowTree={selectedFlowTree}
         jornadaStatus={selectedGlobalStatus}
         pesquisaItems={pesquisaSnapshotFiltrado?.items ?? pesquisaSnapshot?.items ?? []}
+        onLeaveToParticipantes={() =>
+          saveDashboardReturnState({
+            cardId: selected?.id ?? null,
+            kpiPage,
+            companySearch,
+            squadFilter,
+            tierFilter,
+            grupoEmpresaFilter,
+            responsavelFilter,
+            gestorFilter,
+          })
+        }
       />
 
       <DashboardChatSheet
