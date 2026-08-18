@@ -263,7 +263,14 @@ function ParticipanteForm({
 
   // `readOnly` em vez de `disabled`: o operador precisa poder selecionar e
   // copiar CPF, e-mail e celular de quem já respondeu.
-  const campoProps = viewing ? { readOnly: true, className: "mt-1 h-9 bg-muted/40" } : { className: "mt-1 h-9" };
+  const somenteLeituraProps = { readOnly: true, className: "mt-1 h-9 bg-muted/40" };
+  const campoProps = viewing ? somenteLeituraProps : { className: "mt-1 h-9" };
+
+  // GHE não é editável nesta primeira versão. Ele é o agrupamento em que o quórum
+  // é medido: mover uma pessoa de GHE muda a meta mínima de dois grupos ao mesmo
+  // tempo e, se ela já respondeu, remexe um número que já foi apurado. Continua
+  // sendo pedido no cadastro, onde é obrigatório e ainda não há quórum contado.
+  const gheProps = creating ? campoProps : somenteLeituraProps;
 
   const submit = async () => {
     if (viewing) return;
@@ -412,11 +419,16 @@ function ParticipanteForm({
               <Input
                 id="participante-ghe"
                 inputMode="numeric"
-                {...campoProps}
+                {...gheProps}
                 value={values.ghe}
                 onChange={(event) => set("ghe", event.target.value)}
                 placeholder="1"
               />
+              {editing ? (
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  O GHE não pode ser alterado por aqui.
+                </p>
+              ) : null}
               <FieldError errors={fieldErrors} field="ghe" />
             </div>
 

@@ -115,8 +115,12 @@ function sanitizePatch(body: PatchBody): ParticipanteInput {
     if (value === undefined || value === null) continue;
     payload[field] = String(value).trim();
   }
-  const ghe = String(body.ghe ?? "").trim();
-  if (/^\d+$/.test(ghe)) payload.ghe = Number(ghe);
+  // `ghe` é descartado de propósito: nesta primeira versão o GHE não é editável.
+  // Ele é o agrupamento em que o quórum é medido, então mover uma pessoa altera a
+  // meta mínima de dois grupos de uma vez — e de alguém que já respondeu, remexe
+  // um número já apurado. O formulário abre o campo em somente-leitura, e aqui a
+  // chave é ignorada mesmo se chegar, porque a tela não pode ser a única barreira.
+  // Criar participante (POST /api/participantes) continua aceitando o GHE.
   if (Array.isArray(body.channels)) {
     payload.channels = body.channels.filter(
       (canal): canal is ParticipanteCanal => canal === "email" || canal === "whatsapp",
