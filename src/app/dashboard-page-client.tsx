@@ -1,18 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { DashboardBigNumbers, type DashboardKpiPage } from "@/src/components/dashboard/dashboard-big-numbers";
 import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-details-modal";
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
-import { DashboardTable, type DashboardGlobalStatusView } from "@/src/components/dashboard/dashboard-table";
+import { DashboardTable } from "@/src/components/dashboard/dashboard-table";
 import { DashboardChatSheet } from "@/src/components/chat/dashboard-chat-sheet";
 import { useFilterOptions } from "@/src/core/hooks/use-filter-options";
 import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
-import { computeJornadaStatus } from "@/src/core/services/jornada-status.service";
+import { createGlobalStatusResolver } from "@/src/core/services/dashboard-global-status.service";
 import { buildAudit as buildAuditService, semaforoClass } from "@/src/core/services/pipefy-row.service";
 import { formatDays } from "@/src/core/utils/dates";
 import { normalizeText } from "@/src/core/utils/normalize";
@@ -24,8 +24,6 @@ import type {
   ConnectionStatus,
   DashboardRow,
   DashboardSyncState,
-  FlowStageStatus,
-  Nr1FlowDemand,
   PesquisaSnapshotPayload,
 } from "@/src/types/dashboard";
 
@@ -90,90 +88,6 @@ function tableRepresentativeScore(row: DashboardRow) {
   if (!isRelationOnlyPhase) score += 20;
 
   return score;
-}
-
-function flowStatusToSemaforo(status: FlowStageStatus): DashboardRow["operational"]["stepper"][number]["semaforo"] {
-  if (status === "done") return "verde";
-  if (status === "current") return "amarelo";
-  return "cinza";
-}
-
-function aggregateKickoffSemaforo(demands: Nr1FlowDemand[]) {
-  const kickoffStatuses = demands
-    .map((demand) => demand.roadmapStages[0]?.status)
-    .filter((status): status is FlowStageStatus => Boolean(status));
-
-  if (kickoffStatuses.some((status) => status === "current")) return "amarelo";
-  if (kickoffStatuses.some((status) => status === "done")) return "verde";
-  return "cinza";
-}
-
-function currentFlowPhase(demands: Nr1FlowDemand[]) {
-  for (const demand of demands) {
-    const roadmapStage = demand.roadmapStages.find((stage) => stage.status === "current");
-    if (roadmapStage) {
-      return {
-        label: `${demand.label} - ${roadmapStage.label}`,
-        days: roadmapStage.days,
-      };
-    }
-
-    const copsoqStage = demand.copsoqStages.find((stage) => stage.status === "current");
-    if (copsoqStage) {
-      return {
-        label: `${demand.label} - Pesquisa COPSOQ / ${copsoqStage.label}`,
-        days: copsoqStage.days,
-      };
-    }
-  }
-
-  if (demands.length > 0 && demands.every((demand) => demand.status === "done")) {
-    return { label: "Concluído", days: null };
-  }
-
-  return null;
-}
-
-function buildTableGlobalStatusView({
-  row,
-  rows,
-  pesquisaItems,
-}: {
-  row: DashboardRow;
-  rows: DashboardRow[];
-  pesquisaItems: PesquisaSnapshot["items"];
-}): DashboardGlobalStatusView {
-  const tree = buildNr1FlowTree({
-    selected: row,
-    rows,
-    pesquisaItems,
-  });
-  const demands = tree.demands;
-  const current = currentFlowPhase(demands);
-
-  // Status binário da jornada (considera filhos vs pai e a fase do COPSOQ vinculado).
-  // Veja jornada-status.service.ts.
-  const jornadaRows = rows.filter((r) => r.rootCardId === row.rootCardId);
-  const jornada = computeJornadaStatus(jornadaRows, pesquisaItems);
-
-  return {
-    steps: [
-      {
-        key: `${row.id}-kickoff`,
-        label: "Kick-off",
-        semaforo: aggregateKickoffSemaforo(demands),
-      },
-      ...demands.map((demand) => ({
-        key: `${row.id}-${demand.type}`,
-        label: demand.label,
-        semaforo: flowStatusToSemaforo(demand.status),
-      })),
-    ],
-    currentPhaseLabel: current?.label ?? row.faseAtual,
-    currentPhaseDays: current ? current.days : row.agingDias,
-    statusJornada: jornada.status,
-    statusJornadaMotivo: jornada.motivo,
-  };
 }
 
 // Lê a última fotografia consolidada do dashboard no Neon.
@@ -289,6 +203,24 @@ export default function Home() {
   const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
   const [chatOpen, setChatOpen] = useState(false);
 
+  // Digitar na busca por empresa disparava toda a cadeia de derivação (recorte,
+  // snapshot COPSOQ, big numbers, status das jornadas) de forma síncrona no mesmo
+  // commit da tecla — era o que jogava o INP para ~400 ms. Agora o <input> anda na
+  // atualização urgente e a cadeia pesada roda numa renderização de baixa
+  // prioridade, que o React pode descartar quando a próxima tecla chega.
+  const filterState = useMemo(
+    () => ({
+      companySearch,
+      squadFilter,
+      tierFilter,
+      grupoEmpresaFilter,
+      responsavelFilter,
+      gestorFilter,
+    }),
+    [companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter],
+  );
+  const appliedFilters = useDeferredValue(filterState);
+
   useEffect(() => {
     rowsRef.current = rows;
   }, [rows]);
@@ -321,33 +253,40 @@ export default function Home() {
 
   // Recorte principal da tabela. Os KPIs acompanham este mesmo recorte para manter leitura consistente.
   const filteredRows = useMemo(() => {
+    const search = normalizeText(appliedFilters.companySearch);
     return rows
+      .filter((r) => (search === "" ? true : normalizeText(r.empresa).includes(search)))
+      .filter((r) => (appliedFilters.squadFilter === "todos" ? true : r.squad === appliedFilters.squadFilter))
+      .filter((r) => (appliedFilters.tierFilter === "todos" ? true : r.tier === appliedFilters.tierFilter))
       .filter((r) =>
-        companySearch.trim() === "" ? true : normalizeText(r.empresa).includes(normalizeText(companySearch)),
+        appliedFilters.grupoEmpresaFilter === "todos"
+          ? true
+          : (r.grupoEmpresa ?? "").trim() === appliedFilters.grupoEmpresaFilter,
       )
-      .filter((r) => (squadFilter === "todos" ? true : r.squad === squadFilter))
-      .filter((r) => (tierFilter === "todos" ? true : r.tier === tierFilter))
-      .filter((r) => (grupoEmpresaFilter === "todos" ? true : (r.grupoEmpresa ?? "").trim() === grupoEmpresaFilter))
       .filter((r) =>
-        responsavelFilter === "todos" ? true : (r.responsavelElaboracao ?? "").trim() === responsavelFilter,
+        appliedFilters.responsavelFilter === "todos"
+          ? true
+          : (r.responsavelElaboracao ?? "").trim() === appliedFilters.responsavelFilter,
       )
-      .filter((r) => (gestorFilter === "todos" ? true : (r.gestorConta ?? "").trim() === gestorFilter))
+      .filter((r) =>
+        appliedFilters.gestorFilter === "todos" ? true : (r.gestorConta ?? "").trim() === appliedFilters.gestorFilter,
+      )
       .sort((a, b) => b.leadTimeTotalDays - a.leadTimeTotalDays);
-  }, [rows, companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
+  }, [rows, appliedFilters]);
 
   const tableRows = useMemo(() => uniqueRowsByRootCard(filteredRows.filter(isNr1JourneyTag)), [filteredRows]);
 
   // Quando há filtro ativo, também recortamos o snapshot COPSOQ para não misturar pesquisas fora do contexto.
   const hasPesquisaScopeFilter = useMemo(() => {
     return (
-      companySearch.trim() !== "" ||
-      squadFilter !== "todos" ||
-      tierFilter !== "todos" ||
-      grupoEmpresaFilter !== "todos" ||
-      responsavelFilter !== "todos" ||
-      gestorFilter !== "todos"
+      appliedFilters.companySearch.trim() !== "" ||
+      appliedFilters.squadFilter !== "todos" ||
+      appliedFilters.tierFilter !== "todos" ||
+      appliedFilters.grupoEmpresaFilter !== "todos" ||
+      appliedFilters.responsavelFilter !== "todos" ||
+      appliedFilters.gestorFilter !== "todos"
     );
-  }, [companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
+  }, [appliedFilters]);
 
   const filteredParentIds = useMemo(() => new Set(filteredRows.map((row) => row.id)), [filteredRows]);
 
@@ -368,26 +307,28 @@ export default function Home() {
       };
     }
 
-    const normalizedCompanySearch = normalizeText(companySearch);
+    const normalizedCompanySearch = normalizeText(appliedFilters.companySearch);
     const equalsFilterValue = (value: string | null, filterValue: string) =>
       filterValue === "todos" ? true : normalizeText(value) === normalizeText(filterValue);
+    // Os nomes normalizados saem do laço: antes cada um dos 518 itens do snapshot
+    // renormalizava as 728 empresas do recorte, ~750 mil normalizações por keystroke.
+    const filteredEmpresaNames = Array.from(new Set(filteredRows.map((row) => normalizeText(row.empresa))));
     const empresaMatchesFilteredRows = (empresa: string | null) => {
       const target = normalizeText(empresa);
       if (!target) return false;
-      return filteredRows.some((row) => {
-        const rowEmpresa = normalizeText(row.empresa);
-        return rowEmpresa.includes(target) || target.includes(rowEmpresa);
-      });
+      return filteredEmpresaNames.some(
+        (rowEmpresa) => rowEmpresa.includes(target) || target.includes(rowEmpresa),
+      );
     };
     const matchesPesquisaFilterFromMeta = (item: PesquisaSnapshot["items"][number]) => {
       const companyMatches =
         normalizedCompanySearch === "" ? true : normalizeText(item.empresa).includes(normalizedCompanySearch);
       if (!companyMatches) return false;
-      if (!equalsFilterValue(item.squad, squadFilter)) return false;
-      if (!equalsFilterValue(item.tier, tierFilter)) return false;
-      if (!equalsFilterValue(item.grupoEmpresa, grupoEmpresaFilter)) return false;
-      if (!equalsFilterValue(item.responsavelElaboracao, responsavelFilter)) return false;
-      if (!equalsFilterValue(item.gestorConta, gestorFilter)) return false;
+      if (!equalsFilterValue(item.squad, appliedFilters.squadFilter)) return false;
+      if (!equalsFilterValue(item.tier, appliedFilters.tierFilter)) return false;
+      if (!equalsFilterValue(item.grupoEmpresa, appliedFilters.grupoEmpresaFilter)) return false;
+      if (!equalsFilterValue(item.responsavelElaboracao, appliedFilters.responsavelFilter)) return false;
+      if (!equalsFilterValue(item.gestorConta, appliedFilters.gestorFilter)) return false;
       return true;
     };
 
@@ -429,33 +370,21 @@ export default function Home() {
           : null,
       items,
     };
-  }, [
-    pesquisaSnapshot,
-    hasPesquisaScopeFilter,
-    filteredParentIds,
-    companySearch,
-    squadFilter,
-    tierFilter,
-    grupoEmpresaFilter,
-    responsavelFilter,
-    gestorFilter,
-  ]);
+  }, [pesquisaSnapshot, hasPesquisaScopeFilter, filteredParentIds, filteredRows, appliedFilters]);
 
   const bigNumbers = useMemo(
     () => calculateBigNumbers(filteredRows, pesquisaSnapshotFiltrado),
     [filteredRows, pesquisaSnapshotFiltrado],
   );
 
-  const tableGlobalStatusByRowId = useMemo(() => {
-    return tableRows.reduce<Record<string, DashboardGlobalStatusView>>((acc, row) => {
-      acc[row.id] = buildTableGlobalStatusView({
-        row,
-        rows: filteredRows,
-        pesquisaItems: pesquisaSnapshotFiltrado?.items ?? [],
-      });
-      return acc;
-    }, {});
-  }, [tableRows, filteredRows, pesquisaSnapshotFiltrado]);
+  // Resolver com cache interno, montado uma vez por recorte. A tabela pede o status
+  // apenas das linhas que renderiza (25 por página) e o modal, da linha aberta —
+  // antes as 601 jornadas eram calculadas a cada keystroke, inclusive na folha
+  // "empresa", onde a tabela nem está montada.
+  const getGlobalStatus = useMemo(
+    () => createGlobalStatusResolver(filteredRows, pesquisaSnapshotFiltrado?.items ?? []),
+    [filteredRows, pesquisaSnapshotFiltrado],
+  );
 
   // Histórico de fase é caro, então só buscamos quando o usuário abre uma empresa no modal.
   const loadCardAudit = useCallback(
@@ -713,7 +642,7 @@ export default function Home() {
       pesquisaItems: pesquisaSnapshotFiltrado?.items ?? [],
     });
   }, [selected, filteredRows, pesquisaSnapshotFiltrado]);
-  const selectedGlobalStatus = selected ? tableGlobalStatusByRowId[selected.id] : null;
+  const selectedGlobalStatus = selected ? getGlobalStatus(selected) : null;
 
   const syncPercent =
     totals.filtered > 0 ? Math.min(100, Math.round((totals.detailed / totals.filtered) * 100)) : 0;
@@ -773,7 +702,7 @@ export default function Home() {
               semaforoClass={semaforoClass}
               formatDays={formatDays}
               normalizeText={normalizeText}
-              globalStatusByRowId={tableGlobalStatusByRowId}
+              getGlobalStatus={getGlobalStatus}
             />
           ) : null}
         </div>

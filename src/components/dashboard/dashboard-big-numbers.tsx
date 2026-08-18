@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 
 import { DashboardCompanyKpis } from "@/src/components/dashboard/dashboard-company-kpis";
 import { DashboardMainKpis } from "@/src/components/dashboard/dashboard-main-kpis";
 import { MetricCard } from "@/src/components/dashboard/metric-card";
 import { Card, CardContent, CardHeader } from "@/src/components/ui/card";
 import { buildDashboardBigNumberViewModel } from "@/src/core/services/dashboard-big-number-view-model.service";
-import type { DashboardBigNumbers } from "@/src/core/services/dashboard-metrics.service";
+import type { DashboardBigNumbers as DashboardBigNumbersMetrics } from "@/src/core/services/dashboard-metrics.service";
 
 type Props = {
-  metrics: DashboardBigNumbers;
+  metrics: DashboardBigNumbersMetrics;
   loading?: boolean;
   page: DashboardKpiPage;
   onPageChange: (page: DashboardKpiPage) => void;
@@ -67,7 +67,7 @@ function OriginalSkeleton() {
   );
 }
 
-export function DashboardBigNumbers({ metrics, loading = false, page, onPageChange }: Props) {
+function DashboardBigNumbersComponent({ metrics, loading = false, page, onPageChange }: Props) {
   const [sheet2Animating, setSheet2Animating] = useState(false);
   const viewModel = useMemo(() => buildDashboardBigNumberViewModel(metrics), [metrics]);
 
@@ -124,3 +124,7 @@ export function DashboardBigNumbers({ metrics, loading = false, page, onPageChan
     </section>
   );
 }
+
+// Memoizado pelo mesmo motivo da tabela: a folha "empresa" renderiza uma tabela de
+// centenas de linhas e dois gráficos, e nada disso muda no commit da tecla.
+export const DashboardBigNumbers = memo(DashboardBigNumbersComponent);
