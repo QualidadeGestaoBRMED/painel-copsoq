@@ -48,6 +48,28 @@ function considered(respostas: number, minimo: number) {
   return Math.min(respostas, minimo);
 }
 
+// `respostas_por_ghe` é um objeto, então a ordem que chega é a que o serializador
+// da API entregou — nenhuma garantia. Ordenamos na exibição.
+const rotuloCollator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+function numeroDoGhe(label: string) {
+  const match = /\d+/.exec(label);
+  return match ? Number(match[0]) : null;
+}
+
+// Os GHEs vão até "GHE 29" nos dados reais, e no alfabeto "GHE 10" vem antes de
+// "GHE 2" — por isso comparamos o número extraído, não a string. Buckets sem
+// número (o "N/A" de quem ficou sem GHE) vão para o fim.
+function compareGhe(a: string, b: string) {
+  const na = numeroDoGhe(a);
+  const nb = numeroDoGhe(b);
+  if (na === null && nb === null) return rotuloCollator.compare(a, b);
+  if (na === null) return 1;
+  if (nb === null) return -1;
+  if (na !== nb) return na - nb;
+  return rotuloCollator.compare(a, b);
+}
+
 function aggregate(data: QuorumStatus) {
   let consideradas = 0;
   let minimo = 0;
@@ -160,7 +182,9 @@ function QuorumBody({ data }: { data: QuorumStatus }) {
   }
 
   if (data.agrupamento === "por_ghe") {
-    const ghes = Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, QuorumGheAgregado]>;
+    const ghes = (Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, QuorumGheAgregado]>).sort(
+      ([a], [b]) => compareGhe(a, b),
+    );
     return (
       <div className="mt-3 space-y-2">
         {ghes.map(([gheName, ghe]) => (
@@ -176,22 +200,26 @@ function QuorumBody({ data }: { data: QuorumStatus }) {
     );
   }
 
-  const ghes = Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, { setores: QuorumSetor[] }]>;
+  const ghes = (Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, { setores: QuorumSetor[] }]>).sort(
+    ([a], [b]) => compareGhe(a, b),
+  );
   return (
     <div className="mt-3 space-y-3">
       {ghes.map(([gheName, ghe]) => (
         <div key={gheName}>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{gheName}</p>
           <div className="mt-1.5 space-y-2">
-            {ghe.setores.map((setor) => (
-              <MetaBar
-                key={setor.setor}
-                label={setor.setor}
-                respostas={setor.respostas}
-                minimo={setor.minimo_requerido}
-                atingido={setor.quorum_atingido}
-              />
-            ))}
+            {[...(ghe.setores ?? [])]
+              .sort((a, b) => rotuloCollator.compare(a.setor, b.setor))
+              .map((setor) => (
+                <MetaBar
+                  key={setor.setor}
+                  label={setor.setor}
+                  respostas={setor.respostas}
+                  minimo={setor.minimo_requerido}
+                  atingido={setor.quorum_atingido}
+                />
+              ))}
           </div>
         </div>
       ))}
