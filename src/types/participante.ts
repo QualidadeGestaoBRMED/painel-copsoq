@@ -38,8 +38,11 @@ export type ParticipanteListItem = Omit<Participante, "document" | "email" | "ph
 
 export type ParticipanteInput = {
   name?: string;
-  email?: string;
-  phone?: string;
+  // `null` é significativo no PATCH: apaga o contato. Nos outros campos não
+  // existe apagar — null e ausente têm o mesmo efeito (preservar) — e string
+  // vazia é 422, nunca sinônimo de limpar.
+  email?: string | null;
+  phone?: string | null;
   document?: string;
   ghe?: number;
   sector?: string;

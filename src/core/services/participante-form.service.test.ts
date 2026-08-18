@@ -220,11 +220,50 @@ describe("buildPatchPayload", () => {
     expect(naoLimpaveis).toEqual(["sector", "role"]);
   });
 
-  it("aponta GHE e telefone esvaziados como não limpáveis", () => {
+  it("aponta GHE esvaziado como não limpável, mas apaga o telefone", () => {
     const original = participante();
-    const { payload, naoLimpaveis } = buildPatchPayload(original, formDoOriginal({ ghe: "", phone: "" }));
+    const { payload, naoLimpaveis, apagados } = buildPatchPayload(
+      original,
+      formDoOriginal({ ghe: "", phone: "" }),
+    );
+    // GHE não tem como ser apagado na API; telefone tem, via null explícito.
+    expect(payload).toEqual({ phone: null });
+    expect(naoLimpaveis).toEqual(["ghe"]);
+    expect(apagados).toEqual(["phone"]);
+  });
+
+  // Os três estados por campo do contrato do PATCH: ausente preserva, valor
+  // grava, null apaga — e null só existe para email e phone.
+  it("manda null para apagar o contato que o operador esvaziou", () => {
+    const original = participante({ email: "maria@empresa.com", phone: "+5511999999999" });
+    const { payload, apagados } = buildPatchPayload(original, formDoOriginal({ email: "", phone: "" }));
+    expect(payload).toEqual({ email: null, phone: null });
+    expect(apagados).toEqual(["email", "phone"]);
+  });
+
+  it("nunca envia string vazia num contato (a API responde 422 pedindo null)", () => {
+    const original = participante({ email: "maria@empresa.com", phone: "+5511999999999" });
+    const { payload } = buildPatchPayload(original, formDoOriginal({ email: "   ", phone: "   " }));
+    expect(payload.email).toBeNull();
+    expect(payload.phone).toBeNull();
+    expect(Object.values(payload)).not.toContain("");
+  });
+
+  // O contrato avisa que mandar o objeto inteiro apaga contato sem querer. Campo
+  // que já estava vazio não vira null: não há o que apagar e o PATCH não deve
+  // carregar a chave.
+  it("não manda null para contato que já estava vazio", () => {
+    const original = participante({ email: null, phone: null });
+    const { payload, apagados } = buildPatchPayload(original, formDoOriginal({ email: "", phone: "" }));
     expect(payload).toEqual({});
-    expect(naoLimpaveis).toEqual(["phone", "ghe"]);
+    expect(apagados).toEqual([]);
+  });
+
+  it("troca de contato continua indo como valor, não como null", () => {
+    const original = participante({ phone: "+5511999999999" });
+    const { payload, apagados } = buildPatchPayload(original, formDoOriginal({ phone: "+55 31 98888-7777" }));
+    expect(payload).toEqual({ phone: "+5531988887777" });
+    expect(apagados).toEqual([]);
   });
 
   it("não trata a máscara do CPF como alteração", () => {
@@ -254,6 +293,14 @@ describe("validateParticipantePatch", () => {
     expect(validateParticipantePatch({ phone: "11999" }).map((error) => error.field)).toEqual(["phone"]);
     expect(validateParticipantePatch({ channels: [] }).map((error) => error.field)).toEqual(["channels"]);
     expect(validateParticipantePatch({ document: "  " }).map((error) => error.field)).toEqual(["document"]);
+  });
+
+  // null em contato é "apague", não valor inválido. Sem esta distinção a
+  // revalidação do servidor reprovaria o próprio caminho de apagar.
+  it("aceita null em email e phone", () => {
+    expect(validateParticipantePatch({ email: null })).toEqual([]);
+    expect(validateParticipantePatch({ phone: null })).toEqual([]);
+    expect(validateParticipantePatch({ email: null, phone: null })).toEqual([]);
   });
 });
 

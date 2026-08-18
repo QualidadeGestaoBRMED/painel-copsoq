@@ -62,8 +62,9 @@ export async function GET(req: Request, ctx: RouteContext) {
 
 type PatchBody = {
   name?: string;
-  email?: string;
-  phone?: string;
+  // null aqui é intencional: apaga o contato.
+  email?: string | null;
+  phone?: string | null;
   document?: string;
   ghe?: number | string;
   sector?: string;
@@ -121,22 +122,35 @@ export async function PATCH(req: Request, ctx: RouteContext) {
   }
 }
 
-// Só copia as chaves realmente presentes: `undefined` e `null` significam
-// "não mexer", e é assim que precisa chegar na API.
+// Os três estados por campo do contrato do PATCH:
+//   ausente → preserva · valor → grava · null → apaga (só email e phone)
+//
+// Por isso o `null` de contato precisa ATRAVESSAR: antes esta função o descartava
+// junto com o undefined, e não havia como apagar um telefone pelo painel. Nos
+// demais campos null continua sendo descartado, porque lá apagar não existe.
+//
+// String vazia nunca é repassada: a API responde 422 dizendo para usar null, e
+// mandar `""` só gastaria uma ida e volta para receber esse erro.
 function sanitizePatch(body: PatchBody): ParticipanteInput {
   const payload: ParticipanteInput = {};
-  const texts: Array<"name" | "email" | "phone" | "document" | "sector" | "role"> = [
-    "name",
-    "email",
-    "phone",
-    "document",
-    "sector",
-    "role",
-  ];
+  const texts: Array<"name" | "document" | "sector" | "role"> = ["name", "document", "sector", "role"];
   for (const field of texts) {
     const value = body[field];
     if (value === undefined || value === null) continue;
-    payload[field] = String(value).trim();
+    const trimmed = String(value).trim();
+    if (trimmed) payload[field] = trimmed;
+  }
+
+  const contatos: Array<"email" | "phone"> = ["email", "phone"];
+  for (const field of contatos) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (value === null) {
+      payload[field] = null;
+      continue;
+    }
+    const trimmed = String(value).trim();
+    if (trimmed) payload[field] = trimmed;
   }
   // `ghe` é descartado de propósito: nesta primeira versão o GHE não é editável.
   // Ele é o agrupamento em que o quórum é medido, então mover uma pessoa altera a

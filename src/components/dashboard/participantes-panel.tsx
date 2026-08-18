@@ -258,12 +258,17 @@ function ParticipanteForm({
         : [...current.channels, canal],
     }));
 
-  // Aviso ao vivo: esvaziar campo não apaga nada na API (omitir e mandar null
-  // têm o mesmo efeito — preservar). Melhor dizer antes de salvar.
-  const naoLimpaveis = useMemo(
-    () => (original ? buildPatchPayload(original, values).naoLimpaveis : []),
+  // Avisos ao vivo, antes de salvar — e são opostos entre si:
+  //  · naoLimpaveis: esvaziar não apaga (nome, documento, GHE, setor, função).
+  //  · apagados: esvaziar APAGA (e-mail e telefone aceitam null no PATCH).
+  const { naoLimpaveis, apagados } = useMemo(
+    () =>
+      original
+        ? buildPatchPayload(original, values)
+        : { naoLimpaveis: [] as string[], apagados: [] as string[] },
     [original, values],
   );
+  const rotuloContato: Record<string, string> = { email: "e-mail", phone: "telefone" };
 
   const descricaoUltimaModificacao = descreverUltimaModificacao(ultimaModificacao);
 
@@ -488,6 +493,16 @@ function ParticipanteForm({
             <p className="mt-3 flex items-start gap-1.5 text-[11px] text-muted-foreground">
               <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
               A API não apaga campos: {naoLimpaveis.join(", ")} vai continuar com o valor atual mesmo em branco.
+            </p>
+          ) : null}
+
+          {/* Destrutivo e irreversível por aqui, então o tom é outro: o campo em
+              branco vai virar um `null` que apaga o contato no cadastro. */}
+          {editing && apagados.length ? (
+            <p className="mt-3 flex items-start gap-1.5 text-[11px] font-medium text-destructive">
+              <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
+              Ao salvar, o {apagados.map((campo) => rotuloContato[campo] ?? campo).join(" e o ")} será apagado do
+              cadastro.
             </p>
           ) : null}
 

@@ -189,9 +189,10 @@ export function validateParticipanteForm(
       message: "Celular incompleto — informe DDD e número, ex.: +55 (11) 99999-9999.",
     });
   }
-  // Canal obrigatório: pelo menos e-mail ou celular. Na edição só cobramos
-  // quando os dois foram apagados de propósito — apagar não limpa nada na API,
-  // mas deixar o formulário sem contato nenhum indica engano do operador.
+  // Canal obrigatório: pelo menos e-mail ou celular. Isto virou barreira de
+  // verdade e não só zelo: esvaziar os dois campos agora APAGA os dois contatos
+  // na API, e ela devolve 422 ("deixaria o participante sem email e sem
+  // telefone"). Barrar aqui evita a ida e volta.
   if (!email && !phone) {
     errors.push({
       field: "email",
@@ -228,10 +229,12 @@ export function validateParticipantePatch(payload: ParticipanteInput): Participa
   if (payload.name !== undefined && !trimmed(payload.name)) {
     errors.push({ field: "name", message: "Informe o nome do participante." });
   }
-  if (payload.email !== undefined && !EMAIL.test(trimmed(payload.email))) {
+  // null é apagar (contrato do PATCH), não valor inválido. String vazia sim é
+  // inválida: a API responde 422 pedindo null explicitamente.
+  if (payload.email !== undefined && payload.email !== null && !EMAIL.test(trimmed(payload.email))) {
     errors.push({ field: "email", message: "E-mail inválido." });
   }
-  if (payload.phone !== undefined && !E164.test(trimmed(payload.phone))) {
+  if (payload.phone !== undefined && payload.phone !== null && !E164.test(trimmed(payload.phone))) {
     errors.push({
       field: "phone",
       message: "Celular incompleto — informe DDD e número, ex.: +55 (11) 99999-9999.",
@@ -272,20 +275,30 @@ export function buildCreatePayload(values: ParticipanteFormValues): Participante
 
 export type ParticipantePatch = {
   payload: ParticipanteInput;
-  // Campos que o operador esvaziou e que o PATCH não consegue limpar (mandar
-  // null ou omitir têm o mesmo efeito na API: preservar). A tela avisa em vez
-  // de fingir que apagou.
+  // Campos que o operador esvaziou e que o PATCH não consegue limpar: name,
+  // document, ghe, sector e role. Para eles, null e ausente têm o mesmo efeito
+  // (preservar) e string vazia é 422 — não existe apagar. A tela avisa em vez de
+  // fingir que apagou.
   naoLimpaveis: string[];
+  // Contatos que o operador esvaziou e que SERÃO apagados (email e phone aceitam
+  // null como "apague"). Ficam separados dos não-limpáveis porque o aviso na tela
+  // é o oposto: aqui a ação acontece, e é destrutiva.
+  apagados: string[];
 };
 
-// Só o que mudou vai no PATCH: campo ausente preserva o valor atual.
+// Só o que mudou vai no PATCH — os três estados por campo do contrato: ausente
+// preserva, valor grava, null apaga (só email e phone). Mandar o objeto inteiro
+// apagaria contato sem o operador pedir, que é exatamente o que o contrato avisa.
 export function buildPatchPayload(original: Participante, values: ParticipanteFormValues): ParticipantePatch {
   const payload: ParticipanteInput = {};
   const naoLimpaveis: string[] = [];
 
-  const texts: Array<{ field: "name" | "email" | "document" | "sector" | "role"; current: string | null }> = [
+  const apagados: string[] = [];
+
+  // E-mail sai da lista de texto comum: é o único campo string que aceita ser
+  // apagado, e o caminho do apagar é diferente (manda null explícito).
+  const texts: Array<{ field: "name" | "document" | "sector" | "role"; current: string | null }> = [
     { field: "name", current: original.name },
-    { field: "email", current: original.email },
     { field: "document", current: original.document },
     { field: "sector", current: original.sector },
     { field: "role", current: original.role },
@@ -307,9 +320,24 @@ export function buildPatchPayload(original: Participante, values: ParticipanteFo
     if (mudou) payload[field] = next;
   }
 
+  // Contatos: esvaziar o campo apaga o dado na API (`null`). String vazia é 422
+  // do outro lado, então nunca é enviada — o único jeito de limpar é o null.
+  const email = trimmed(values.email);
+  if (!email) {
+    if (trimmed(original.email ?? "")) {
+      payload.email = null;
+      apagados.push("email");
+    }
+  } else if (email !== trimmed(original.email ?? "")) {
+    payload.email = email;
+  }
+
   const phone = normalizePhone(values.phone);
   if (!phone) {
-    if (original.phone) naoLimpaveis.push("phone");
+    if (original.phone) {
+      payload.phone = null;
+      apagados.push("phone");
+    }
   } else if (phone !== original.phone) {
     payload.phone = phone;
   }
@@ -325,7 +353,7 @@ export function buildPatchPayload(original: Participante, values: ParticipanteFo
   const nextChannels = [...values.channels].sort().join(",");
   if (nextChannels && nextChannels !== currentChannels) payload.channels = values.channels;
 
-  return { payload, naoLimpaveis };
+  return { payload, naoLimpaveis, apagados };
 }
 
 // ---------------------------------------------------------------------------
