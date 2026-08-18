@@ -82,20 +82,19 @@ requisição aplica seu resultado (as anteriores são abortadas).
 
 ## Configuração (env)
 
-O endpoint fica na mesma API COPSOQ do reenvio. As credenciais próprias são
-**opcionais** — se ausentes, caem nas do reenvio.
+O endpoint fica na mesma API COPSOQ do reenvio, sob o mesmo escopo — host e
+chave são únicos para quórum, reenvio e participantes.
 
 ```bash
-# Opcional: se ausente, usa REENVIO_API_BASE_URL / REENVIO_API_KEY.
-QUORUM_API_BASE_URL=https://copsoq-quest-api.onrender.com
-QUORUM_API_KEY=...
+BASE_URL_API_NR_01=https://copsoq-quest-api.onrender.com
+API_KEY_NR_01=...
 ```
 
-Para desenvolvimento apontando a API local, basta:
+Para desenvolvimento apontando a API local, basta trocar o host:
 
 ```bash
-QUORUM_API_BASE_URL=http://localhost:8000   # ajuste a porta
-# QUORUM_API_KEY só se a API local usar uma chave diferente da de produção
+BASE_URL_API_NR_01=http://localhost:8000   # ajuste a porta
+# API_KEY_NR_01 só se a API local usar uma chave diferente da de produção
 ```
 
 > Next lê o `.env` só no boot — reinicie o `npm run dev` após editar.

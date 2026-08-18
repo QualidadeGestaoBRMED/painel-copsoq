@@ -1,5 +1,6 @@
 import "server-only";
 
+import { copsoqApiBaseUrl, copsoqApiKey } from "@/src/core/constants/copsoq-api.constants";
 import type { QuorumAgrupamento, QuorumPolitica, QuorumStatus } from "@/src/types/dashboard";
 
 // Cliente da API externa de quórum (mesma API COPSOQ do reenvio).
@@ -8,16 +9,6 @@ import type { QuorumAgrupamento, QuorumPolitica, QuorumStatus } from "@/src/type
 //
 // Reaproveita as credenciais do reenvio como fallback (mesmo host/chave
 // mestra), então nenhum secret novo é obrigatório para funcionar.
-
-function baseUrl() {
-  return (process.env.QUORUM_API_BASE_URL || process.env.REENVIO_API_BASE_URL || process.env.API_URL || "")
-    .trim()
-    .replace(/\/+$/, "");
-}
-
-function apiKey() {
-  return (process.env.QUORUM_API_KEY || process.env.REENVIO_API_KEY || "").trim();
-}
 
 export class QuorumRemoteError extends Error {
   status: number;
@@ -47,11 +38,11 @@ export async function fetchQuorumStatus(
   cardId: string,
   params: { agrupamento: QuorumAgrupamento; politica: QuorumPolitica },
 ): Promise<QuorumStatus> {
-  const base = baseUrl();
-  const key = apiKey();
+  const base = copsoqApiBaseUrl();
+  const key = copsoqApiKey();
   if (!base || !key) {
     throw new QuorumRemoteError(
-      "API de quórum não configurada no servidor (QUORUM_API_BASE_URL/QUORUM_API_KEY).",
+      "API de quórum não configurada no servidor (BASE_URL_API_NR_01/API_KEY_NR_01).",
       500,
     );
   }
@@ -75,7 +66,7 @@ export async function fetchQuorumStatus(
       // Detalhe de autenticação é problema de configuração do servidor, não
       // do usuário final — nunca repassar a mensagem crua.
       throw new QuorumRemoteError(
-        "Falha de autenticação com a API de quórum. Verifique QUORUM_API_KEY no servidor.",
+        "Falha de autenticação com a API de quórum. Verifique API_KEY_NR_01 no servidor.",
         502,
       );
     }

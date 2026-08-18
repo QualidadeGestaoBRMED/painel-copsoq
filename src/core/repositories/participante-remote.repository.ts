@@ -1,5 +1,6 @@
 import "server-only";
 
+import { copsoqApiBaseUrl, copsoqApiKey } from "@/src/core/constants/copsoq-api.constants";
 import { parseParticipanteApiError, type ParticipanteApiError } from "@/src/core/services/participante-form.service";
 import type {
   Participante,
@@ -23,22 +24,6 @@ import type {
 // Reaproveita host/chave do reenvio como fallback (mesma API), então nenhum
 // secret novo é obrigatório para o painel subir.
 
-function baseUrl() {
-  return (
-    process.env.PARTICIPANTES_API_BASE_URL ||
-    process.env.QUORUM_API_BASE_URL ||
-    process.env.REENVIO_API_BASE_URL ||
-    process.env.API_URL ||
-    ""
-  )
-    .trim()
-    .replace(/\/+$/, "");
-}
-
-function apiKey() {
-  return (process.env.PARTICIPANTES_API_KEY || process.env.REENVIO_API_KEY || "").trim();
-}
-
 export class ParticipanteRemoteError extends Error {
   status: number;
   fieldErrors: ParticipanteApiError["fieldErrors"];
@@ -57,13 +42,13 @@ type RequestOptions = {
 };
 
 async function callParticipanteApi({ method, path, body }: RequestOptions): Promise<unknown> {
-  const base = baseUrl();
-  const key = apiKey();
+  const base = copsoqApiBaseUrl();
+  const key = copsoqApiKey();
   if (!base || !key) {
     throw new ParticipanteRemoteError({
       status: 500,
       message:
-        "API de participantes não configurada no servidor (PARTICIPANTES_API_BASE_URL/PARTICIPANTES_API_KEY).",
+        "API de participantes não configurada no servidor (BASE_URL_API_NR_01/API_KEY_NR_01).",
       fieldErrors: [],
     });
   }
@@ -93,7 +78,7 @@ async function callParticipanteApi({ method, path, body }: RequestOptions): Prom
     if (response.status === 401) {
       throw new ParticipanteRemoteError({
         status: 401,
-        message: "Falha de autenticação com a API de participantes. Verifique PARTICIPANTES_API_KEY no servidor.",
+        message: "Falha de autenticação com a API de participantes. Verifique API_KEY_NR_01 no servidor.",
         fieldErrors: [],
       });
     }
