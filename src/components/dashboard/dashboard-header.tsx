@@ -38,9 +38,13 @@ export function DashboardHeader({ lastUpdatedAt, onOpenChat }: Props) {
     <header className="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-8 sm:gap-10">
+          {/* width/height explícitos: sem eles o w-auto vale 0 até a imagem
+              carregar e o título ao lado salta ~176px para a direita (CLS). */}
           <img
             src="/marca-principal-cor-small.png"
             alt="BR MED Saúde Corporativa"
+            width={220}
+            height={50}
             className="h-10 w-auto sm:h-11"
           />
           <div className="min-w-0 sm:pl-2">
@@ -49,8 +53,11 @@ export function DashboardHeader({ lastUpdatedAt, onOpenChat }: Props) {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {/* Mostra ao usuário a idade operacional dos dados sem exigir botão manual de sync. */}
-          <span className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-1 text-xs text-muted-foreground">
+          {/* Mostra ao usuário a idade operacional dos dados sem exigir botão manual de sync.
+              Largura fixa + tabular-nums: o rótulo troca de "aguardando primeira carga"
+              para a data quando o snapshot chega, e a variação de largura requebrava esta
+              linha do header, deslocando filtros, KPIs e tabela junto (CLS). */}
+          <span className="inline-flex w-[17.5rem] items-center justify-center rounded-md border border-border bg-muted px-2 py-1 text-center text-xs tabular-nums text-muted-foreground">
             Última atualização: {lastUpdateLabel}
           </span>
           {onOpenChat ? <AiAssistantButton onClick={onOpenChat} /> : null}

@@ -656,6 +656,8 @@ export default function Home() {
           <img
             src="/marca-vertical-cor.png"
             alt="BR MED"
+            width={1080}
+            height={1056}
             className="h-40 w-auto animate-pulse [animation-duration:3.2s] [animation-timing-function:ease-in-out] sm:h-44"
           />
         </div>

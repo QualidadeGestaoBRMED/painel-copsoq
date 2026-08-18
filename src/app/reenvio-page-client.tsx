@@ -288,7 +288,7 @@ export default function ReenvioPageClient({ initialCardId }: { initialCardId?: s
           <header className="rounded-lg border border-border bg-card p-4 shadow-sm sm:px-6">
             <div className="flex items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-4">
-                <img src="/marca-principal-cor-small.png" alt="BR MED Saúde Corporativa" className="h-9 w-auto" />
+                <img src="/marca-principal-cor-small.png" alt="BR MED Saúde Corporativa" width={220} height={50} className="h-9 w-auto" />
                 <p className=" ml-3 truncate text-lg font-semibold text-foreground">Reenvio de pesquisa</p>
               </div>
               <Button variant="ghost" size="sm" asChild className="shrink-0">
