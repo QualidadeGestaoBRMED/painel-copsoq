@@ -9,7 +9,7 @@ import {
 import { insertReenvioAudit } from "@/src/data/reenvio-security.data";
 import { withAuthenticatedRoute } from "@/src/lib/api-route";
 import { checkRateLimit, tryAcquireLock } from "@/src/lib/rate-limit";
-import { canAccessReenvio } from "@/src/lib/reenvio-access";
+import { isNr1Operator } from "@/src/lib/nr1-access";
 
 // Janela de exclusão mútua por card: nenhum segundo disparo para o mesmo
 // cardId passa daqui enquanto a trava estiver ativa — não importa se veio do
@@ -37,7 +37,7 @@ function remoteErrorResponse(error: unknown, fallbackMessage: string) {
 // Consulta pura: elegibilidade + destinatários pendentes de um reenvio.
 // Não dispara nada — usada pela tela para decidir se mostra "confirmar".
 export const GET = withAuthenticatedRoute(async (req, { email }) => {
-  if (!canAccessReenvio(email)) {
+  if (!isNr1Operator(email)) {
     return NextResponse.json({ error: "Sem permissão para o reenvio." }, { status: 403 });
   }
 
@@ -88,7 +88,7 @@ type ReenvioBody = { cardId?: string };
 // de quem aciona vem da sessão autenticada (nunca do corpo da requisição) e
 // é gravado na auditoria abaixo.
 export const POST = withAuthenticatedRoute(async (req, { email }) => {
-  if (!canAccessReenvio(email)) {
+  if (!isNr1Operator(email)) {
     console.warn(`[reenvio] acesso negado para ${email}`);
     return NextResponse.json({ error: "Sem permissão para o reenvio." }, { status: 403 });
   }

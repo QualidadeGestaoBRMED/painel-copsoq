@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
 import { desativarParticipante } from "@/src/core/repositories/participante-remote.repository";
-import { canManageParticipantes } from "@/src/lib/participantes-access";
+import { isNr1Operator } from "@/src/lib/nr1-access";
 import { parseParticipanteId, participanteErrorResponse, rateLimited } from "@/src/lib/participantes-route";
 
 // Desativação é definitiva: tira a pessoa da campanha (não responde mais, não
@@ -17,7 +17,7 @@ export async function POST(_req: Request, ctx: RouteContext) {
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  if (!canManageParticipantes(email)) {
+  if (!isNr1Operator(email)) {
     return NextResponse.json({ error: "Sem permissão para desativar participantes." }, { status: 403 });
   }
 

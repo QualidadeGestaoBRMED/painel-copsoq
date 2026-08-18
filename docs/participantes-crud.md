@@ -48,7 +48,7 @@ A rota de desativar existe e continua autenticada, mas **nenhum caminho da UI ch
 Dois níveis, igual ao reenvio:
 
 - **Listagem** (mascarada: `email_preview`, `phone_preview`, `document_preview`): qualquer conta autenticada do painel.
-- **Dados reais + criar/editar/desativar**: `PARTICIPANTES_ALLOWED_EMAILS`, com fallback para `REENVIO_ALLOWED_EMAILS`. Vazias = ninguém (fail-closed).
+- **Dados reais + criar/editar/desativar**: `ALLOWED_EMAILS_NR_01`. A mesma lista que libera o reenvio — é um perfil operacional só. Vazia ou ausente = ninguém gerencia (fail-closed).
 
 O `GET` unitário está na allowlist porque é ele que devolve CPF, e-mail e telefone sem máscara — e é obrigatório para editar (a listagem mascarada não serve para preencher o formulário).
 

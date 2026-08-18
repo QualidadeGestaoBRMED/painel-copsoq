@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getParticipante, updateParticipante } from "@/src/core/repositories/participante-remote.repository";
 import { validateParticipantePatch } from "@/src/core/services/participante-form.service";
 import { auth } from "@/auth";
-import { canManageParticipantes } from "@/src/lib/participantes-access";
+import { isNr1Operator } from "@/src/lib/nr1-access";
 import {
   parseAvaliacaoId,
   parseParticipanteId,
@@ -28,7 +28,7 @@ async function requireEmail() {
 export async function GET(req: Request, ctx: RouteContext) {
   const email = await requireEmail();
   if (!email) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  if (!canManageParticipantes(email)) {
+  if (!isNr1Operator(email)) {
     return NextResponse.json({ error: "Sem permissão para ver os dados completos." }, { status: 403 });
   }
 
@@ -64,7 +64,7 @@ type PatchBody = {
 export async function PATCH(req: Request, ctx: RouteContext) {
   const email = await requireEmail();
   if (!email) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  if (!canManageParticipantes(email)) {
+  if (!isNr1Operator(email)) {
     return NextResponse.json({ error: "Sem permissão para editar participantes." }, { status: 403 });
   }
 
