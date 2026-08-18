@@ -375,10 +375,18 @@ export function parseParticipanteApiError(status: number, body: unknown): Partic
       }))
     : [];
 
+  // O `detail` da API vem em duas naturezas: array de erros de validação (já
+  // virou fieldErrors acima) ou string livre. A string é escrita para quem conhece
+  // o schema da API — no 404 ela cita a tabela `avaliacoes`, "importe ao menos um
+  // participante em lote" e "endpoint", que não significam nada para quem opera o
+  // painel. Nesse status usamos texto nosso; nos outros a string da API ainda é a
+  // informação mais precisa que existe (ex.: o motivo exato de um 409).
   const mensagem =
-    (typeof detail === "string" && detail) ||
-    (typeof payload.mensagem === "string" && payload.mensagem) ||
-    fallbackMessage(status, fieldErrors);
+    status === 404
+      ? fallbackMessage(status, fieldErrors)
+      : (typeof detail === "string" && detail) ||
+        (typeof payload.mensagem === "string" && payload.mensagem) ||
+        fallbackMessage(status, fieldErrors);
 
   return { status, message: mensagem, fieldErrors };
 }
@@ -389,7 +397,11 @@ function fallbackMessage(status: number, fieldErrors: ParticipanteFieldError[]):
       ? "Verifique os campos destacados."
       : "Erro de validação do payload. Verifique os dados enviados.";
   }
-  if (status === 404) return "Participante ou pesquisa não encontrada. Recarregue a lista.";
+  // 404 = a API não tem a avaliação desta pesquisa (as anteriores a 08/07/2026 não
+  // têm essa base). A mensagem fica no efeito, sem explicar a causa: o motivo não
+  // muda o que o operador pode fazer, e a atribuição erraria nos casos em que o
+  // 404 vem de outra coisa.
+  if (status === 404) return "Cadastro de participantes indisponível para esta pesquisa.";
   if (status === 429) return "Muitas requisições na API de participantes — aguarde um instante.";
   if (status >= 500) return "Erro interno da API de participantes.";
   return `Erro ${status} na API de participantes.`;

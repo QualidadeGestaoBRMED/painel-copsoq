@@ -295,7 +295,19 @@ describe("parseParticipanteApiError", () => {
     expect(parseParticipanteApiError(409, { detail: "Participante já respondeu." }).message).toBe(
       "Participante já respondeu.",
     );
-    expect(parseParticipanteApiError(404, {}).message).toContain("não encontrada");
+    expect(parseParticipanteApiError(404, {}).message).toBe(
+      "Cadastro de participantes indisponível para esta pesquisa.",
+    );
+  });
+
+  it("não repassa o detail técnico de 404 (cita `avaliacoes`, lote e endpoint)", () => {
+    const parsed = parseParticipanteApiError(404, {
+      detail:
+        "Avaliação 1427337170 não encontrada em `avaliacoes` — importe ao menos um participante em lote antes de usar este endpoint.",
+    });
+    expect(parsed.message).not.toContain("avaliacoes");
+    expect(parsed.message).not.toContain("endpoint");
+    expect(parsed.message).toBe("Cadastro de participantes indisponível para esta pesquisa.");
   });
 });
 
