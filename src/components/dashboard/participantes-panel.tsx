@@ -747,8 +747,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
 
           {items !== null && items.length > 0 && !podeGerenciar ? (
             <p className="mt-2 text-[11px] text-muted-foreground">
-              Somente leitura: contato e documento aparecem mascarados e a edição é restrita à allowlist de
-              participantes.
+              Somente leitura: Usuário não tem permissão para acessar o recurso completo.
             </p>
           ) : null}
         </div>
