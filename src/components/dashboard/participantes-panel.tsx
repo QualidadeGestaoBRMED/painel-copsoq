@@ -47,8 +47,9 @@ import type {
 // da API COPSOQ nunca chega ao browser.
 //
 // O que molda esta tela:
-//  1. A listagem vem inteira e mascarada (sem paginação/busca) → filtro e busca
-//     são feitos aqui; editar exige um GET unitário para ter os dados reais.
+//  1. A listagem vem inteira e mascarada (sem paginação/busca na API) → filtro,
+//     busca e paginação são feitos aqui; editar exige um GET unitário para ter os
+//     dados reais.
 //  2. Cadastrar não convida → dito na cara do operador, não escondido.
 //  3. Desativar não é exposto por decisão de produto (a rota BFF existe, mas
 //     nenhum caminho da UI chega nela) — não há reativar do outro lado.
@@ -81,6 +82,11 @@ const FILTROS: Array<{ value: ParticipanteFiltro; label: string }> = [
   { value: "pendentes", label: "Pendentes" },
   { value: "respondidos", label: "Responderam" },
 ];
+
+// Mesmas opções das tabelas do dashboard. A listagem da API vem inteira, e uma
+// pesquisa grande traz centenas de participantes para dentro de um painel que
+// mostra uma dúzia — paginar aqui é o que evita montar tudo no DOM.
+const PAGE_SIZE_OPTIONS = [25, 50, 100, 250];
 
 function ParticipanteRow({
   item,
@@ -495,7 +501,7 @@ function ParticipanteForm({
 }
 
 export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: string; alwaysOpen?: boolean }) {
-  // Carrega só quando o operador abre: a lista vem inteira (sem paginação) e
+  // Carrega só quando o operador abre: a API devolve a lista inteira de uma vez e
   // não faz sentido puxá-la para toda demanda que o modal expande sozinho.
   // Na rota dedicada (`alwaysOpen`) o card já é o assunto da tela, então abre
   // direto e o cabeçalho vira só resumo.
@@ -509,6 +515,8 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<ParticipanteFiltro>("todos");
   const [form, setForm] = useState<FormMode | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]!);
 
   const requestSeq = useRef(0);
 
@@ -537,6 +545,23 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
 
   const resumo = useMemo(() => resumoParticipantes(items ?? []), [items]);
   const visiveis = useMemo(() => filterParticipantes(items ?? [], { busca, filtro }), [items, busca, filtro]);
+
+  // A paginação só aparece quando há mais do que uma página do menor tamanho:
+  // pesquisa pequena continua listando tudo, sem controle inútil na tela.
+  const paginado = visiveis.length > PAGE_SIZE_OPTIONS[0]!;
+  const totalPages = paginado ? Math.max(1, Math.ceil(visiveis.length / pageSize)) : 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const pageStartIndex = paginado ? (safeCurrentPage - 1) * pageSize : 0;
+  const pageItems = useMemo(
+    () => (paginado ? visiveis.slice(pageStartIndex, pageStartIndex + pageSize) : visiveis),
+    [paginado, visiveis, pageStartIndex, pageSize],
+  );
+
+  // Buscar, trocar de filtro, recarregar a lista ou mudar o tamanho da página
+  // sempre devolve o operador para a primeira página.
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [busca, filtro, pageSize, items]);
 
   const cabecalho = (
     <>
@@ -651,17 +676,70 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
 
           {items !== null && items.length > 0 ? (
             visiveis.length ? (
-              <ul className={cn("mt-2 divide-y divide-border/60", loading && "opacity-60 transition-opacity")}>
-                {visiveis.map((item) => (
-                  <ParticipanteRow
-                    key={item.id}
-                    item={item}
-                    podeGerenciar={podeGerenciar}
-                    busy={loading}
-                    onOpen={(kind) => setForm(kind === "edit" ? { kind: "edit", item } : { kind: "view", item })}
-                  />
-                ))}
-              </ul>
+              <>
+                <ul className={cn("mt-2 divide-y divide-border/60", loading && "opacity-60 transition-opacity")}>
+                  {pageItems.map((item) => (
+                    <ParticipanteRow
+                      key={item.id}
+                      item={item}
+                      podeGerenciar={podeGerenciar}
+                      busy={loading}
+                      onOpen={(kind) => setForm(kind === "edit" ? { kind: "edit", item } : { kind: "view", item })}
+                    />
+                  ))}
+                </ul>
+
+                {paginado ? (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+                    <div>
+                      Mostrando {pageStartIndex + 1}-{Math.min(pageStartIndex + pageItems.length, visiveis.length)} de{" "}
+                      {visiveis.length}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex items-center gap-1.5">
+                        Linhas
+                        <select
+                          className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                          value={pageSize}
+                          onChange={(event) => setPageSize(Number(event.target.value))}
+                          aria-label="Participantes por página"
+                        >
+                          {PAGE_SIZE_OPTIONS.map((size) => (
+                            <option key={size} value={size}>
+                              {size}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <span>
+                        Página {safeCurrentPage} de {totalPages}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={safeCurrentPage <= 1}
+                          onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                        >
+                          Anterior
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          className="h-7 px-2 text-[11px]"
+                          disabled={safeCurrentPage >= totalPages}
+                          onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                        >
+                          Próxima
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </>
             ) : (
               <p className="mt-3 text-xs text-muted-foreground">Nenhum participante bate com o filtro.</p>
             )
