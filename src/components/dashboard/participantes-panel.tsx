@@ -325,10 +325,17 @@ function ParticipanteForm({
       setFieldErrors(result.fieldErrors);
       return;
     }
+    // Nome da resposta da API, não do formulário: é o estado pós-salvamento, então
+    // sai certo mesmo quando foi o próprio nome que acabou de mudar.
+    const nomeSalvo = String(result.data.name ?? "").trim();
+    const acao = editing ? "atualizado com sucesso" : "cadastrado";
+    // "Nenhum convite foi disparado" fica só no cadastro, e continua explícito:
+    // criar não convida, e o operador não pode descobrir isso por omissão.
+    const aviso = editing ? "" : " Nenhum convite foi disparado.";
     onSaved(
-      editing
-        ? "Participante atualizado. O link já enviado não muda — só um reenvio reflete a alteração."
-        : "Participante cadastrado. Nenhum convite foi disparado.",
+      nomeSalvo
+        ? `Participante ${nomeSalvo} ${acao}.${aviso}`
+        : `Participante ${acao}.${aviso}`,
     );
   };
 
@@ -437,11 +444,6 @@ function ParticipanteForm({
                 onChange={(event) => set("ghe", event.target.value)}
                 placeholder="1"
               />
-              {editing ? (
-                <p className="mt-1 text-[11px] text-muted-foreground">
-                  O GHE não pode ser alterado por aqui.
-                </p>
-              ) : null}
               <FieldError errors={fieldErrors} field="ghe" />
             </div>
 
