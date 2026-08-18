@@ -11,6 +11,7 @@ import {
   parseAvaliacaoId,
   participanteErrorResponse,
   rateLimited,
+  registrarAuditParticipante,
   readJsonBody,
 } from "@/src/lib/participantes-route";
 import type { ParticipanteCanal, ParticipanteInput } from "@/src/types/participante";
@@ -96,6 +97,12 @@ export const POST = withAuthenticatedRoute(async (req, { email }) => {
   try {
     const participante = await createParticipante(avaliacaoId, payload);
     console.log(`[participantes] criado por ${email} card=${avaliacaoId} participante=${participante.id}`);
+    await registrarAuditParticipante({
+      email,
+      cardId: avaliacaoId,
+      participanteId: participante.id,
+      outcome: "participante_criado",
+    });
     return NextResponse.json(participante, { status: 201 });
   } catch (error) {
     return participanteErrorResponse(error, "Falha ao cadastrar o participante.");

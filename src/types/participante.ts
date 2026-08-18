@@ -66,3 +66,17 @@ export type ParticipanteFieldError = {
 // avaliação sem ninguém importado fica "desconhecida" e o jeito é tentar
 // criar e tratar o 422 de `document` obrigatório.
 export type ParticipanteModalidade = "dt" | "cpf" | "desconhecida";
+
+// Trilha de auditoria do cadastro (persistida em `reenvio_audit`). Fica aqui, e
+// não no módulo de dados, porque a formatação para a tela roda no client e não
+// pode importar de `data/`, que é server-only.
+export type ParticipanteAuditOutcome =
+  | "participante_criado"
+  | "participante_editado"
+  | "participante_desativado";
+
+export type UltimaModificacaoParticipante = {
+  email: string;
+  outcome: ParticipanteAuditOutcome;
+  createdAt: string;
+};

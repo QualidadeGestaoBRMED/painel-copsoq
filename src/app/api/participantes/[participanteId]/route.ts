@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getParticipante, updateParticipante } from "@/src/core/repositories/participante-remote.repository";
+import { selectUltimaModificacaoParticipante } from "@/src/data/reenvio-security.data";
 import { validateParticipantePatch } from "@/src/core/services/participante-form.service";
 import { auth } from "@/auth";
 import { isNr1Operator } from "@/src/lib/nr1-access";
@@ -9,6 +10,7 @@ import {
   parseParticipanteId,
   participanteErrorResponse,
   rateLimited,
+  registrarAuditParticipante,
   readJsonBody,
 } from "@/src/lib/participantes-route";
 import type { ParticipanteCanal, ParticipanteInput } from "@/src/types/participante";
@@ -41,8 +43,18 @@ export async function GET(req: Request, ctx: RouteContext) {
   if (!avaliacaoId) return NextResponse.json({ error: "Informe um card id numérico." }, { status: 400 });
 
   try {
+    // A trilha é nossa, não da API COPSOQ, então vem junto na mesma resposta em
+    // vez de custar uma segunda requisição — este GET já é feito exatamente
+    // quando o operador abre um participante.
     const participante = await getParticipante(avaliacaoId, participanteId);
-    return NextResponse.json(participante);
+    const ultimaModificacao = await selectUltimaModificacaoParticipante(participanteId).catch(
+      (error) => {
+        // Trilha indisponível não impede ver o participante.
+        console.error(`[participantes] falha ao ler auditoria participante=${participanteId}`, error);
+        return null;
+      },
+    );
+    return NextResponse.json({ participante, ultimaModificacao });
   } catch (error) {
     return participanteErrorResponse(error, "Falha ao consultar o participante.");
   }
@@ -72,7 +84,12 @@ export async function PATCH(req: Request, ctx: RouteContext) {
   if (limited) return limited;
 
   const participanteId = parseParticipanteId((await ctx.params).participanteId);
+  // A API externa edita por participante e não pede a avaliação, mas a trilha de
+  // auditoria precisa amarrar a alteração ao card da pesquisa — é por card que se
+  // pergunta "quem mexeu nisso". Daí o cardId ser exigido aqui, como no GET.
+  const avaliacaoId = parseAvaliacaoId(new URL(req.url).searchParams.get("cardId"));
   if (!participanteId) return NextResponse.json({ error: "Participante inválido." }, { status: 400 });
+  if (!avaliacaoId) return NextResponse.json({ error: "Informe um card id numérico." }, { status: 400 });
 
   const body = await readJsonBody<PatchBody>(req);
   if (!body) return NextResponse.json({ error: "Payload JSON inválido." }, { status: 400 });
@@ -92,6 +109,12 @@ export async function PATCH(req: Request, ctx: RouteContext) {
     console.log(
       `[participantes] editado por ${email} participante=${participanteId} campos=${Object.keys(payload).join(",")}`,
     );
+    await registrarAuditParticipante({
+      email,
+      cardId: avaliacaoId,
+      participanteId,
+      outcome: "participante_editado",
+    });
     return NextResponse.json(participante);
   } catch (error) {
     return participanteErrorResponse(error, "Falha ao salvar o participante.");

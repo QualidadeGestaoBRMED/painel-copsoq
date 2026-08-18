@@ -4,7 +4,9 @@ import { NextResponse } from "next/server";
 
 import { ParticipanteRemoteError } from "@/src/core/repositories/participante-remote.repository";
 import { isParticipanteId } from "@/src/core/services/participante-form.service";
+import { insertParticipanteAudit } from "@/src/data/reenvio-security.data";
 import { checkRateLimit } from "@/src/lib/rate-limit";
+import type { ParticipanteAuditOutcome } from "@/src/types/participante";
 
 // Peças comuns às rotas de participante: identificadores, rate limit espelhando
 // o limite da API externa (30 req/min por rota) e tradução de erro.
@@ -46,5 +48,28 @@ export async function readJsonBody<T>(req: Request): Promise<T | null> {
     return (await req.json()) as T;
   } catch {
     return null;
+  }
+}
+
+// Grava a alteração na trilha de auditoria SEM poder derrubar a resposta.
+//
+// Quando isto roda, a API externa já criou/editou/desativou o participante. Se o
+// insert falhasse e o erro subisse, o operador leria "falha ao salvar" para algo
+// que salvou, e tentaria de novo — duplicando cadastro. Perder uma linha de
+// auditoria é ruim; fazer o operador duplicar dado é pior. A falha vai para o log
+// do servidor, que é onde alguém consegue agir sobre ela.
+export async function registrarAuditParticipante(entry: {
+  email: string;
+  cardId: string;
+  participanteId: string;
+  outcome: ParticipanteAuditOutcome;
+}) {
+  try {
+    await insertParticipanteAudit(entry);
+  } catch (error) {
+    console.error(
+      `[participantes] falha ao gravar auditoria outcome=${entry.outcome} card=${entry.cardId} participante=${entry.participanteId}`,
+      error,
+    );
   }
 }

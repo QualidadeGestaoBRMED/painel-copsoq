@@ -19,6 +19,7 @@ import { Badge } from "@/src/components/ui/badge";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
+import { descreverUltimaModificacao } from "@/src/core/services/participante-audit.service";
 import {
   buildCreatePayload,
   buildPatchPayload,
@@ -40,6 +41,7 @@ import type {
   ParticipanteCanal,
   ParticipanteFieldError,
   ParticipanteListItem,
+  UltimaModificacaoParticipante,
 } from "@/src/types/participante";
 
 // CRUD de participantes de uma pesquisa COPSOQ, embutido na árvore da pesquisa
@@ -215,6 +217,7 @@ function ParticipanteForm({
   const [values, setValues] = useState<ParticipanteFormValues>(EMPTY_PARTICIPANTE_FORM);
   // Dados reais vindos do GET unitário — base do diff do PATCH.
   const [original, setOriginal] = useState<Participante | null>(null);
+  const [ultimaModificacao, setUltimaModificacao] = useState<UltimaModificacaoParticipante | null>(null);
   const [loading, setLoading] = useState(mode.kind !== "create");
   const [saving, setSaving] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -226,13 +229,14 @@ function ParticipanteForm({
     setLoading(true);
     // A listagem só traz máscara; sem o GET unitário o formulário abriria com
     // "j***@empresa.com" e salvaria isso como e-mail real.
-    callApi<Participante>(
+    callApi<{ participante: Participante; ultimaModificacao: UltimaModificacaoParticipante | null }>(
       `/api/participantes/${mode.item.id}?cardId=${encodeURIComponent(cardId)}`,
     ).then((result) => {
       if (cancelled) return;
       if (result.ok) {
-        setOriginal(result.data);
-        setValues(formValuesFromParticipante(result.data));
+        setOriginal(result.data.participante);
+        setValues(formValuesFromParticipante(result.data.participante));
+        setUltimaModificacao(result.data.ultimaModificacao);
       } else {
         setErro(result.error);
       }
@@ -260,6 +264,8 @@ function ParticipanteForm({
     () => (original ? buildPatchPayload(original, values).naoLimpaveis : []),
     [original, values],
   );
+
+  const descricaoUltimaModificacao = descreverUltimaModificacao(ultimaModificacao);
 
   // `readOnly` em vez de `disabled`: o operador precisa poder selecionar e
   // copiar CPF, e-mail e celular de quem já respondeu.
@@ -296,10 +302,12 @@ function ParticipanteForm({
               fieldErrors: [],
             };
           }
-          return callApi<Participante>(`/api/participantes/${original.id}`, {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          });
+          // cardId vai junto porque a trilha de auditoria amarra a alteração ao
+          // card da pesquisa; a API externa edita só por participante.
+          return callApi<Participante>(
+            `/api/participantes/${original.id}?cardId=${encodeURIComponent(cardId)}`,
+            { method: "PATCH", body: JSON.stringify(payload) },
+          );
         })()
       : await callApi<Participante>("/api/participantes", {
           method: "POST",
@@ -487,6 +495,15 @@ function ParticipanteForm({
             <Alert variant="destructive" className="mt-3">
               {erro}
             </Alert>
+          ) : null}
+
+          {/* Nada aparece para quem veio da importação em lote: sem registro na
+              trilha, uma linha "sem alterações" soaria como informação apurada
+              quando é só ausência de histórico. */}
+          {descricaoUltimaModificacao ? (
+            <p className="mt-3 text-[11px] text-muted-foreground">
+              Última modificação: {descricaoUltimaModificacao}.
+            </p>
           ) : null}
 
           <div className="mt-4 flex justify-end gap-2">
