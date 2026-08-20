@@ -61,7 +61,11 @@ Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20
 - **Lotação é obrigatória no cadastro.** GHE, setor e função são exigidos na criação (a API aceita vazio — a regra é do painel), com `*` no rótulo. Na edição não são cobrados: campo ausente no PATCH preserva o valor atual, então exigir os três reprovaria uma edição legítima de outro campo.
 - **Documento é obrigatório em qualquer pesquisa.** Regra do painel, mais estrita que a da API (que só cobra em campanha por CPF): vale na criação e na edição — sem documento preenchido não há como salvar. O campo é marcado com `*` e a validação bloqueia o envio; a modalidade da campanha não entra na conta.
 - **Bloqueio vira leitura, não porta fechada.** `responded: true` ou `active: false` impedem editar, mas não consultar: o botão da linha troca de "Editar" para "Ver" e abre o mesmo formulário em modo somente leitura (campos `readOnly` para dar para copiar CPF/contato, sem botão de salvar, com o motivo do bloqueio no topo). Continua exigindo allowlist, porque é o `GET` unitário que alimenta a tela.
-  Avaliação encerrada **não é detectável** pela API — nesse caso o `detail` do 409 é exibido como está.
+  Avaliação fora da coleta **não é detectável** antes de tentar: a API só recusa no 409. O `detail` dela cita o id do card
+  e o enum interno ("Avaliação 1323997823 não está em_andamento"), então esse caso é reescrito em
+  `parseParticipanteApiError` para "Esta pesquisa já seguiu para a próxima fase — não é mais possível incluir ou editar
+  participantes." Só `em_andamento` aceita escrita; `em_avaliacao`, `finalizado` e `arquivado` são fases posteriores e
+  `invalido` é card sem pesquisa válida — quando a API informa qual é o status atual, a fase é nomeada na mensagem.
 - **Não existe limpar campo.** O formulário avisa ao vivo quais campos esvaziados serão preservados, e um PATCH que só teria "limpezas" é recusado antes de sair.
 - **Modalidade da campanha não é exposta.** É inferida pelo `identifier_type` de quem já está cadastrado (pesquisa sem ninguém importado fica "desconhecida") e o `GET` da listagem ainda devolve o campo, mas **a tela não consome mais**: desde que o documento passou a ser obrigatório sempre, a modalidade deixou de mudar qualquer decisão da UI.
 - **Filtro e busca são do cliente.** A API não pagina nem filtra; a busca ignora acento/caixa e cobre nome, setor, função, GHE e os previews.

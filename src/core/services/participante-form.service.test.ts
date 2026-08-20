@@ -347,6 +347,30 @@ describe("parseParticipanteApiError", () => {
     );
   });
 
+  it("reescreve a recusa por status da avaliação (cita id do card e enum interno)", () => {
+    const parsed = parseParticipanteApiError(409, {
+      detail: "Avaliação 1323997823 não está em_andamento — não é possível atualizar participante.",
+    });
+    expect(parsed.message).toBe(
+      "Esta pesquisa já seguiu para a próxima fase — não é mais possível incluir ou editar participantes.",
+    );
+    expect(parsed.message).not.toContain("1323997823");
+    expect(parsed.message).not.toContain("em_andamento");
+  });
+
+  it("nomeia a fase quando a API informa o status atual", () => {
+    expect(
+      parseParticipanteApiError(409, {
+        detail: "Avaliação 1323997823 não está em_andamento (status atual: arquivado).",
+      }).message,
+    ).toBe("Esta pesquisa já está arquivada — não é mais possível incluir ou editar participantes.");
+    expect(
+      parseParticipanteApiError(409, {
+        detail: "Avaliação 1323997823 não está em_andamento (status atual: em_avaliacao).",
+      }).message,
+    ).toBe("Esta pesquisa já está em avaliação — não é mais possível incluir ou editar participantes.");
+  });
+
   it("não repassa o detail técnico de 404 (cita `avaliacoes`, lote e endpoint)", () => {
     const parsed = parseParticipanteApiError(404, {
       detail:

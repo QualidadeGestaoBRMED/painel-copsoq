@@ -382,6 +382,31 @@ function messageFromItem(item: RawValidationItem): string {
   return msg.replace(/^Value error,\s*/i, "") || "Valor inválido.";
 }
 
+// Status da avaliação na API COPSOQ: só `em_andamento` aceita escrita. Os
+// demais (`em_avaliacao`, `finalizado`, `arquivado`) são fases posteriores à
+// coleta e `invalido` é card sem pesquisa válida — para o painel dá no mesmo:
+// a pesquisa saiu da coleta e não aceita mais mudança de participante.
+const STATUS_AVALIACAO_LABEL: Record<string, string> = {
+  em_avaliacao: "em avaliação",
+  finalizado: "finalizada",
+  arquivado: "arquivada",
+  invalido: "inválida",
+};
+
+// A recusa por status chega como "Avaliação 1323997823 não está em_andamento —
+// não é possível atualizar participante": cita o id do card e o enum interno da
+// API, e nenhum dos dois é acionável por quem opera o painel. O status atual
+// costuma não vir na frase, então a mensagem genérica é a regra e a fase
+// nomeada é bônus de quando a API a informa.
+function traduzirStatusAvaliacao(detail: string): string | null {
+  if (!/não est[áa]\s+em[_\s]?andamento/i.test(detail)) return null;
+  const atual = Object.keys(STATUS_AVALIACAO_LABEL).find((status) =>
+    new RegExp(`\\b${status}\\b`, "i").test(detail),
+  );
+  const fase = atual ? `já está ${STATUS_AVALIACAO_LABEL[atual]}` : "já seguiu para a próxima fase";
+  return `Esta pesquisa ${fase} — não é mais possível incluir ou editar participantes.`;
+}
+
 export type ParticipanteApiError = {
   status: number;
   // Mensagem apresentável ao usuário (detail string, `mensagem` do 422 ou fallback).
@@ -408,11 +433,14 @@ export function parseParticipanteApiError(status: number, body: unknown): Partic
   // o schema da API — no 404 ela cita a tabela `avaliacoes`, "importe ao menos um
   // participante em lote" e "endpoint", que não significam nada para quem opera o
   // painel. Nesse status usamos texto nosso; nos outros a string da API ainda é a
-  // informação mais precisa que existe (ex.: o motivo exato de um 409).
+  // informação mais precisa que existe (ex.: o motivo exato de um 409), com uma
+  // exceção: a recusa por status da avaliação, reescrita acima.
+  const detailString = typeof detail === "string" ? detail : "";
   const mensagem =
     status === 404
       ? fallbackMessage(status, fieldErrors)
-      : (typeof detail === "string" && detail) ||
+      : traduzirStatusAvaliacao(detailString) ||
+        detailString ||
         (typeof payload.mensagem === "string" && payload.mensagem) ||
         fallbackMessage(status, fieldErrors);
 
