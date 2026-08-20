@@ -123,7 +123,11 @@ function ParticipanteRow({
           <span className="font-medium text-foreground">{item.name || "(sem nome)"}</span>
           {item.responded ? <Badge variant="default">respondeu</Badge> : null}
           {!item.active ? <Badge variant="muted">desativado</Badge> : null}
-          {item.identifier_type !== "dt" ? <Badge variant="outline">{item.identifier_type}</Badge> : null}
+          {/* A tag de identificação marca a exceção da linha, não a modalidade da
+              pesquisa: `dt` e `cpf` (inclusive em campanha cpf_gate) valem para
+              todo mundo daquela pesquisa, então a tag repetiria em cada linha
+              sem distinguir ninguém. Só passaporte diz algo sobre a pessoa. */}
+          {item.identifier_type === "passaporte" ? <Badge variant="outline">passaporte</Badge> : null}
         </div>
         <p className="mt-0.5 truncate text-muted-foreground">
           {contato || "sem contato"}

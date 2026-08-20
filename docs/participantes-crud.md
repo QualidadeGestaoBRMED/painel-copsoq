@@ -66,6 +66,9 @@ Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20
   `parseParticipanteApiError` para "Esta pesquisa já seguiu para a próxima fase — não é mais possível incluir ou editar
   participantes." Só `em_andamento` aceita escrita; `em_avaliacao`, `finalizado` e `arquivado` são fases posteriores e
   `invalido` é card sem pesquisa válida — quando a API informa qual é o status atual, a fase é nomeada na mensagem.
+- **Tag de identificação só para passaporte.** A listagem marcava com badge qualquer `identifier_type` diferente de `dt`,
+  o que punha um "cpf" em toda linha de campanha por CPF (`cpf_gate`) — modalidade da pesquisa, não característica da
+  pessoa. A tag ficou restrita a `passaporte`, que é a exceção real dentro da lista.
 - **Não existe limpar campo.** O formulário avisa ao vivo quais campos esvaziados serão preservados, e um PATCH que só teria "limpezas" é recusado antes de sair.
 - **Modalidade da campanha não é exposta.** É inferida pelo `identifier_type` de quem já está cadastrado (pesquisa sem ninguém importado fica "desconhecida") e o `GET` da listagem ainda devolve o campo, mas **a tela não consome mais**: desde que o documento passou a ser obrigatório sempre, a modalidade deixou de mudar qualquer decisão da UI.
 - **Filtro e busca são do cliente.** A API não pagina nem filtra; a busca ignora acento/caixa e cobre nome, setor, função, GHE e os previews.
