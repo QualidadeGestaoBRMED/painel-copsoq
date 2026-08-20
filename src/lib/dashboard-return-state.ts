@@ -1,7 +1,7 @@
 import type { DashboardKpiPage } from "@/src/components/dashboard/dashboard-big-numbers";
 
 // Estado de tela do dashboard guardado no caminho de saída para uma rota
-// interna (hoje, /participantes). Navegar desmonta a página e o React perde
+// interna (/participantes e /reenvio). Navegar desmonta a página e o React perde
 // filtros e modal aberto; sem isto o "voltar" cai num painel recém-bootado.
 //
 // sessionStorage em vez de URL: são sete campos de UI que não fazem sentido em

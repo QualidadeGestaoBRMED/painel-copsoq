@@ -720,7 +720,7 @@ export default function Home() {
         flowTree={selectedFlowTree}
         jornadaStatus={selectedGlobalStatus}
         pesquisaItems={pesquisaSnapshotFiltrado?.items ?? pesquisaSnapshot?.items ?? []}
-        onLeaveToParticipantes={() =>
+        onLeaveToPesquisaRoute={() =>
           saveDashboardReturnState({
             cardId: selected?.id ?? null,
             kpiPage,

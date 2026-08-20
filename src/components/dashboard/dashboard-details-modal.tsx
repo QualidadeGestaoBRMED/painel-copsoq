@@ -37,8 +37,8 @@ type Props = {
   flowTree: Nr1FlowTree | null;
   jornadaStatus?: JornadaStatusSummary | null;
   pesquisaItems?: PesquisaSnapshotItem[];
-  /** Chamado antes de sair para /participantes: a página salva o que restaurar. */
-  onLeaveToParticipantes?: () => void;
+  /** Chamado antes de sair para /participantes ou /reenvio: a página salva o que restaurar. */
+  onLeaveToPesquisaRoute?: () => void;
 };
 
 type JornadaStatusSummary = {
@@ -175,11 +175,11 @@ function CopsoqSteps({ stages }: { stages: Nr1FlowStage[] }) {
 function StageTimeline({
   demand,
   blocked,
-  onLeaveToParticipantes,
+  onLeaveToPesquisaRoute,
 }: {
   demand: Nr1FlowDemand;
   blocked: boolean;
-  onLeaveToParticipantes?: () => void;
+  onLeaveToPesquisaRoute?: () => void;
 }) {
   const copsoqCardId = demand.copsoqCardIds[0] ?? null;
   const copsoqActive = demand.copsoqStages.some((stage) => stage.status === "current");
@@ -215,12 +215,18 @@ function StageTimeline({
               </span>
               {isPesquisa && copsoqCardId ? <IdLink label="Pesquisa" id={copsoqCardId} /> : null}
               {stageBlocked ? <span className="text-xs font-medium text-destructive">bloqueado</span> : null}
+              {/* Reenvio e participantes ficam na mesma aba: as duas rotas são
+                  continuação do que o operador está fazendo aqui, e o "Voltar"
+                  de lá recompõe este modal a partir do snapshot que o clique
+                  grava. Ctrl/cmd+clique ainda abre em nova aba, e nesse caso o
+                  snapshot salvo é só descartado no próximo retorno. */}
               {isPesquisa && copsoqCardId ? (
                 <Link
                   href={`/reenvio?cardId=${copsoqCardId}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onLeaveToPesquisaRoute?.();
+                  }}
                   title="Abrir reenvio desta pesquisa"
                   className="inline-flex items-center gap-1 rounded-md border border-primary px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 >
@@ -231,13 +237,9 @@ function StageTimeline({
               {isPesquisa && copsoqCardId ? (
                 <Link
                   href={`/participantes?cardId=${copsoqCardId}`}
-                  // Mesma aba: a rota de participantes é continuação do que o
-                  // operador está fazendo aqui, e o "Voltar" de lá recompõe
-                  // este modal. Ctrl/cmd+clique ainda abre em nova aba, e nesse
-                  // caso o snapshot salvo é só descartado no próximo retorno.
                   onClick={(e) => {
                     e.stopPropagation();
-                    onLeaveToParticipantes?.();
+                    onLeaveToPesquisaRoute?.();
                   }}
                   title="Abrir participantes desta pesquisa"
                   className="inline-flex items-center gap-1 rounded-md border border-primary px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
@@ -281,7 +283,7 @@ export function DashboardDetailsModal({
   flowTree,
   jornadaStatus,
   pesquisaItems = [],
-  onLeaveToParticipantes,
+  onLeaveToPesquisaRoute,
 }: Props) {
   const quorum = selected ? quorumProgress(selected) : { value: 0, label: "-" };
   const quorumDataByCopsoqId = useMemo(() => {
@@ -432,7 +434,7 @@ export function DashboardDetailsModal({
                           <StageTimeline
                             demand={demand}
                             blocked={blocked}
-                            onLeaveToParticipantes={onLeaveToParticipantes}
+                            onLeaveToPesquisaRoute={onLeaveToPesquisaRoute}
                           />
                           {quorumCardId ? (
                             <QuorumLivePanel cardId={quorumCardId} initialData={demandQuorumEntry?.data ?? null} />
