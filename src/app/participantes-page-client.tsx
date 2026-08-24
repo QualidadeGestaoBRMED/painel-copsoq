@@ -34,7 +34,10 @@ export default function ParticipantesPageClient({ initialCardId }: { initialCard
   return (
     <main className="min-h-screen bg-background">
       <div className="container py-6 sm:py-8">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        {/* Mais largo que o padrão de página do painel: a linha do participante
+            carrega nome, tags, contato, lotação e três ações, e o zoom de 125% do
+            painel come parte da largura útil — em 3xl o contato saía com "…". */}
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
           <header className="rounded-lg border border-border bg-card p-4 shadow-sm sm:px-6">
             <div className="flex items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-4">

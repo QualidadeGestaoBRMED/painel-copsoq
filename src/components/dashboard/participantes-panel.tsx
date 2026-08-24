@@ -1097,7 +1097,11 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   );
 
   return (
-    <div className={cn("rounded-md border border-border bg-card", !alwaysOpen && "mt-3")}>
+    // `zoom` só neste painel (e nos modais, que nascem dentro dele): a lista foi
+    // desenhada em text-xs/11px e fica pequena demais para trabalhar. Escala junto
+    // o que está cravado em px, que um `font-size` não pegaria, e o layout reflui
+    // — diferente de `transform: scale`, que borraria o texto.
+    <div className={cn("rounded-md border border-border bg-card [zoom:1.25]", !alwaysOpen && "mt-3")}>
       {alwaysOpen ? (
         <div className="flex w-full items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {cabecalho}
