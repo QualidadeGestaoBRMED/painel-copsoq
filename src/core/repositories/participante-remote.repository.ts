@@ -4,7 +4,9 @@ import { copsoqApiBaseUrl, copsoqApiKey } from "@/src/core/constants/copsoq-api.
 import { parseParticipanteApiError, type ParticipanteApiError } from "@/src/core/services/participante-form.service";
 import type {
   Participante,
+  ParticipanteCanal,
   ParticipanteDesativacao,
+  ParticipanteEnvioResultado,
   ParticipanteInput,
   ParticipanteListItem,
 } from "@/src/types/participante";
@@ -16,6 +18,12 @@ import type {
 //   POST  /api/v2/participante/{avaliacao_id}                    participants:create
 //   PATCH /api/v2/participante/{participante_id}                 participants:update
 //   POST  /api/v2/participante/{participante_id}/desativar       participants:delete
+//   POST  /api/v2/participante/{participante_id}/enviar          participants:send  ← provisório
+//
+// O envio por participante ainda não tem contrato publicado: rota, escopo e corpo
+// abaixo são a forma esperada (irmã de `/desativar`, canais no corpo). Quando o
+// contrato sair, só `enviarConvite` muda — a rota BFF, a tela e o modal não sabem
+// o caminho nem o formato.
 //
 // `avaliacao_id` é o card da PESQUISA COPSOQ — o mesmo id usado no quórum e no
 // reenvio. Os escopos são isolados: a chave configurada aqui precisa dos
@@ -118,6 +126,18 @@ export async function createParticipante(avaliacaoId: string, body: Participante
 export async function updateParticipante(participanteId: string, body: ParticipanteInput): Promise<Participante> {
   const payload = await callParticipanteApi({ method: "PATCH", path: `/participante/${participanteId}`, body });
   return payload as Participante;
+}
+
+export async function enviarConvite(
+  participanteId: string,
+  channels: ParticipanteCanal[],
+): Promise<ParticipanteEnvioResultado> {
+  const payload = await callParticipanteApi({
+    method: "POST",
+    path: `/participante/${participanteId}/enviar`,
+    body: { channels },
+  });
+  return (payload ?? {}) as ParticipanteEnvioResultado;
 }
 
 export async function desativarParticipante(participanteId: string): Promise<ParticipanteDesativacao> {

@@ -12,6 +12,7 @@ import {
   Plus,
   QrCode,
   Search,
+  Send,
   Trash2,
   TriangleAlert,
   Users,
@@ -28,14 +29,17 @@ import { descreverUltimaModificacao } from "@/src/core/services/participante-aud
 import {
   buildCreatePayload,
   buildPatchPayload,
+  canaisDisponiveis,
+  contagemEnvios,
   EMPTY_PARTICIPANTE_FORM,
   filterParticipantes,
   formatDocumento,
   formatTelefone,
-  contagemEnvios,
   formValuesFromParticipante,
   envioConhecido,
   motivoBloqueioEdicao,
+  motivoBloqueioEnvio,
+  PARTICIPANTE_CANAIS,
   resumoParticipantes,
   validateParticipanteForm,
   type ParticipanteFiltro,
@@ -45,6 +49,7 @@ import {
 import { cn } from "@/src/lib/utils";
 import type {
   Participante,
+  ParticipanteCanal,
   ParticipanteFieldError,
   ParticipanteListItem,
   UltimaModificacaoParticipante,
@@ -58,9 +63,11 @@ import type {
 //  1. A listagem vem inteira e mascarada (sem paginação/busca na API) → filtro,
 //     busca e paginação são feitos aqui; editar exige um GET unitário para ter os
 //     dados reais.
-//  2. Cadastrar não convida → dito na cara do operador, não escondido.
-//  3. Desativar não é exposto por decisão de produto (a rota BFF existe, mas
-//     nenhum caminho da UI chega nela) — não há reativar do outro lado.
+//  2. Cadastrar não convida: convidar é ação própria ("Enviar"), por participante e
+//     com o canal escolhido a dedo. Logo após cadastrar, a tela oferece o envio —
+//     é o momento em que o operador está pensando naquela pessoa.
+//  3. Excluir é a desativação da API: definitiva (não há reativar do outro lado) e
+//     a pessoa desaparece da listagem, então a confirmação é explícita.
 
 type FetchResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string; fieldErrors: ParticipanteFieldError[] };
 
@@ -119,14 +126,22 @@ function ParticipanteRow({
   item,
   podeGerenciar,
   onOpen,
+  onEnviar,
   busy,
 }: {
   item: ParticipanteListItem;
   podeGerenciar: boolean;
   onOpen: (kind: "edit" | "view") => void;
+  onEnviar: () => void;
   busy: boolean;
 }) {
   const bloqueioEdicao = motivoBloqueioEdicao(item);
+  const bloqueioEnvio = motivoBloqueioEnvio(item);
+  const envios = contagemEnvios(item);
+  const jaEnviou = (envios ?? 0) > 0;
+  const tituloEnvio = jaEnviou
+    ? `Reenviar convite (${envios} ${envios === 1 ? "envio" : "envios"} até agora)`
+    : "Enviar convite";
   const contato = [item.email_preview, item.phone_preview].filter(Boolean).join(" · ");
   const lotacao = [
     item.ghe === null || item.ghe === undefined ? null : `GHE ${item.ghe}`,
@@ -156,30 +171,73 @@ function ParticipanteRow({
         {lotacao ? <p className="truncate text-muted-foreground">{lotacao}</p> : null}
       </div>
       {podeGerenciar ? (
-        <div className="flex shrink-0 items-center gap-1">
-          {/* Quem já respondeu (ou está desativado) não pode ser editado, mas os
-              dados reais continuam consultáveis: o botão só troca de modo. */}
-          <button
-            type="button"
+        <div className="flex shrink-0 flex-wrap items-center gap-1">
+          {/* Quem já respondeu não pode ser editado, mas os dados reais continuam
+              consultáveis: o botão só troca de modo. */}
+          <BotaoAcao
             onClick={() => onOpen(bloqueioEdicao ? "view" : "edit")}
             disabled={busy}
             title={bloqueioEdicao ? `${bloqueioEdicao} Você ainda pode ver os dados.` : "Editar participante"}
-            className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            Icone={bloqueioEdicao ? Eye : Pencil}
           >
-            {bloqueioEdicao ? <Eye className="h-3 w-3" /> : <Pencil className="h-3 w-3" />}
             {bloqueioEdicao ? "Ver" : "Editar"}
-          </button>
+          </BotaoAcao>
+
+          {/* Quem respondeu não tem envio: não é que esteja bloqueado, é que não
+              existe mais para essa pessoa — a linha fica só com "Ver". Excluir não
+              mora aqui: é destrutivo e vive dentro do modal de edição, longe do
+              clique de passagem. */}
+          {item.responded ? null : (
+            <BotaoAcao
+              onClick={onEnviar}
+              disabled={busy || Boolean(bloqueioEnvio)}
+              title={bloqueioEnvio ?? tituloEnvio}
+              Icone={Send}
+            >
+              {jaEnviou ? "Reenviar" : "Enviar"}
+            </BotaoAcao>
+          )}
         </div>
       ) : null}
     </li>
   );
 }
 
-// Canal não é mais escolha do operador: é consequência do campo preenchido —
-// e-mail e celular seguem o contato (`canaisDeContato` monta o payload com a
-// mesma regra). O QR Code segue o documento: quem se identifica na entrada é
-// quem consegue usar o código. Ele não é canal para a API (não existe no enum do
-// contrato) e não entra no payload.
+// Ações da linha: largura mínima igual para a coluna não ficar serrilhada entre
+// linhas que mostram "Ver" e linhas que mostram "Editar".
+function BotaoAcao({
+  onClick,
+  disabled,
+  title,
+  Icone,
+  children,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  title?: string;
+  Icone: LucideIcon;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={title}
+      className="inline-flex min-w-[5.25rem] items-center justify-center gap-1 rounded-md border border-border px-2 py-1 font-medium text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 enabled:hover:bg-accent enabled:hover:text-accent-foreground"
+    >
+      <Icone className="h-3 w-3" />
+      {children}
+    </button>
+  );
+}
+
+const ROTULO_CANAL: Record<ParticipanteCanal, string> = { email: "e-mail", whatsapp: "WhatsApp" };
+
+// O canal é "WhatsApp", mas o que falta no cadastro é o "celular" — dizer o nome do
+// campo é o que diz ao operador o que ele tem que ir preencher.
+const ROTULO_CONTATO: Record<ParticipanteCanal, string> = { email: "e-mail", whatsapp: "celular" };
+
 // Canal não é mais escolha do operador: é consequência do campo preenchido —
 // e-mail e celular seguem o contato (`canaisDeContato` monta o payload com a
 // mesma regra). O QR Code segue o documento: quem se identifica na entrada é
@@ -302,7 +360,7 @@ function ParticipanteForm({
   cardId: string;
   mode: FormMode;
   onClose: () => void;
-  onSaved: (mensagem: string) => void;
+  onSaved: (mensagem: string, criado?: Participante) => void;
   // Só na edição: excluir de dentro do formulário, onde o operador já está olhando
   // os dados da pessoa. Ausente no cadastro e no modo leitura.
   onExcluir?: () => void;
@@ -420,13 +478,12 @@ function ParticipanteForm({
     // sai certo mesmo quando foi o próprio nome que acabou de mudar.
     const nomeSalvo = String(result.data.name ?? "").trim();
     const acao = editing ? "atualizado com sucesso" : "cadastrado";
-    // "Nenhum convite foi disparado" fica só no cadastro, e continua explícito:
-    // criar não convida, e o operador não pode descobrir isso por omissão.
-    const aviso = editing ? "" : " Nenhum convite foi disparado.";
+    // O participante criado sobe junto: quem cadastrou é quem sabe se aquela pessoa
+    // precisa de convite agora, e a tela pergunta em seguida em vez de avisar que
+    // nada foi disparado.
     onSaved(
-      nomeSalvo
-        ? `Participante ${nomeSalvo} ${acao}.${aviso}`
-        : `Participante ${acao}.${aviso}`,
+      nomeSalvo ? `Participante ${nomeSalvo} ${acao}.` : `Participante ${acao}.`,
+      editing ? undefined : result.data,
     );
   };
 
@@ -453,16 +510,6 @@ function ParticipanteForm({
         </p>
       ) : (
         <>
-          {creating ? (
-            <Alert variant="warning" className="mt-4">
-              <AlertTitle className="text-xs">Cadastrar não convida</AlertTitle>
-              <AlertDescription>
-                O cadastro não dispara e-mail nem WhatsApp. O participante acessa pelo link genérico divulgado ou
-                recebe o link em um reenvio.
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
           {mode.kind === "view" ? (
             <Alert className="mt-4">
               <AlertTitle className="text-xs">Somente leitura</AlertTitle>
@@ -649,6 +696,209 @@ function ParticipanteForm({
   );
 }
 
+// Envio por participante, com o canal escolhido a dedo: quem não lê e-mail
+// recebe só WhatsApp, e vice-versa. Duas etapas de propósito — escolher canal e
+// confirmar o disparo são decisões diferentes, e disparo não tem desfazer.
+// Quem o envio precisa conhecer. Não é o item da listagem de propósito: o
+// participante recém-cadastrado também é destinatário válido, e ele vem do POST
+// (contato real, sem máscara) em vez da listagem mascarada.
+type DestinatarioEnvio = {
+  id: string;
+  name: string | null;
+  email_preview: string | null;
+  phone_preview: string | null;
+  invites_sent?: number | null;
+};
+
+// Do POST de criação para o envio: o contato real faz o papel do preview, e envio
+// zerado é fato — cadastrar não dispara nada.
+function destinatarioDoCriado(criado: Participante): DestinatarioEnvio {
+  return {
+    id: criado.id,
+    name: criado.name,
+    email_preview: criado.email,
+    phone_preview: criado.phone,
+    invites_sent: 0,
+  };
+}
+
+function EnvioModal({
+  cardId,
+  item,
+  onClose,
+  onEnviado,
+}: {
+  cardId: string;
+  item: DestinatarioEnvio;
+  onClose: () => void;
+  onEnviado: (mensagem: string) => void;
+}) {
+  const disponiveis = canaisDisponiveis(item);
+  // Todos os canais disponíveis marcados: é o caso mais comum, e desmarcar é
+  // mais rápido do que procurar o que marcar.
+  const [canais, setCanais] = useState<ParticipanteCanal[]>(disponiveis);
+  const [confirmando, setConfirmando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const envios = contagemEnvios(item);
+  const nome = item.name?.trim() || "este participante";
+  const escolhidos = disponiveis.filter((canal) => canais.includes(canal));
+  const descricaoCanais = escolhidos.map((canal) => ROTULO_CANAL[canal]).join(" e ");
+  // Diz em palavras o que as caixas marcadas significam: quem desmarcou um canal
+  // sem perceber lê aqui que o outro não vai receber nada. Canal que nem chegou a
+  // ser opção entra na mesma frase, com o motivo — a caixa ausente não se explica.
+  const rotulos = escolhidos.map((canal) => ROTULO_CANAL[canal]);
+  const semContato = PARTICIPANTE_CANAIS.filter((canal) => !disponiveis.includes(canal)).map(
+    (canal) => ROTULO_CONTATO[canal],
+  );
+  const motivoDaFalta = semContato.length ? ` — não há ${semContato.join(" nem ")} cadastrado` : "";
+  const efeitoDaEscolha = !rotulos.length
+    ? "Marque pelo menos um canal para enviar."
+    : rotulos.length === 1
+      ? `Desse modo você enviará somente por ${rotulos[0]}${motivoDaFalta}.`
+      : `Desse modo você enviará tanto por ${rotulos.slice(0, -1).join(", ")} quanto por ${rotulos.at(-1)}.`;
+
+  const toggle = (canal: ParticipanteCanal) =>
+    setCanais((atual) => (atual.includes(canal) ? atual.filter((item) => item !== canal) : [...atual, canal]));
+
+  const enviar = async () => {
+    setErro(null);
+    setEnviando(true);
+    const result = await callApi<{ invites_sent?: number | null }>(
+      `/api/participantes/${item.id}/enviar`,
+      { method: "POST", body: JSON.stringify({ cardId, channels: escolhidos }) },
+    );
+    setEnviando(false);
+    if (!result.ok) {
+      setErro(result.error);
+      setConfirmando(false);
+      return;
+    }
+    onEnviado(`Convite enviado para ${nome} por ${descricaoCanais}.`);
+  };
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h4 className="text-base font-semibold">{envios ? "Reenviar convite" : "Enviar convite"}</h4>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {item.name || item.id} · pesquisa {cardId}
+          </p>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar envio">
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+
+      {envios ? (
+        <p className="mt-3 text-xs text-muted-foreground">
+          {envios === 1 ? "1 envio já foi feito" : `${envios} envios já foram feitos`} para esta pessoa.
+        </p>
+      ) : null}
+
+      {confirmando ? (
+        <Alert variant="warning" className="mt-4">
+          <AlertTitle className="text-xs">Confirmar envio</AlertTitle>
+          <AlertDescription>
+            O convite será disparado agora para {nome} por {descricaoCanais}. Não há como desfazer um envio.
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <div className="mt-4">
+          <Label>Canais do envio</Label>
+          <div className="mt-1.5 flex flex-wrap gap-4">
+            {disponiveis.map((canal) => (
+              <label key={canal} className="inline-flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={canais.includes(canal)}
+                  onChange={() => toggle(canal)}
+                  className="h-4 w-4 rounded border-input text-primary focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                {canal === "email" ? "E-mail" : "WhatsApp"}
+                <span className="text-[11px] text-muted-foreground">
+                  {canal === "email" ? item.email_preview : item.phone_preview}
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className={cn("mt-2.5 text-xs", rotulos.length ? "text-foreground" : "text-muted-foreground")}>
+            {efeitoDaEscolha}
+          </p>
+        </div>
+      )}
+
+      {erro ? (
+        <Alert variant="destructive" className="mt-3">
+          {erro}
+        </Alert>
+      ) : null}
+
+      <div className="mt-4 flex justify-end gap-2">
+        {confirmando ? (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setConfirmando(false)} disabled={enviando}>
+              Voltar
+            </Button>
+            <Button size="sm" onClick={() => void enviar()} disabled={enviando}>
+              {enviando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+              Confirmar envio
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button size="sm" onClick={() => setConfirmando(true)} disabled={!escolhidos.length}>
+              <Send className="h-3.5 w-3.5" />
+              {envios ? "Reenviar" : "Enviar"}
+            </Button>
+          </>
+        )}
+      </div>
+    </Overlay>
+  );
+}
+
+// Perguntado logo após o cadastro: é onde o operador ainda tem a pessoa em mente.
+// Recusar é o caminho seguro (nada é disparado), então "Agora não" é o botão neutro.
+function ConviteAposCadastroModal({
+  destinatario,
+  onDispensar,
+  onEnviar,
+}: {
+  destinatario: DestinatarioEnvio;
+  onDispensar: () => void;
+  onEnviar: () => void;
+}) {
+  const nome = destinatario.name?.trim() || "o participante";
+  const semCanal = !canaisDisponiveis(destinatario).length;
+
+  return (
+    <Overlay onClose={onDispensar}>
+      <h4 className="text-base font-semibold">Enviar o convite agora?</h4>
+      <p className="mt-2 text-sm text-muted-foreground">
+        {semCanal
+          ? `${nome} foi cadastrado sem e-mail e sem celular, então não há canal para enviar o convite.`
+          : `${nome} foi cadastrado. O convite só sai se você mandar — nada foi disparado ainda.`}
+      </p>
+
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onDispensar}>
+          Agora não
+        </Button>
+        <Button size="sm" onClick={onEnviar} disabled={semCanal}>
+          <Send className="h-3.5 w-3.5" />
+          Enviar convite
+        </Button>
+      </div>
+    </Overlay>
+  );
+}
+
 // Exclusão é a desativação da API: a pessoa sai da campanha, do quórum e da
 // listagem do painel. Não existe endpoint de reativar, então a confirmação diz
 // isso em vez de sugerir que dá para voltar atrás.
@@ -762,7 +1012,13 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   const [filtro, setFiltro] = useState<ParticipanteFiltro>(FILTRO_PADRAO);
   const [envio, setEnvio] = useState<ParticipanteFiltroEnvio>(FILTRO_ENVIO_PADRAO);
   const [form, setForm] = useState<FormMode | null>(null);
-  const [acao, setAcao] = useState<{ kind: "excluir"; item: ParticipanteListItem } | null>(null);
+  const [acao, setAcao] = useState<
+    | { kind: "enviar"; item: DestinatarioEnvio }
+    | { kind: "excluir"; item: ParticipanteListItem }
+    | null
+  >(null);
+  // Cadastro concluído esperando a decisão de enviar ou não.
+  const [convitePendente, setConvitePendente] = useState<DestinatarioEnvio | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]!);
 
@@ -986,6 +1242,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                       podeGerenciar={podeGerenciar}
                       busy={loading}
                       onOpen={(kind) => setForm(kind === "edit" ? { kind: "edit", item } : { kind: "view", item })}
+                      onEnviar={() => setAcao({ kind: "enviar", item })}
                     />
                   ))}
                 </ul>
@@ -1054,6 +1311,31 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
         </div>
       ) : null}
 
+      {convitePendente ? (
+        <ConviteAposCadastroModal
+          destinatario={convitePendente}
+          onDispensar={() => setConvitePendente(null)}
+          onEnviar={() => {
+            setAcao({ kind: "enviar", item: convitePendente });
+            setConvitePendente(null);
+          }}
+        />
+      ) : null}
+
+      {acao?.kind === "enviar" ? (
+        <EnvioModal
+          cardId={cardId}
+          item={acao.item}
+          onClose={() => setAcao(null)}
+          onEnviado={(mensagem) => {
+            setAcao(null);
+            mostrarAviso(mensagem);
+            // Recarrega para a contagem de envios (e o rótulo do botão) virem da API.
+            void carregar();
+          }}
+        />
+      ) : null}
+
       {acao?.kind === "excluir" ? (
         <ExclusaoModal
           item={acao.item}
@@ -1082,10 +1364,11 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                 }
               : undefined
           }
-          onSaved={(mensagem) => {
+          onSaved={(mensagem, criado) => {
             setForm(null);
             mostrarAviso(mensagem);
             void carregar();
+            if (criado) setConvitePendente(destinatarioDoCriado(criado));
           }}
         />
       ) : null}

@@ -4,15 +4,17 @@ import {
   buildCreatePayload,
   buildPatchPayload,
   canaisDeContato,
-  contagemEnvios,
   envioConhecido,
   filterParticipantes,
   formatDocumento,
   formatTelefone,
   formValuesFromParticipante,
   inferModalidade,
-  motivoBloqueioExclusao,
+  canaisDisponiveis,
+  contagemEnvios,
   motivoBloqueioEdicao,
+  motivoBloqueioEnvio,
+  motivoBloqueioExclusao,
   normalizePhone,
   parseParticipanteApiError,
   recebeuConvite,
@@ -415,6 +417,22 @@ describe("regras de bloqueio", () => {
     expect(motivoBloqueioExclusao(listItem({ responded: true }))).toContain("respondeu");
     expect(motivoBloqueioExclusao(listItem({ active: false }))).toContain("excluído");
     expect(motivoBloqueioExclusao(listItem())).toBeNull();
+  });
+
+  it("bloqueia envio sem canal, para quem respondeu e para quem foi excluído", () => {
+    expect(motivoBloqueioEnvio(listItem({ responded: true }))).toContain("respondeu");
+    expect(motivoBloqueioEnvio(listItem({ active: false }))).toContain("excluído");
+    // Sem preview de contato não há para onde mandar.
+    expect(
+      motivoBloqueioEnvio(listItem({ email_preview: null, phone_preview: null })),
+    ).toContain("Sem e-mail e sem celular");
+    expect(motivoBloqueioEnvio(listItem())).toBeNull();
+  });
+
+  it("oferece só os canais com contato cadastrado", () => {
+    expect(canaisDisponiveis(listItem())).toEqual(["email", "whatsapp"]);
+    expect(canaisDisponiveis(listItem({ phone_preview: null }))).toEqual(["email"]);
+    expect(canaisDisponiveis(listItem({ email_preview: "  " }))).toEqual(["whatsapp"]);
   });
 });
 

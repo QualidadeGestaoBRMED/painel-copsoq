@@ -490,6 +490,24 @@ export function motivoBloqueioExclusao(item: ParticipanteListItem): string | nul
   return null;
 }
 
+// Canal disponível é canal com contato: a listagem vem mascarada, mas o preview
+// existir já diz que o dado está lá. Base do que o modal de envio oferece.
+// Tipado pela forma, não pelo item da listagem: serve também para o participante
+// que acabou de ser cadastrado, que ainda não passou pela listagem mascarada.
+export function canaisDisponiveis(item: { email_preview: string | null; phone_preview: string | null }): ParticipanteCanal[] {
+  const canais: ParticipanteCanal[] = [];
+  if (trimmed(item.email_preview ?? "")) canais.push("email");
+  if (trimmed(item.phone_preview ?? "")) canais.push("whatsapp");
+  return canais;
+}
+
+export function motivoBloqueioEnvio(item: ParticipanteListItem): string | null {
+  if (item.responded) return "Já respondeu a pesquisa — não há convite para enviar.";
+  if (!item.active) return "Participante excluído — não recebe mais disparo.";
+  if (!canaisDisponiveis(item).length) return "Sem e-mail e sem celular — não há canal para enviar.";
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Filtro/ordenação: a listagem vem inteira, sem paginação nem busca — é
 // responsabilidade do cliente.

@@ -20,6 +20,7 @@ const ROTULO_ACAO: Record<ParticipanteAuditOutcome, string> = {
   participante_criado: "adicionado",
   participante_editado: "editado",
   participante_desativado: "excluído",
+  participante_convite_enviado: "convite enviado",
 };
 
 export function rotuloAcaoAudit(outcome: ParticipanteAuditOutcome): string {

@@ -55,6 +55,12 @@ export type ParticipanteInput = {
   channels?: ParticipanteCanal[];
 };
 
+// Envio de convite por participante. O contrato ainda não saiu: mandamos os
+// canais escolhidos e só lemos de volta o contador, que é o que a tela usa.
+export type ParticipanteEnvioResultado = {
+  invites_sent?: number | null;
+};
+
 export type ParticipanteDesativacao = {
   id: string;
   avaliacao_id: number;
@@ -78,10 +84,13 @@ export type ParticipanteModalidade = "dt" | "cpf" | "desconhecida";
 // Trilha de auditoria do cadastro (persistida em `reenvio_audit`). Fica aqui, e
 // não no módulo de dados, porque a formatação para a tela roda no client e não
 // pode importar de `data/`, que é server-only.
+// `participante_desativado` é o nome do endpoint da API e da coluna já gravada;
+// para o operador isso se chama exclusão, e é o rótulo que a tela mostra.
 export type ParticipanteAuditOutcome =
   | "participante_criado"
   | "participante_editado"
-  | "participante_desativado";
+  | "participante_desativado"
+  | "participante_convite_enviado";
 
 export type UltimaModificacaoParticipante = {
   email: string;
