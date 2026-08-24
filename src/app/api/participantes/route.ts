@@ -4,7 +4,12 @@ import {
   createParticipante,
   listParticipantes,
 } from "@/src/core/repositories/participante-remote.repository";
-import { inferModalidade, validateParticipanteForm } from "@/src/core/services/participante-form.service";
+import {
+  canaisDeContato,
+  EMPTY_PARTICIPANTE_FORM,
+  inferModalidade,
+  validateParticipanteForm,
+} from "@/src/core/services/participante-form.service";
 import { withAuthenticatedRoute } from "@/src/lib/api-route";
 import { isNr1Operator } from "@/src/lib/nr1-access";
 import {
@@ -14,7 +19,7 @@ import {
   registrarAuditParticipante,
   readJsonBody,
 } from "@/src/lib/participantes-route";
-import type { ParticipanteCanal, ParticipanteInput } from "@/src/types/participante";
+import type { ParticipanteInput } from "@/src/types/participante";
 
 // BFF do CRUD de participantes: a chave da API COPSOQ nunca sai do servidor.
 // `cardId` aqui é o card da pesquisa COPSOQ (= avaliacao_id da API).
@@ -54,7 +59,6 @@ type CreateBody = {
   ghe?: number | string;
   sector?: string;
   role?: string;
-  channels?: ParticipanteCanal[];
 };
 
 // Criar não convida: só cadastra, sem disparar e-mail nem WhatsApp.
@@ -86,7 +90,6 @@ export const POST = withAuthenticatedRoute(async (req, { email }) => {
       ghe: payload.ghe === undefined ? "" : String(payload.ghe),
       sector: payload.sector ?? "",
       role: payload.role ?? "",
-      channels: payload.channels ?? [],
     },
     { mode: "create" },
   );
@@ -116,9 +119,13 @@ function sanitizeInput(body: CreateBody): ParticipanteInput {
     return trimmedValue || undefined;
   };
   const ghe = String(body.ghe ?? "").trim();
-  const channels = Array.isArray(body.channels)
-    ? body.channels.filter((canal): canal is ParticipanteCanal => canal === "email" || canal === "whatsapp")
-    : undefined;
+  // `channels` do body é ignorado: canal é consequência do contato, e derivar aqui
+  // com a mesma regra da tela impede que um cliente grave canal sem o contato dele.
+  const channels = canaisDeContato({
+    ...EMPTY_PARTICIPANTE_FORM,
+    email: String(body.email ?? ""),
+    phone: String(body.phone ?? ""),
+  });
 
   return {
     name: text(body.name),
@@ -128,6 +135,6 @@ function sanitizeInput(body: CreateBody): ParticipanteInput {
     ghe: /^\d+$/.test(ghe) ? Number(ghe) : undefined,
     sector: text(body.sector),
     role: text(body.role),
-    channels: channels?.length ? channels : undefined,
+    channels: channels.length ? channels : undefined,
   };
 }

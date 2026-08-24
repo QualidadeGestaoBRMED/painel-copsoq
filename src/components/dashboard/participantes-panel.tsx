@@ -6,12 +6,16 @@ import {
   ChevronDown,
   Eye,
   Loader2,
+  Mail,
+  MessageCircle,
   Pencil,
   Plus,
+  QrCode,
   Search,
   TriangleAlert,
   Users,
   X,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
@@ -29,7 +33,6 @@ import {
   formatTelefone,
   formValuesFromParticipante,
   motivoBloqueioEdicao,
-  PARTICIPANTE_CANAIS,
   resumoParticipantes,
   validateParticipanteForm,
   type ParticipanteFiltro,
@@ -38,7 +41,6 @@ import {
 import { cn } from "@/src/lib/utils";
 import type {
   Participante,
-  ParticipanteCanal,
   ParticipanteFieldError,
   ParticipanteListItem,
   UltimaModificacaoParticipante,
@@ -154,6 +156,28 @@ function ParticipanteRow({
     </li>
   );
 }
+
+// Canal não é mais escolha do operador: é consequência do campo preenchido —
+// e-mail e celular seguem o contato (`canaisDeContato` monta o payload com a
+// mesma regra). O QR Code segue o documento: quem se identifica na entrada é
+// quem consegue usar o código. Ele não é canal para a API (não existe no enum do
+// contrato) e não entra no payload.
+// Canal não é mais escolha do operador: é consequência do campo preenchido —
+// e-mail e celular seguem o contato (`canaisDeContato` monta o payload com a
+// mesma regra). O QR Code segue o documento: quem se identifica na entrada é
+// quem consegue usar o código. Ele não é canal para a API (não existe no enum do
+// contrato) e não entra no payload.
+const CANAIS_EXIBIDOS: Array<{
+  id: string;
+  rotulo: string;
+  Icone: LucideIcon;
+  campo: "document" | "email" | "phone";
+  rotuloCampo: string;
+}> = [
+  { id: "qrcode", rotulo: "QR Code", Icone: QrCode, campo: "document", rotuloCampo: "CPF/Passaporte" },
+  { id: "email", rotulo: "E-mail", Icone: Mail, campo: "email", rotuloCampo: "e-mail" },
+  { id: "whatsapp", rotulo: "WhatsApp", Icone: MessageCircle, campo: "phone", rotuloCampo: "celular" },
+];
 
 // Overlay próprio em vez de reaproveitar o modal do card: o formulário nasce
 // por cima dele e precisa engolir o Escape (senão fecharia o card inteiro e o
@@ -299,14 +323,6 @@ function ParticipanteForm({
 
   const set = <K extends keyof ParticipanteFormValues>(field: K, value: ParticipanteFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
-
-  const toggleCanal = (canal: ParticipanteCanal) =>
-    setValues((current) => ({
-      ...current,
-      channels: current.channels.includes(canal)
-        ? current.channels.filter((item) => item !== canal)
-        : [...current.channels, canal],
-    }));
 
   // Avisos ao vivo, antes de salvar — e são opostos entre si:
   //  · naoLimpaveis: esvaziar não apaga (nome, documento, GHE, setor, função).
@@ -532,21 +548,25 @@ function ParticipanteForm({
             </div>
 
             <div className="sm:col-span-2">
-              <Label>Canais</Label>
-              <div className="mt-1.5 flex flex-wrap gap-4">
-                {PARTICIPANTE_CANAIS.map((canal) => (
-                  <label key={canal} className="inline-flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={values.channels.includes(canal)}
-                      onChange={() => toggleCanal(canal)}
-                      disabled={viewing}
-                      className="h-4 w-4 rounded border-input text-primary focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                    />
-                    {canal === "email" ? "E-mail" : "WhatsApp"}
-                  </label>
-                ))}
+              <Label {...rotuloProps}>Canais</Label>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {CANAIS_EXIBIDOS.map(({ id, rotulo, Icone, campo, rotuloCampo }) => {
+                  const ativo = Boolean(values[campo].trim());
+                  return (
+                    <Badge
+                      key={id}
+                      variant={ativo ? "default" : "muted"}
+                      className={cn("gap-1.5 py-1", !ativo && "border-dashed opacity-70")}
+                      title={ativo ? `Ativo — ${rotuloCampo} preenchido.` : `Inativo — preencha o ${rotuloCampo}.`}
+                    >
+                      <Icone className="h-3 w-3" />
+                      {rotulo}
+                    </Badge>
+                  );
+                })}
               </div>
+              {/* A API ainda pode reclamar de canal (ex.: 422 com loc "channels"),
+                  e o erro não teria onde aparecer se este ponto saísse. */}
               <FieldError errors={fieldErrors} field="channels" />
             </div>
           </div>

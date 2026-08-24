@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCreatePayload,
   buildPatchPayload,
+  canaisDeContato,
   filterParticipantes,
   formatDocumento,
   formatTelefone,
@@ -26,7 +27,6 @@ const form = (overrides: Partial<ParticipanteFormValues> = {}): ParticipanteForm
   ghe: "1",
   sector: "Produção",
   role: "Operadora",
-  channels: ["email"],
   ...overrides,
 });
 
@@ -41,7 +41,7 @@ const participante = (overrides: Partial<Participante> = {}): Participante => ({
   ghe: 1,
   sector: "Produção",
   role: "Operadora",
-  channels: ["email"],
+  channels: ["email", "whatsapp"],
   active: true,
   created_at: "2026-08-03T12:00:00Z",
   updated_at: null,
@@ -147,8 +147,14 @@ describe("validateParticipanteForm", () => {
   });
 
   it("exige pelo menos e-mail ou celular", () => {
-    const errors = validateParticipanteForm(form({ email: "", phone: "", channels: [] }), { mode: "create" });
-    expect(errors.some((error) => error.message.includes("pelo menos e-mail ou celular"))).toBe(true);
+    const errors = validateParticipanteForm(form({ email: "", phone: "" }), { mode: "create" });
+    // Em `channels` porque a falta é do canal: a tela mostra sob "Canais", e não
+    // culpa um dos dois campos — preencher qualquer um resolve.
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        { field: "channels", message: expect.stringContaining("pelo menos um canal de contato") },
+      ]),
+    );
   });
 
   it("recusa telefone fora do E.164 mesmo após normalizar", () => {
@@ -180,9 +186,16 @@ describe("validateParticipanteForm", () => {
     expect(editando.map((error) => error.field)).not.toContain("role");
   });
 
-  it("cobra contato coerente com o canal escolhido", () => {
-    const errors = validateParticipanteForm(form({ channels: ["whatsapp"], phone: "" }), { mode: "create" });
-    expect(errors.some((error) => error.field === "channels")).toBe(true);
+});
+
+describe("canaisDeContato", () => {
+  // Canal não é escolha: sai do contato preenchido. Não sobra combinação para a
+  // API recusar (canal sem o contato dele).
+  it("deriva o canal do contato preenchido", () => {
+    expect(canaisDeContato(form({ phone: "" }))).toEqual(["email"]);
+    expect(canaisDeContato(form({ email: "", phone: "(11) 99999-9999" }))).toEqual(["whatsapp"]);
+    expect(canaisDeContato(form({ phone: "(11) 99999-9999" }))).toEqual(["email", "whatsapp"]);
+    expect(canaisDeContato(form({ email: " ", phone: "  " }))).toEqual([]);
   });
 });
 
@@ -191,7 +204,8 @@ describe("buildCreatePayload", () => {
     const payload = buildCreatePayload(form({ phone: "(11) 99999-9999", sector: "  ", document: "123.456.789-00" }));
     expect(payload).toEqual({
       name: "Maria Silva",
-      channels: ["email"],
+      // e-mail e celular preenchidos ⇒ os dois canais.
+      channels: ["email", "whatsapp"],
       email: "maria@empresa.com",
       phone: "+5511999999999",
       // documento vai como digitado — a API detecta CPF vs passaporte.
@@ -226,8 +240,9 @@ describe("buildPatchPayload", () => {
       original,
       formDoOriginal({ ghe: "", phone: "" }),
     );
-    // GHE não tem como ser apagado na API; telefone tem, via null explícito.
-    expect(payload).toEqual({ phone: null });
+    // GHE não tem como ser apagado na API; telefone tem, via null explícito — e
+    // apagar o telefone desliga o canal WhatsApp junto.
+    expect(payload).toEqual({ phone: null, channels: ["email"] });
     expect(naoLimpaveis).toEqual(["ghe"]);
     expect(apagados).toEqual(["phone"]);
   });
@@ -277,13 +292,16 @@ describe("buildPatchPayload", () => {
     expect(trocado.payload).toEqual({ document: "98765432100" });
   });
 
-  it("compara canais ignorando a ordem", () => {
-    const original = participante({ channels: ["email", "whatsapp"] });
-    const semMudanca = buildPatchPayload(original, formDoOriginal({ channels: ["whatsapp", "email"] }));
-    expect(semMudanca.payload.channels).toBeUndefined();
-
-    const comMudanca = buildPatchPayload(original, formDoOriginal({ channels: ["email"] }));
-    expect(comMudanca.payload.channels).toEqual(["email"]);
+  it("reconcilia o canal só quando o contato mudou nesta edição", () => {
+    // Cadastro antigo: tem telefone, mas o canal WhatsApp está desligado.
+    const legado = participante({ channels: ["email"] });
+    // Editar outro campo não mexe em canal — o operador não tocou no contato.
+    expect(buildPatchPayload(legado, formDoOriginal({ sector: "Logística" })).payload.channels).toBeUndefined();
+    // Trocar o telefone reconcilia: contato preenchido ⇒ canal ativo.
+    expect(buildPatchPayload(legado, formDoOriginal({ phone: "+5511988887777" })).payload.channels).toEqual([
+      "email",
+      "whatsapp",
+    ]);
   });
 });
 

@@ -14,6 +14,18 @@ import type {
 
 export const PARTICIPANTE_CANAIS: ParticipanteCanal[] = ["email", "whatsapp"];
 
+// Canal deixou de ser escolha do operador: é consequência do contato preenchido
+// — e-mail habilita o canal e-mail, celular habilita o WhatsApp. Assim o painel
+// nunca manda a combinação que a API recusa (canal sem o contato dele), e a tela
+// só precisa mostrar o estado. O QR Code aparece na tela junto do e-mail, mas não
+// é canal para a API: não existe no enum do contrato e não entra no payload.
+export function canaisDeContato(values: ParticipanteFormValues): ParticipanteCanal[] {
+  const canais: ParticipanteCanal[] = [];
+  if (trimmed(values.email)) canais.push("email");
+  if (trimmed(values.phone)) canais.push("whatsapp");
+  return canais;
+}
+
 // E.164 exigido pela API — mesmo regex do contrato.
 const E164 = /^\+[1-9]\d{1,14}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -33,7 +45,6 @@ export type ParticipanteFormValues = {
   ghe: string;
   sector: string;
   role: string;
-  channels: ParticipanteCanal[];
 };
 
 export const EMPTY_PARTICIPANTE_FORM: ParticipanteFormValues = {
@@ -44,7 +55,6 @@ export const EMPTY_PARTICIPANTE_FORM: ParticipanteFormValues = {
   ghe: "",
   sector: "",
   role: "",
-  channels: ["email"],
 };
 
 export function formValuesFromParticipante(participante: Participante): ParticipanteFormValues {
@@ -56,7 +66,6 @@ export function formValuesFromParticipante(participante: Participante): Particip
     ghe: participante.ghe === null || participante.ghe === undefined ? "" : String(participante.ghe),
     sector: participante.sector ?? "",
     role: participante.role ?? "",
-    channels: participante.channels?.length ? participante.channels : ["email"],
   };
 }
 
@@ -193,20 +202,14 @@ export function validateParticipanteForm(
   // verdade e não só zelo: esvaziar os dois campos agora APAGA os dois contatos
   // na API, e ela devolve 422 ("deixaria o participante sem email e sem
   // telefone"). Barrar aqui evita a ida e volta.
+  // Reportado em `channels`, não em `email`: a falta é do canal, e nenhum dos dois
+  // campos é o culpado — preencher qualquer um resolve. A tela mostra sob "Canais",
+  // que é onde o estado dos canais aparece.
   if (!email && !phone) {
     errors.push({
-      field: "email",
-      message: "Informe pelo menos e-mail ou celular — a API exige um canal de contato.",
+      field: "channels",
+      message: "Informe pelo menos um canal de contato: e-mail ou celular.",
     });
-  }
-  if (!values.channels.length) {
-    errors.push({ field: "channels", message: "Selecione pelo menos um canal." });
-  }
-  if (values.channels.includes("email") && !email) {
-    errors.push({ field: "channels", message: "Canal e-mail exige um e-mail preenchido." });
-  }
-  if (values.channels.includes("whatsapp") && !phone) {
-    errors.push({ field: "channels", message: "Canal WhatsApp exige um celular preenchido." });
   }
   // Documento é obrigatório em qualquer pesquisa — regra do painel, mais estrita
   // que a da API (que só cobra em campanha por CPF). Vale também na edição: sem
@@ -257,7 +260,7 @@ export function validateParticipantePatch(payload: ParticipanteInput): Participa
 }
 
 export function buildCreatePayload(values: ParticipanteFormValues): ParticipanteInput {
-  const payload: ParticipanteInput = { name: trimmed(values.name), channels: values.channels };
+  const payload: ParticipanteInput = { name: trimmed(values.name), channels: canaisDeContato(values) };
   const email = trimmed(values.email);
   const phone = normalizePhone(values.phone);
   const document = trimmed(values.document);
@@ -349,9 +352,15 @@ export function buildPatchPayload(original: Participante, values: ParticipanteFo
     payload.ghe = Number(ghe);
   }
 
+  // Canal acompanha o contato, mas só entra no PATCH quando o contato mudou nesta
+  // edição — o PATCH manda só o que mudou, e cadastro antigo pode ter telefone com
+  // o canal WhatsApp desligado. Reescrever isso ao salvar outro campo qualquer
+  // alteraria um dado que o operador não tocou. Mexeu no contato: reconcilia.
+  const mexeuNoContato = payload.email !== undefined || payload.phone !== undefined;
+  const canais = canaisDeContato(values);
   const currentChannels = [...(original.channels ?? [])].sort().join(",");
-  const nextChannels = [...values.channels].sort().join(",");
-  if (nextChannels && nextChannels !== currentChannels) payload.channels = values.channels;
+  const nextChannels = [...canais].sort().join(",");
+  if (mexeuNoContato && nextChannels && nextChannels !== currentChannels) payload.channels = canais;
 
   return { payload, naoLimpaveis, apagados };
 }
