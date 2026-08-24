@@ -37,9 +37,10 @@ GET   /api/participantes/{uuid}?cardId=123         → GET   /api/v2/participant
 POST  /api/participantes        {cardId, ...}      → POST  /api/v2/participante/123
 PATCH /api/participantes/{uuid} {campos alterados} → PATCH /api/v2/participante/{uuid}
 POST  /api/participantes/{uuid}/desativar          → POST  /api/v2/participante/{uuid}/desativar
+POST  /api/participantes/{uuid}/enviar  {channels}  → POST  /api/v2/participante/{uuid}/enviar   (contrato pendente)
 ```
 
-A rota de desativar existe e continua autenticada, mas **nenhum caminho da UI chega nela** — ver decisões abaixo.
+O envio por participante ainda **não tem contrato publicado** — rota, corpo e campos de retorno estão pedidos em [participantes-envio-contrato.md](participantes-envio-contrato.md). Enquanto isso a tela degrada sozinha (botão sempre "Enviar", subfiltro de convite desabilitado).
 
 `GET` da listagem devolve `{ participantes, modalidade, podeGerenciar }` — os dois últimos são derivados no servidor para a tela decidir o que oferecer.
 
@@ -56,8 +57,9 @@ Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20
 
 ## Decisões que vêm do contrato
 
-- **Cadastrar não convida.** Aviso fixo no formulário de criação: nenhum e-mail ou WhatsApp é disparado.
-- **Desativar não é exposto.** Decisão de produto: nem botão, nem diálogo, nem atalho — a rota BFF permanece (autenticada e na allowlist) para o dia em que a operação for reaberta. Motivo: não existe endpoint de reativar, então um clique errado é irreversível. Participante desativado por outro caminho continua **visível** na listagem (badge, contador e filtro "Desativados"), só não pode ser criado nem revertido aqui.
+- **Cadastrar não convida.** O POST não dispara nada. Em vez de um aviso fixo no formulário, a tela **pergunta logo após salvar** se o convite deve sair agora — é quando o operador ainda está pensando naquela pessoa — e abre o modal de envio se a resposta for sim.
+- **Convidar é ação por participante.** Botão "Enviar" na linha (vira "Reenviar" quando a API informar disparo anterior), com modal que deixa escolher os canais entre os que têm contato cadastrado, e confirmação antes de disparar. É diferente do reenvio em lote (`/api/reenvio`), que é por card e escolhe os destinatários pela elegibilidade da API.
+- **Excluir = desativar, e some da tela.** A ação existe na UI com o nome que o operador usa ("Excluir"), dentro do modal de edição e sem destaque, porque é definitiva — não há endpoint de reativar. A confirmação exige **digitar o nome do participante** (padrão de exclusão de repositório), não um segundo clique. Depois de excluído, o participante **não aparece mais em nenhum filtro** (nem em "Todos", nem na busca) e sai do contador do cabeçalho; no log da trilha a ação é registrada como "excluído", embora o endpoint e o enum gravado continuem sendo `desativar`/`participante_desativado`.
 - **Lotação é obrigatória no cadastro.** GHE, setor e função são exigidos na criação (a API aceita vazio — a regra é do painel), com `*` no rótulo. Na edição não são cobrados: campo ausente no PATCH preserva o valor atual, então exigir os três reprovaria uma edição legítima de outro campo.
 - **Documento é obrigatório em qualquer pesquisa.** Regra do painel, mais estrita que a da API (que só cobra em campanha por CPF): vale na criação e na edição — sem documento preenchido não há como salvar. O campo é marcado com `*` e a validação bloqueia o envio; a modalidade da campanha não entra na conta.
 - **Bloqueio vira leitura, não porta fechada.** `responded: true` ou `active: false` impedem editar, mas não consultar: o botão da linha troca de "Editar" para "Ver" e abre o mesmo formulário em modo somente leitura (campos `readOnly` para dar para copiar CPF/contato, sem botão de salvar, com o motivo do bloqueio no topo). Continua exigindo allowlist, porque é o `GET` unitário que alimenta a tela.
@@ -85,3 +87,4 @@ Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20
 4. Modalidade da campanha não exposta.
 5. Status da avaliação não exposto nesta API — não há como desabilitar a escrita antes de tentar.
 6. Criar não dispara convite.
+7. Envio por participante sem contrato: não há como saber quantos disparos uma pessoa já recebeu, se o convite chegou, nem por que falhou — ver [participantes-envio-contrato.md](participantes-envio-contrato.md).
