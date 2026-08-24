@@ -26,7 +26,8 @@ describe("rotuloAcaoAudit", () => {
   it("traduz os três outcomes do cadastro", () => {
     expect(rotuloAcaoAudit("participante_criado")).toBe("adicionado");
     expect(rotuloAcaoAudit("participante_editado")).toBe("editado");
-    expect(rotuloAcaoAudit("participante_desativado")).toBe("desativado");
+    // Na API é "desativar"; para quem lê o log, é exclusão.
+    expect(rotuloAcaoAudit("participante_desativado")).toBe("excluído");
   });
 });
 

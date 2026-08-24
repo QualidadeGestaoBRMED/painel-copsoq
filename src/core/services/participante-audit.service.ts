@@ -14,10 +14,12 @@ export function nomeDeUsuario(email: string | null | undefined): string {
   return local || raw;
 }
 
+// O enum vem do endpoint da API ("desativar"), mas no painel a ação se chama
+// excluir — e o log é lido por quem opera, não por quem escreveu a API.
 const ROTULO_ACAO: Record<ParticipanteAuditOutcome, string> = {
   participante_criado: "adicionado",
   participante_editado: "editado",
-  participante_desativado: "desativado",
+  participante_desativado: "excluído",
 };
 
 export function rotuloAcaoAudit(outcome: ParticipanteAuditOutcome): string {

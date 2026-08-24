@@ -479,13 +479,14 @@ function fallbackMessage(status: number, fieldErrors: ParticipanteFieldError[]):
 
 export function motivoBloqueioEdicao(item: ParticipanteListItem): string | null {
   if (item.responded) return "Não é possível editar um participante que já respondeu.";
-  if (!item.active) return "Participante desativado — a API não aceita edição.";
+  if (!item.active) return "Participante excluído — a API não aceita edição.";
   return null;
 }
 
-export function motivoBloqueioDesativacao(item: ParticipanteListItem): string | null {
-  if (item.responded) return "Já respondeu a pesquisa — não pode ser desativado.";
-  if (!item.active) return "Já está desativado.";
+// "Excluir" é o nome da ação na tela; na API é desativar, e não existe reativar.
+export function motivoBloqueioExclusao(item: ParticipanteListItem): string | null {
+  if (item.responded) return "Já respondeu a pesquisa — não pode ser excluído.";
+  if (!item.active) return "Já está excluído.";
   return null;
 }
 
@@ -494,7 +495,10 @@ export function motivoBloqueioDesativacao(item: ParticipanteListItem): string | 
 // responsabilidade do cliente.
 // ---------------------------------------------------------------------------
 
-export type ParticipanteFiltro = "todos" | "ativos" | "respondidos" | "pendentes" | "desativados";
+// Excluído não é um recorte oferecido: quem foi excluído sai da tela por
+// completo (`filterParticipantes` derruba antes de qualquer filtro). "Todos" é
+// todos os que existem para o operador.
+export type ParticipanteFiltro = "todos" | "respondidos" | "pendentes";
 
 // Subfiltro de "Não Respondeu": separa quem já foi convidado de quem nunca
 // recebeu nada — são duas ações diferentes (cobrar vs. disparar o primeiro convite).
@@ -556,10 +560,11 @@ export function filterParticipantes(
         const recebeu = recebeuConvite(item);
         if (envio === "receberam" ? recebeu !== true : recebeu !== false) return false;
       }
-      if (filtro === "ativos" && !item.active) return false;
-      if (filtro === "desativados" && item.active) return false;
+      // Excluído nunca aparece, em nenhum filtro: a API mantém o registro (não há
+      // reativar), mas para o painel a pessoa saiu da campanha.
+      if (!item.active) return false;
       if (filtro === "respondidos" && !item.responded) return false;
-      if (filtro === "pendentes" && (item.responded || !item.active)) return false;
+      if (filtro === "pendentes" && item.responded) return false;
       if (!termo) return true;
       const haystack = [
         item.name,
@@ -578,14 +583,16 @@ export function filterParticipantes(
     .sort(compareByName);
 }
 
+// Conta só quem a tela mostra: excluído não entra nem no total, senão o cabeçalho
+// contaria gente que a lista não tem como exibir.
 export function resumoParticipantes(items: ParticipanteListItem[]) {
-  return items.reduce(
-    (acc, item) => ({
-      total: acc.total + 1,
-      ativos: acc.ativos + (item.active ? 1 : 0),
-      respondidos: acc.respondidos + (item.responded ? 1 : 0),
-      desativados: acc.desativados + (item.active ? 0 : 1),
-    }),
-    { total: 0, ativos: 0, respondidos: 0, desativados: 0 },
-  );
+  return items
+    .filter((item) => item.active)
+    .reduce(
+      (acc, item) => ({
+        total: acc.total + 1,
+        respondidos: acc.respondidos + (item.responded ? 1 : 0),
+      }),
+      { total: 0, respondidos: 0 },
+    );
 }

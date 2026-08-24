@@ -11,11 +11,12 @@ import {
   formatTelefone,
   formValuesFromParticipante,
   inferModalidade,
-  motivoBloqueioDesativacao,
+  motivoBloqueioExclusao,
   motivoBloqueioEdicao,
   normalizePhone,
   parseParticipanteApiError,
   recebeuConvite,
+  resumoParticipantes,
   validateParticipanteForm,
   validateParticipantePatch,
   type ParticipanteFormValues,
@@ -404,16 +405,16 @@ describe("parseParticipanteApiError", () => {
 });
 
 describe("regras de bloqueio", () => {
-  it("bloqueia edição de quem respondeu ou está desativado", () => {
+  it("bloqueia edição de quem respondeu ou foi excluído", () => {
     expect(motivoBloqueioEdicao(listItem({ responded: true }))).toContain("respondeu");
-    expect(motivoBloqueioEdicao(listItem({ active: false }))).toContain("desativado");
+    expect(motivoBloqueioEdicao(listItem({ active: false }))).toContain("excluído");
     expect(motivoBloqueioEdicao(listItem())).toBeNull();
   });
 
-  it("bloqueia desativação de quem respondeu ou já está desativado", () => {
-    expect(motivoBloqueioDesativacao(listItem({ responded: true }))).toContain("respondeu");
-    expect(motivoBloqueioDesativacao(listItem({ active: false }))).toContain("desativado");
-    expect(motivoBloqueioDesativacao(listItem())).toBeNull();
+  it("bloqueia exclusão de quem respondeu ou já foi excluído", () => {
+    expect(motivoBloqueioExclusao(listItem({ responded: true }))).toContain("respondeu");
+    expect(motivoBloqueioExclusao(listItem({ active: false }))).toContain("excluído");
+    expect(motivoBloqueioExclusao(listItem())).toBeNull();
   });
 });
 
@@ -450,13 +451,18 @@ describe("filterParticipantes", () => {
     listItem({ id: "c", name: "Ana Lima", responded: false, active: false }),
   ];
 
-  it("filtra por situação", () => {
-    expect(filterParticipantes(items, { busca: "", filtro: "todos" })).toHaveLength(3);
-    expect(filterParticipantes(items, { busca: "", filtro: "ativos" }).map((item) => item.id)).toEqual(["b", "a"]);
+  it("filtra por situação e nunca lista quem foi excluído", () => {
+    // "c" está excluído (active: false) e não aparece em nenhum filtro, "Todos"
+    // incluído — para o painel a pessoa saiu da campanha.
+    expect(filterParticipantes(items, { busca: "", filtro: "todos" }).map((item) => item.id)).toEqual(["b", "a"]);
     expect(filterParticipantes(items, { busca: "", filtro: "respondidos" }).map((item) => item.id)).toEqual(["b"]);
-    // "Pendentes" = ativo e sem resposta — quem o operador ainda pode cobrar.
     expect(filterParticipantes(items, { busca: "", filtro: "pendentes" }).map((item) => item.id)).toEqual(["a"]);
-    expect(filterParticipantes(items, { busca: "", filtro: "desativados" }).map((item) => item.id)).toEqual(["c"]);
+    // Nem pela busca: excluído não é alcançável.
+    expect(filterParticipantes(items, { busca: "Ana", filtro: "todos" })).toHaveLength(0);
+  });
+
+  it("resume só quem a tela mostra", () => {
+    expect(resumoParticipantes(items)).toEqual({ total: 2, respondidos: 1 });
   });
 
   it("separa quem recebeu convite de quem não recebeu, dentro do filtro", () => {

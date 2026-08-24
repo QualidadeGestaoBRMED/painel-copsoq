@@ -12,6 +12,7 @@ import {
   Plus,
   QrCode,
   Search,
+  Trash2,
   TriangleAlert,
   Users,
   X,
@@ -137,15 +138,11 @@ function ParticipanteRow({
 
   return (
     <li
-      className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-2.5 py-2 text-xs odd:bg-muted/20",
-        !item.active && "opacity-60",
-      )}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-2.5 py-2 text-xs odd:bg-muted/20"
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-medium text-foreground">{item.name || "(sem nome)"}</span>
-          {!item.active ? <Badge variant="muted">desativado</Badge> : null}
           {/* A tag de identificação marca a exceção da linha, não a modalidade da
               pesquisa: `dt` e `cpf` (inclusive em campanha cpf_gate) valem para
               todo mundo daquela pesquisa, então a tag repetiria em cada linha
@@ -300,11 +297,15 @@ function ParticipanteForm({
   mode,
   onClose,
   onSaved,
+  onExcluir,
 }: {
   cardId: string;
   mode: FormMode;
   onClose: () => void;
   onSaved: (mensagem: string) => void;
+  // Só na edição: excluir de dentro do formulário, onde o operador já está olhando
+  // os dados da pessoa. Ausente no cadastro e no modo leitura.
+  onExcluir?: () => void;
 }) {
   const editing = mode.kind === "edit";
   const viewing = mode.kind === "view";
@@ -607,25 +608,133 @@ function ParticipanteForm({
             </p>
           ) : null}
 
-          <div className="mt-4 flex justify-end gap-2">
-            {viewing ? (
-              <Button size="sm" onClick={onClose}>
-                Fechar
-              </Button>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            {/* Sem destaque de propósito: exclusão é definitiva e não é o que o
+                operador vem fazer aqui. Texto simples à esquerda, longe dos botões
+                de salvar — e a confirmação por frase digitada vem depois. */}
+            {editing && onExcluir ? (
+              <button
+                type="button"
+                onClick={onExcluir}
+                disabled={saving}
+                className="text-[11px] text-muted-foreground underline-offset-2 transition-colors hover:text-destructive hover:underline disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
+              >
+                Excluir participante
+              </button>
             ) : (
-              <>
-                <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
-                  Cancelar
-                </Button>
-                <Button size="sm" onClick={submit} disabled={saving}>
-                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                  {editing ? "Salvar alterações" : "Cadastrar"}
-                </Button>
-              </>
+              <span />
             )}
+
+            <div className="flex gap-2">
+              {viewing ? (
+                <Button size="sm" onClick={onClose}>
+                  Fechar
+                </Button>
+              ) : (
+                <>
+                  <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>
+                    Cancelar
+                  </Button>
+                  <Button size="sm" onClick={submit} disabled={saving}>
+                    {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                    {editing ? "Salvar alterações" : "Cadastrar"}
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
         </>
       )}
+    </Overlay>
+  );
+}
+
+// Exclusão é a desativação da API: a pessoa sai da campanha, do quórum e da
+// listagem do painel. Não existe endpoint de reativar, então a confirmação diz
+// isso em vez de sugerir que dá para voltar atrás.
+function ExclusaoModal({
+  item,
+  onClose,
+  onExcluido,
+}: {
+  item: ParticipanteListItem;
+  onClose: () => void;
+  onExcluido: (mensagem: string) => void;
+}) {
+  const [excluindo, setExcluindo] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [confirmacao, setConfirmacao] = useState("");
+  const nome = item.name?.trim() || "este participante";
+  // Frase digitada em vez de um segundo clique: exclusão é definitiva e o clique
+  // duplo é fácil de dar sem ler. Quem não tem nome cadastrado digita "EXCLUIR" —
+  // o UUID seria impossível de conferir de olho.
+  const frase = item.name?.trim() || "EXCLUIR";
+  // Comparação exata (só o entorno em branco é ignorado): a frase está na tela
+  // para ser copiada, e afrouxar acento ou caixa devolveria o gesto automático.
+  const confere = confirmacao.trim() === frase;
+
+  const excluir = async () => {
+    if (!confere) return;
+    setErro(null);
+    setExcluindo(true);
+    const result = await callApi<unknown>(`/api/participantes/${item.id}/desativar`, { method: "POST" });
+    setExcluindo(false);
+    if (!result.ok) {
+      setErro(result.error);
+      return;
+    }
+    onExcluido(`Participante ${nome} excluído.`);
+  };
+
+  return (
+    <Overlay onClose={onClose}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h4 className="text-base font-semibold">Excluir participante</h4>
+          <p className="mt-0.5 text-xs text-muted-foreground">{item.name || item.id}</p>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar exclusão">
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+
+      <p className="mt-4 text-xs text-muted-foreground">
+        Definitivo: sai da lista, deixa de contar no quórum e não recebe mais disparo.
+      </p>
+
+      <div className="mt-3">
+        <Label htmlFor="confirmacao-exclusao">
+          Para confirmar, digite <span className="font-semibold text-destructive">{frase}</span>
+        </Label>
+        <Input
+          id="confirmacao-exclusao"
+          className="mt-1 h-9"
+          value={confirmacao}
+          onChange={(event) => setConfirmacao(event.target.value)}
+          autoComplete="off"
+          autoFocus
+          aria-describedby="confirmacao-exclusao-ajuda"
+        />
+        <p id="confirmacao-exclusao-ajuda" className="mt-1 text-[11px] text-muted-foreground">
+          Exatamente como está escrito acima.
+        </p>
+      </div>
+
+      {erro ? (
+        <Alert variant="destructive" className="mt-3">
+          {erro}
+        </Alert>
+      ) : null}
+
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={onClose} disabled={excluindo}>
+          Cancelar
+        </Button>
+        <Button size="sm" variant="destructive" onClick={() => void excluir()} disabled={excluindo || !confere}>
+          {excluindo ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+          Excluir participante
+        </Button>
+      </div>
     </Overlay>
   );
 }
@@ -653,6 +762,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   const [filtro, setFiltro] = useState<ParticipanteFiltro>(FILTRO_PADRAO);
   const [envio, setEnvio] = useState<ParticipanteFiltroEnvio>(FILTRO_ENVIO_PADRAO);
   const [form, setForm] = useState<FormMode | null>(null);
+  const [acao, setAcao] = useState<{ kind: "excluir"; item: ParticipanteListItem } | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]!);
 
@@ -724,7 +834,6 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
       {items ? (
         <span className="font-normal normal-case tracking-normal">
           {resumo.total} · {resumo.respondidos} responderam
-          {resumo.desativados ? ` · ${resumo.desativados} desativados` : ""}
         </span>
       ) : null}
       {loading ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
@@ -945,11 +1054,34 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
         </div>
       ) : null}
 
+      {acao?.kind === "excluir" ? (
+        <ExclusaoModal
+          item={acao.item}
+          onClose={() => setAcao(null)}
+          onExcluido={(mensagem) => {
+            setAcao(null);
+            mostrarAviso(mensagem);
+            void carregar();
+          }}
+        />
+      ) : null}
+
       {form ? (
         <ParticipanteForm
           cardId={cardId}
           mode={form}
           onClose={() => setForm(null)}
+          onExcluir={
+            form.kind === "edit"
+              ? () => {
+                  // Fecha o formulário antes: dois Overlays empilhados dividiriam o
+                  // Escape e o operador fecharia os dois de uma vez.
+                  const item = form.item;
+                  setForm(null);
+                  setAcao({ kind: "excluir", item });
+                }
+              : undefined
+          }
           onSaved={(mensagem) => {
             setForm(null);
             mostrarAviso(mensagem);
