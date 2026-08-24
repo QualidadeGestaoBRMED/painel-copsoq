@@ -31,11 +31,14 @@ import {
   filterParticipantes,
   formatDocumento,
   formatTelefone,
+  contagemEnvios,
   formValuesFromParticipante,
+  envioConhecido,
   motivoBloqueioEdicao,
   resumoParticipantes,
   validateParticipanteForm,
   type ParticipanteFiltro,
+  type ParticipanteFiltroEnvio,
   type ParticipanteFormValues,
 } from "@/src/core/services/participante-form.service";
 import { cn } from "@/src/lib/utils";
@@ -81,11 +84,30 @@ async function callApi<T>(url: string, init?: RequestInit): Promise<FetchResult<
   }
 }
 
+// O rótulo é a única leitura de quem respondeu: a linha não traz mais essa marca.
+// A ordem é do mais amplo para o mais específico, mas quem abre selecionado é
+// "Não Respondeu" (`FILTRO_PADRAO`) — é a lista de trabalho, quem ainda falta
+// responder. Quem respondeu não tem mais ação possível (nem edição) e desativado
+// nunca vai responder, então os dois ficam fora dela e aparecem em "Todos".
 const FILTROS: Array<{ value: ParticipanteFiltro; label: string }> = [
   { value: "todos", label: "Todos" },
-  { value: "pendentes", label: "Pendentes" },
-  { value: "respondidos", label: "Responderam" },
+  { value: "respondidos", label: "Respondeu" },
+  { value: "pendentes", label: "Não Respondeu" },
 ];
+
+const FILTRO_PADRAO: ParticipanteFiltro = "pendentes";
+
+// Subfiltro de "Não Respondeu": quem já recebeu convite é cobrança de resposta;
+// quem não recebeu ainda é disparo. Só aparece sob "Não Respondeu" — nos outros
+// dois a distinção não muda nenhuma ação. Mesma lógica do filtro de cima: abre em
+// "Não receberam", o recorte com ação pendente.
+const FILTROS_ENVIO: Array<{ value: ParticipanteFiltroEnvio; label: string }> = [
+  { value: "todos", label: "Todos" },
+  { value: "receberam", label: "Receberam" },
+  { value: "nao-receberam", label: "Não receberam" },
+];
+
+const FILTRO_ENVIO_PADRAO: ParticipanteFiltroEnvio = "nao-receberam";
 
 // Mesmas opções das tabelas do dashboard. A listagem da API vem inteira, e uma
 // pesquisa grande traz centenas de participantes para dentro de um painel que
@@ -123,7 +145,6 @@ function ParticipanteRow({
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="font-medium text-foreground">{item.name || "(sem nome)"}</span>
-          {item.responded ? <Badge variant="default">respondeu</Badge> : null}
           {!item.active ? <Badge variant="muted">desativado</Badge> : null}
           {/* A tag de identificação marca a exceção da linha, não a modalidade da
               pesquisa: `dt` e `cpf` (inclusive em campanha cpf_gate) valem para
@@ -629,7 +650,8 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   }, []);
 
   const [busca, setBusca] = useState("");
-  const [filtro, setFiltro] = useState<ParticipanteFiltro>("todos");
+  const [filtro, setFiltro] = useState<ParticipanteFiltro>(FILTRO_PADRAO);
+  const [envio, setEnvio] = useState<ParticipanteFiltroEnvio>(FILTRO_ENVIO_PADRAO);
   const [form, setForm] = useState<FormMode | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]!);
@@ -660,7 +682,15 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   }, [open, items, carregar]);
 
   const resumo = useMemo(() => resumoParticipantes(items ?? []), [items]);
-  const visiveis = useMemo(() => filterParticipantes(items ?? [], { busca, filtro }), [items, busca, filtro]);
+  // Enquanto a API não informar o envio, o recorte esvaziaria a lista sem
+  // explicação — os botões ficam desabilitados e o padrão cai em "Todos". Quando
+  // o dado chegar, "Não receberam" passa a valer sozinho.
+  const envioDisponivel = useMemo(() => envioConhecido(items ?? []), [items]);
+  const envioAtivo = envioDisponivel ? envio : "todos";
+  const visiveis = useMemo(
+    () => filterParticipantes(items ?? [], { busca, filtro, envio: envioAtivo }),
+    [items, busca, filtro, envioAtivo],
+  );
 
   // A paginação só aparece quando há mais do que uma página do menor tamanho:
   // pesquisa pequena continua listando tudo, sem controle inútil na tela.
@@ -685,7 +715,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   // sempre devolve o operador para a primeira página.
   useEffect(() => {
     setCurrentPage(1);
-  }, [busca, filtro, pageSize, items]);
+  }, [busca, filtro, envioAtivo, pageSize, items]);
 
   const cabecalho = (
     <>
@@ -738,11 +768,19 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                   key={option.value}
                   type="button"
                   aria-pressed={filtro === option.value}
-                  onClick={() => setFiltro(option.value)}
+                  onClick={() => {
+                    setFiltro(option.value);
+                    // Subfiltro é de "Não Respondeu": sair dele sem devolver ao padrão
+                    // deixaria um recorte escolhido antes valendo ao voltar.
+                    setEnvio(FILTRO_ENVIO_PADRAO);
+                  }}
                   className={cn(
                     "rounded px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                    // Mesmo realce do canal ativo (Badge "default"): fundo primário
+                    // suave com borda e texto na cor primária. É o vocabulário de
+                    // "ligado" que o painel já usa.
                     filtro === option.value
-                      ? "bg-card text-foreground shadow-sm"
+                      ? "bg-primary/10 font-semibold text-primary ring-1 ring-inset ring-primary/40"
                       : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -757,6 +795,36 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
               </Button>
             ) : null}
           </div>
+
+          {filtro === "pendentes" ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+              <span>Convite:</span>
+              <div
+                role="group"
+                aria-label="Filtro de envio do convite"
+                title={envioDisponivel ? undefined : "A API ainda não informa se o convite foi recebido."}
+                className="inline-flex rounded-md border border-border bg-muted/40 p-0.5"
+              >
+                {FILTROS_ENVIO.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={envioAtivo === option.value}
+                    disabled={!envioDisponivel && option.value !== "todos"}
+                    onClick={() => setEnvio(option.value)}
+                    className={cn(
+                      "rounded px-2 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-40",
+                      envioAtivo === option.value
+                        ? "bg-primary/10 font-semibold text-primary ring-1 ring-inset ring-primary/40"
+                        : "text-muted-foreground enabled:hover:text-foreground",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           {aviso ? (
             <Alert className="mt-3 flex items-start justify-between gap-2">

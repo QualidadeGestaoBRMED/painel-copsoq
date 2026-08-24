@@ -496,6 +496,32 @@ export function motivoBloqueioDesativacao(item: ParticipanteListItem): string | 
 
 export type ParticipanteFiltro = "todos" | "ativos" | "respondidos" | "pendentes" | "desativados";
 
+// Subfiltro de "Não Respondeu": separa quem já foi convidado de quem nunca
+// recebeu nada — são duas ações diferentes (cobrar vs. disparar o primeiro convite).
+export type ParticipanteFiltroEnvio = "todos" | "receberam" | "nao-receberam";
+
+// Único ponto que sabe de onde sai "quantos envios já foram feitos". Quando o
+// contrato da API definir o campo (contador, lista de disparos, data do último —
+// o que for), é aqui que ele entra: filtro, rótulo do botão e modal já consomem
+// este resultado. `null` = a API não informou.
+export function contagemEnvios(item: { invites_sent?: number | null }): number | null {
+  const total = item.invites_sent;
+  return typeof total === "number" && Number.isFinite(total) ? Math.max(0, Math.trunc(total)) : null;
+}
+
+// Indefinido não entra em nenhum dos dois lados do subfiltro: afirmar "não
+// recebeu" sem dado seria inventar, e é justamente quem precisa de disparo.
+export function recebeuConvite(item: { invites_sent?: number | null }): boolean | null {
+  const total = contagemEnvios(item);
+  return total === null ? null : total > 0;
+}
+
+// A tela só oferece o subfiltro quando a informação existe para alguém — senão
+// seriam dois botões que esvaziam a lista sem explicação.
+export function envioConhecido(items: Array<{ invites_sent?: number | null }>): boolean {
+  return items.some((item) => recebeuConvite(item) !== null);
+}
+
 function normalizeSearch(value: string) {
   return value
     .normalize("NFD")
@@ -517,11 +543,19 @@ function compareByName(a: ParticipanteListItem, b: ParticipanteListItem) {
 
 export function filterParticipantes(
   items: ParticipanteListItem[],
-  { busca, filtro }: { busca: string; filtro: ParticipanteFiltro },
+  {
+    busca,
+    filtro,
+    envio = "todos",
+  }: { busca: string; filtro: ParticipanteFiltro; envio?: ParticipanteFiltroEnvio },
 ): ParticipanteListItem[] {
   const termo = normalizeSearch(busca);
   return items
     .filter((item) => {
+      if (envio !== "todos") {
+        const recebeu = recebeuConvite(item);
+        if (envio === "receberam" ? recebeu !== true : recebeu !== false) return false;
+      }
       if (filtro === "ativos" && !item.active) return false;
       if (filtro === "desativados" && item.active) return false;
       if (filtro === "respondidos" && !item.responded) return false;

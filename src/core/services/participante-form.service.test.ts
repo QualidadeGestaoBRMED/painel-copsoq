@@ -4,6 +4,8 @@ import {
   buildCreatePayload,
   buildPatchPayload,
   canaisDeContato,
+  contagemEnvios,
+  envioConhecido,
   filterParticipantes,
   formatDocumento,
   formatTelefone,
@@ -13,6 +15,7 @@ import {
   motivoBloqueioEdicao,
   normalizePhone,
   parseParticipanteApiError,
+  recebeuConvite,
   validateParticipanteForm,
   validateParticipantePatch,
   type ParticipanteFormValues,
@@ -423,6 +426,23 @@ describe("inferModalidade", () => {
   });
 });
 
+describe("contagem de envios", () => {
+  // O campo ainda não existe no contrato da API: até existir, tudo é indefinido, a
+  // tela desabilita o subfiltro em vez de listar vazio e o botão fica em "Enviar".
+  it("distingue recebido, não recebido e indefinido", () => {
+    expect(contagemEnvios(listItem({ invites_sent: 2 }))).toBe(2);
+    expect(recebeuConvite(listItem({ invites_sent: 1 }))).toBe(true);
+    expect(recebeuConvite(listItem({ invites_sent: 0 }))).toBe(false);
+    expect(recebeuConvite(listItem())).toBeNull();
+    expect(recebeuConvite(listItem({ invites_sent: null }))).toBeNull();
+  });
+
+  it("só considera o envio conhecido quando alguém tem a informação", () => {
+    expect(envioConhecido([listItem(), listItem()])).toBe(false);
+    expect(envioConhecido([listItem(), listItem({ invites_sent: 0 })])).toBe(true);
+  });
+});
+
 describe("filterParticipantes", () => {
   const items = [
     listItem({ id: "a", name: "Maria Silva", responded: false, active: true }),
@@ -437,6 +457,22 @@ describe("filterParticipantes", () => {
     // "Pendentes" = ativo e sem resposta — quem o operador ainda pode cobrar.
     expect(filterParticipantes(items, { busca: "", filtro: "pendentes" }).map((item) => item.id)).toEqual(["a"]);
     expect(filterParticipantes(items, { busca: "", filtro: "desativados" }).map((item) => item.id)).toEqual(["c"]);
+  });
+
+  it("separa quem recebeu convite de quem não recebeu, dentro do filtro", () => {
+    const comEnvio = [
+      listItem({ id: "recebeu", responded: false, active: true, invites_sent: 1 }),
+      listItem({ id: "nao-recebeu", responded: false, active: true, invites_sent: 0 }),
+      // Sem informação da API: não entra em nenhum dos dois lados — dizer "não
+      // recebeu" sem dado seria inventar.
+      listItem({ id: "indefinido", responded: false, active: true }),
+    ];
+    const ids = (envio: "todos" | "receberam" | "nao-receberam") =>
+      filterParticipantes(comEnvio, { busca: "", filtro: "pendentes", envio }).map((item) => item.id);
+
+    expect(ids("todos")).toEqual(["recebeu", "nao-recebeu", "indefinido"]);
+    expect(ids("receberam")).toEqual(["recebeu"]);
+    expect(ids("nao-receberam")).toEqual(["nao-recebeu"]);
   });
 
   it("busca ignorando acento e caixa, inclusive por setor", () => {

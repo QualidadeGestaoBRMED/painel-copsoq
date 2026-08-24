@@ -34,6 +34,11 @@ export type ParticipanteListItem = Omit<Participante, "document" | "email" | "ph
   document_preview: string | null;
   responded: boolean;
   updated_at?: string | null;
+  // Quantos convites já foram disparados para esta pessoa. O contrato ainda não
+  // saiu, então o campo é opcional e a leitura passa só por `contagemEnvios` —
+  // ausente = desconhecido, e a tela nem afirma "não recebeu" nem troca o botão
+  // para "Reenviar" por conta própria.
+  invites_sent?: number | null;
 };
 
 export type ParticipanteInput = {
