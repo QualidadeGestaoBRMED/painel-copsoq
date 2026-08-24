@@ -560,7 +560,14 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   const [podeGerenciar, setPodeGerenciar] = useState(false);
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  // O aviso de sucesso guarda um id além do texto: dois avisos iguais em sequência
+  // (reenviar para a mesma pessoa) precisam reiniciar a contagem dos 10s, e só o
+  // texto não muda de valor para o efeito perceber.
+  const [aviso, setAviso] = useState<{ id: number; texto: string } | null>(null);
+  const avisoSeq = useRef(0);
+  const mostrarAviso = useCallback((texto: string) => {
+    setAviso({ id: ++avisoSeq.current, texto });
+  }, []);
 
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<ParticipanteFiltro>("todos");
@@ -606,6 +613,14 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
     () => (paginado ? visiveis.slice(pageStartIndex, pageStartIndex + pageSize) : visiveis),
     [paginado, visiveis, pageStartIndex, pageSize],
   );
+
+  // Aviso de sucesso é confirmação, não estado: depois de 10s já foi lido e virou
+  // ruído acima da lista. O X continua ali para quem quer fechar antes.
+  useEffect(() => {
+    if (!aviso) return;
+    const timer = setTimeout(() => setAviso(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [aviso]);
 
   // Buscar, trocar de filtro, recarregar a lista ou mudar o tamanho da página
   // sempre devolve o operador para a primeira página.
@@ -686,7 +701,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
 
           {aviso ? (
             <Alert className="mt-3 flex items-start justify-between gap-2">
-              <span className="text-xs">{aviso}</span>
+              <span className="text-xs">{aviso.texto}</span>
               <button
                 type="button"
                 onClick={() => setAviso(null)}
@@ -810,7 +825,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
           onClose={() => setForm(null)}
           onSaved={(mensagem) => {
             setForm(null);
-            setAviso(mensagem);
+            mostrarAviso(mensagem);
             void carregar();
           }}
         />
