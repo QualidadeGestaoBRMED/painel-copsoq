@@ -196,6 +196,52 @@ function FieldError({ errors, field }: { errors: ParticipanteFieldError[]; field
   return <p className="mt-1 text-[11px] text-destructive">{error.message}</p>;
 }
 
+// Avisos ao vivo sob o próprio campo, junto do erro de validação: no rodapé do
+// formulário o operador não relacionava o recado ao campo que acabou de esvaziar.
+function AvisoCampo({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mt-1 flex items-start gap-1.5 text-[11px] text-muted-foreground">
+      <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
+      {children}
+    </p>
+  );
+}
+
+// Campos que a API não apaga: esvaziar preserva o valor atual (string vazia é 422
+// e não existe null para eles). Frase por campo em vez de montada por
+// concordância: são cinco, e a lista fica legível.
+const AVISO_NAO_LIMPAVEL: Record<string, string> = {
+  name: "Não é possível remover o nome, apenas editá-lo.",
+  document: "Não é possível remover o CPF/Passaporte, apenas editá-lo.",
+  ghe: "Não é possível remover o GHE, apenas editá-lo.",
+  sector: "Não é possível remover o setor, apenas editá-lo.",
+  role: "Não é possível remover a função, apenas editá-la.",
+};
+
+// O oposto: e-mail e telefone aceitam null no PATCH, então aqui o campo em branco
+// APAGA mesmo — o aviso é do que vai acontecer, não de um limite da API.
+const AVISO_APAGADO: Record<string, string> = {
+  email: "Ao salvar, o e-mail será apagado do cadastro.",
+  phone: "Ao salvar, o telefone será apagado do cadastro.",
+};
+
+function AvisoCampoEsvaziado({
+  naoLimpaveis = [],
+  apagados = [],
+  field,
+}: {
+  naoLimpaveis?: string[];
+  apagados?: string[];
+  field: string;
+}) {
+  const mensagem = naoLimpaveis.includes(field)
+    ? AVISO_NAO_LIMPAVEL[field]
+    : apagados.includes(field)
+      ? AVISO_APAGADO[field]
+      : null;
+  return mensagem ? <AvisoCampo>{mensagem}</AvisoCampo> : null;
+}
+
 // "view" é o mesmo formulário só de leitura: quem já respondeu não pode ser
 // editado, mas os dados reais (CPF, e-mail e celular sem máscara) continuam
 // consultáveis por quem está na allowlist.
@@ -272,20 +318,23 @@ function ParticipanteForm({
         : { naoLimpaveis: [] as string[], apagados: [] as string[] },
     [original, values],
   );
-  const rotuloContato: Record<string, string> = { email: "e-mail", phone: "telefone" };
+  // Só a edição avisa: no cadastro não há valor anterior para preservar nem apagar.
+  const avisos = editing ? { naoLimpaveis, apagados } : { naoLimpaveis: [], apagados: [] };
 
   const descricaoUltimaModificacao = descreverUltimaModificacao(ultimaModificacao);
 
   // `readOnly` em vez de `disabled`: o operador precisa poder selecionar e
-  // copiar CPF, e-mail e celular de quem já respondeu.
-  const somenteLeituraProps = { readOnly: true, className: "mt-1 h-9 bg-muted/40" };
-  const campoProps = viewing ? somenteLeituraProps : { className: "mt-1 h-9" };
+  // copiar CPF, e-mail e celular de quem já respondeu. O tom apagado do campo
+  // vem do `read-only:` do Input.
+  const campoProps = { readOnly: viewing, className: "mt-1 h-9" };
+  const rotuloProps = viewing ? { className: "text-muted-foreground" } : {};
 
   // GHE não é editável nesta primeira versão. Ele é o agrupamento em que o quórum
   // é medido: mover uma pessoa de GHE muda a meta mínima de dois grupos ao mesmo
   // tempo e, se ela já respondeu, remexe um número que já foi apurado. Continua
   // sendo pedido no cadastro, onde é obrigatório e ainda não há quórum contado.
-  const gheProps = creating ? campoProps : somenteLeituraProps;
+  const gheProps = { readOnly: !creating, className: "mt-1 h-9" };
+  const rotuloGheProps = creating ? {} : { className: "text-muted-foreground" };
 
   const submit = async () => {
     if (viewing) return;
@@ -387,7 +436,7 @@ function ParticipanteForm({
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <Label htmlFor="participante-name">Nome{creating ? " *" : ""}</Label>
+              <Label htmlFor="participante-name" {...rotuloProps}>Nome{creating ? " *" : ""}</Label>
               <Input
                 id="participante-name"
                 {...campoProps}
@@ -396,10 +445,11 @@ function ParticipanteForm({
                 placeholder="Maria Silva"
               />
               <FieldError errors={fieldErrors} field="name" />
+              <AvisoCampoEsvaziado {...avisos} field="name" />
             </div>
 
             <div>
-              <Label htmlFor="participante-email">E-mail</Label>
+              <Label htmlFor="participante-email" {...rotuloProps}>E-mail</Label>
               <Input
                 id="participante-email"
                 type="email"
@@ -409,10 +459,11 @@ function ParticipanteForm({
                 placeholder="maria@empresa.com"
               />
               <FieldError errors={fieldErrors} field="email" />
+              <AvisoCampoEsvaziado {...avisos} field="email" />
             </div>
 
             <div>
-              <Label htmlFor="participante-phone">Celular</Label>
+              <Label htmlFor="participante-phone" {...rotuloProps}>Celular</Label>
               <Input
                 id="participante-phone"
                 inputMode="tel"
@@ -424,10 +475,11 @@ function ParticipanteForm({
                 placeholder="+55 (11) 99999-9999"
               />
               <FieldError errors={fieldErrors} field="phone" />
+              <AvisoCampoEsvaziado {...avisos} field="phone" />
             </div>
 
             <div>
-              <Label htmlFor="participante-document">CPF ou passaporte{viewing ? "" : " *"}</Label>
+              <Label htmlFor="participante-document" {...rotuloProps}>CPF ou passaporte{viewing ? "" : " *"}</Label>
               <Input
                 id="participante-document"
                 {...campoProps}
@@ -436,10 +488,11 @@ function ParticipanteForm({
                 placeholder="123.456.789-00"
               />
               <FieldError errors={fieldErrors} field="document" />
+              <AvisoCampoEsvaziado {...avisos} field="document" />
             </div>
 
             <div>
-              <Label htmlFor="participante-ghe">GHE{creating ? " *" : ""}</Label>
+              <Label htmlFor="participante-ghe" {...rotuloGheProps}>GHE{creating ? " *" : ""}</Label>
               <Input
                 id="participante-ghe"
                 inputMode="numeric"
@@ -449,10 +502,11 @@ function ParticipanteForm({
                 placeholder="1"
               />
               <FieldError errors={fieldErrors} field="ghe" />
+              <AvisoCampoEsvaziado {...avisos} field="ghe" />
             </div>
 
             <div>
-              <Label htmlFor="participante-sector">Setor{creating ? " *" : ""}</Label>
+              <Label htmlFor="participante-sector" {...rotuloProps}>Setor{creating ? " *" : ""}</Label>
               <Input
                 id="participante-sector"
                 {...campoProps}
@@ -461,10 +515,11 @@ function ParticipanteForm({
                 placeholder="Produção"
               />
               <FieldError errors={fieldErrors} field="sector" />
+              <AvisoCampoEsvaziado {...avisos} field="sector" />
             </div>
 
             <div>
-              <Label htmlFor="participante-role">Função{creating ? " *" : ""}</Label>
+              <Label htmlFor="participante-role" {...rotuloProps}>Função{creating ? " *" : ""}</Label>
               <Input
                 id="participante-role"
                 {...campoProps}
@@ -473,6 +528,7 @@ function ParticipanteForm({
                 placeholder="Operadora"
               />
               <FieldError errors={fieldErrors} field="role" />
+              <AvisoCampoEsvaziado {...avisos} field="role" />
             </div>
 
             <div className="sm:col-span-2">
@@ -494,23 +550,6 @@ function ParticipanteForm({
               <FieldError errors={fieldErrors} field="channels" />
             </div>
           </div>
-
-          {editing && naoLimpaveis.length ? (
-            <p className="mt-3 flex items-start gap-1.5 text-[11px] text-muted-foreground">
-              <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" />
-              A API não apaga campos: {naoLimpaveis.join(", ")} vai continuar com o valor atual mesmo em branco.
-            </p>
-          ) : null}
-
-          {/* Destrutivo e irreversível por aqui, então o tom é outro: o campo em
-              branco vai virar um `null` que apaga o contato no cadastro. */}
-          {editing && apagados.length ? (
-            <p className="mt-3 flex items-start gap-1.5 text-[11px] font-medium text-destructive">
-              <TriangleAlert className="mt-0.5 h-3 w-3 shrink-0" />
-              Ao salvar, o {apagados.map((campo) => rotuloContato[campo] ?? campo).join(" e o ")} será apagado do
-              cadastro.
-            </p>
-          ) : null}
 
           {erro ? (
             <Alert variant="destructive" className="mt-3">
