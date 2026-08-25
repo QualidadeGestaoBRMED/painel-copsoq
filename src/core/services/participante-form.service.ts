@@ -129,6 +129,29 @@ function trimmed(value: string | undefined) {
   return String(value ?? "").trim();
 }
 
+// GHE é código de agrupamento, não quantidade: os aceitos são "1", "01", "1.1",
+// "1.A", "1.1A", "01.1.B". Níveis separados por ponto; cada nível é dígitos, uma
+// letra, ou dígitos seguidos de letra; o primeiro nível sempre começa em dígito.
+// Não há limite de níveis de propósito — os exemplos param em três, mas recusar
+// um quarto seria inventar uma regra que ninguém enunciou.
+//
+// O valor é texto do começo ao fim: "01" virando 1 perde o zero que identifica o
+// grupo, e "1.A" não é número nenhum.
+const GHE_FORMATO = /^\d+[A-Z]?(?:\.(?:\d+[A-Z]?|[A-Z]))*$/;
+
+// Minúscula é digitação, não outro GHE: "1.a" e "1.A" apontam para o mesmo grupo,
+// e deixar os dois entrarem criaria dois agrupamentos onde existe um.
+export function normalizeGhe(value: string | null | undefined): string {
+  return trimmed(String(value ?? "")).toUpperCase();
+}
+
+export function isGheValido(value: string) {
+  return GHE_FORMATO.test(normalizeGhe(value));
+}
+
+export const GHE_MENSAGEM_INVALIDO =
+  "GHE inválido. Use números e níveis separados por ponto, com letra opcional no fim: 1, 01, 1.1, 1.A, 1.1A, 01.1.B.";
+
 // A API devolve o CPF só com dígitos ("12345678900"), que é ruim de ler e de
 // conferir contra um documento na mão. Formata apenas o que é inequivocamente
 // CPF: 11 dígitos e nenhuma letra. Passaporte, preview mascarado e valor de
@@ -217,8 +240,8 @@ export function validateParticipanteForm(
   if (!document) {
     errors.push({ field: "document", message: "Informe o documento (CPF ou passaporte)." });
   }
-  if (trimmed(values.ghe) && !/^\d+$/.test(trimmed(values.ghe))) {
-    errors.push({ field: "ghe", message: "GHE deve ser um número." });
+  if (trimmed(values.ghe) && !isGheValido(values.ghe)) {
+    errors.push({ field: "ghe", message: GHE_MENSAGEM_INVALIDO });
   }
 
   return errors;
@@ -253,8 +276,8 @@ export function validateParticipantePatch(payload: ParticipanteInput): Participa
       errors.push({ field: "channels", message: "Canais inválidos." });
     }
   }
-  if (payload.ghe !== undefined && !Number.isInteger(payload.ghe)) {
-    errors.push({ field: "ghe", message: "GHE deve ser um número." });
+  if (payload.ghe !== undefined && !isGheValido(payload.ghe)) {
+    errors.push({ field: "ghe", message: GHE_MENSAGEM_INVALIDO });
   }
   return errors;
 }
@@ -264,13 +287,13 @@ export function buildCreatePayload(values: ParticipanteFormValues): Participante
   const email = trimmed(values.email);
   const phone = normalizePhone(values.phone);
   const document = trimmed(values.document);
-  const ghe = trimmed(values.ghe);
+  const ghe = normalizeGhe(values.ghe);
   const sector = trimmed(values.sector);
   const role = trimmed(values.role);
   if (email) payload.email = email;
   if (phone) payload.phone = phone;
   if (document) payload.document = document;
-  if (ghe) payload.ghe = Number(ghe);
+  if (ghe) payload.ghe = ghe;
   if (sector) payload.sector = sector;
   if (role) payload.role = role;
   return payload;
@@ -345,11 +368,11 @@ export function buildPatchPayload(original: Participante, values: ParticipanteFo
     payload.phone = phone;
   }
 
-  const ghe = trimmed(values.ghe);
+  const ghe = normalizeGhe(values.ghe);
   if (!ghe) {
     if (original.ghe !== null && original.ghe !== undefined) naoLimpaveis.push("ghe");
-  } else if (Number(ghe) !== original.ghe) {
-    payload.ghe = Number(ghe);
+  } else if (ghe !== normalizeGhe(original.ghe)) {
+    payload.ghe = ghe;
   }
 
   // Canal acompanha o contato, mas só entra no PATCH quando o contato mudou nesta

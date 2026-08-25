@@ -8,6 +8,8 @@ import {
   canaisDeContato,
   EMPTY_PARTICIPANTE_FORM,
   inferModalidade,
+  isGheValido,
+  normalizeGhe,
   validateParticipanteForm,
 } from "@/src/core/services/participante-form.service";
 import { withAuthenticatedRoute } from "@/src/lib/api-route";
@@ -56,7 +58,7 @@ type CreateBody = {
   email?: string;
   phone?: string;
   document?: string;
-  ghe?: number | string;
+  ghe?: string | number;
   sector?: string;
   role?: string;
 };
@@ -118,7 +120,7 @@ function sanitizeInput(body: CreateBody): ParticipanteInput {
     const trimmedValue = String(value ?? "").trim();
     return trimmedValue || undefined;
   };
-  const ghe = String(body.ghe ?? "").trim();
+  const ghe = normalizeGhe(String(body.ghe ?? ""));
   // `channels` do body é ignorado: canal é consequência do contato, e derivar aqui
   // com a mesma regra da tela impede que um cliente grave canal sem o contato dele.
   const channels = canaisDeContato({
@@ -132,7 +134,7 @@ function sanitizeInput(body: CreateBody): ParticipanteInput {
     email: text(body.email),
     phone: text(body.phone),
     document: text(body.document),
-    ghe: /^\d+$/.test(ghe) ? Number(ghe) : undefined,
+    ghe: isGheValido(ghe) ? ghe : undefined,
     sector: text(body.sector),
     role: text(body.role),
     channels: channels.length ? channels : undefined,

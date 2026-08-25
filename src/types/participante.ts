@@ -17,7 +17,10 @@ export type Participante = {
   document: string | null;
   email: string | null;
   phone: string | null;
-  ghe: number | null;
+  // Código de agrupamento, não número: aceita "01", "1.A", "01.1.B" — ver
+  // `GHE_FORMATO` em participante-form.service.ts. Guardar como número comeria o
+  // zero à esquerda e não representaria a letra.
+  ghe: string | null;
   sector: string | null;
   role: string | null;
   channels: ParticipanteCanal[];
@@ -49,7 +52,7 @@ export type ParticipanteInput = {
   email?: string | null;
   phone?: string | null;
   document?: string;
-  ghe?: number;
+  ghe?: string;
   sector?: string;
   role?: string;
   channels?: ParticipanteCanal[];

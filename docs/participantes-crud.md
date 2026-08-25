@@ -73,6 +73,12 @@ Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20
   depois ficou restrita a `passaporte`, e agora não existe mais. O documento em si já aparece na linha (`doc …`, via
   `document_preview`) e o tipo dele não muda nada do que o operador faz ali. `identifier_type` segue no tipo porque
   `inferModalidade` o lê.
+- **GHE é código, não número.** Os formatos aceitos são `1`, `01`, `1.1`, `1.A`, `1.1A`, `01.1.B`: níveis separados por
+  ponto, cada nível com dígitos, uma letra, ou dígitos seguidos de letra, e o primeiro sempre começando em dígito
+  (`GHE_FORMATO`). O valor trafega como **texto** de ponta a ponta — `Number("01")` perderia o zero que identifica o
+  grupo e `Number("1.A")` é `NaN`. Minúscula é normalizada para maiúscula na entrada (`1.a` e `1.A` são o mesmo
+  agrupamento, e aceitar os dois criaria dois), e a caixa digitada não conta como alteração no diff do PATCH. Não há
+  limite de níveis: os exemplos param em três, mas recusar um quarto seria inventar regra.
 - **Não existe limpar campo.** O formulário avisa ao vivo quais campos esvaziados serão preservados, e um PATCH que só teria "limpezas" é recusado antes de sair.
 - **Modalidade da campanha não é exposta.** É inferida pelo `identifier_type` de quem já está cadastrado (pesquisa sem ninguém importado fica "desconhecida") e o `GET` da listagem ainda devolve o campo, mas **a tela não consome mais**: desde que o documento passou a ser obrigatório sempre, a modalidade deixou de mudar qualquer decisão da UI.
 - **Filtro e busca são do cliente.** A API não pagina nem filtra; a busca ignora acento/caixa e cobre nome, setor, função, GHE e os previews.

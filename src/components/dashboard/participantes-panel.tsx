@@ -571,13 +571,16 @@ function ParticipanteForm({
 
             <div>
               <Label htmlFor="participante-ghe" {...rotuloGheProps}>GHE{creating ? " *" : ""}</Label>
+              {/* Sem inputMode="numeric": o GHE aceita letra e ponto ("01.1.B"),
+                  e o teclado numérico do celular não tem nem uma nem outro. O
+                  placeholder mostra o caso mais completo — é o que ensina o
+                  formato sem precisar de texto de ajuda embaixo. */}
               <Input
                 id="participante-ghe"
-                inputMode="numeric"
                 {...gheProps}
                 value={values.ghe}
                 onChange={(event) => set("ghe", event.target.value)}
-                placeholder="1"
+                placeholder="01.1.B"
               />
               <FieldError errors={fieldErrors} field="ghe" />
               <AvisoCampoEsvaziado {...avisos} field="ghe" />

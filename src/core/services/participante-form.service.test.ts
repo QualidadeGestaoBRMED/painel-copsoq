@@ -10,6 +10,7 @@ import {
   formatTelefone,
   formValuesFromParticipante,
   inferModalidade,
+  isGheValido,
   canaisDisponiveis,
   contagemEnvios,
   motivoBloqueioEdicao,
@@ -44,7 +45,7 @@ const participante = (overrides: Partial<Participante> = {}): Participante => ({
   document: "12345678900",
   email: "maria@empresa.com",
   phone: "+5511999999999",
-  ghe: 1,
+  ghe: "1",
   sector: "Produção",
   role: "Operadora",
   channels: ["email", "whatsapp"],
@@ -62,7 +63,7 @@ const listItem = (overrides: Partial<ParticipanteListItem> = {}): ParticipanteLi
   email_preview: "m***@empresa.com",
   phone_preview: "***9999",
   document_preview: null,
-  ghe: 1,
+  ghe: "1",
   sector: "Produção",
   role: "Operadora",
   channels: ["email"],
@@ -216,9 +217,49 @@ describe("buildCreatePayload", () => {
       phone: "+5511999999999",
       // documento vai como digitado — a API detecta CPF vs passaporte.
       document: "123.456.789-00",
-      ghe: 1,
+      ghe: "1",
       role: "Operadora",
     });
+  });
+});
+
+describe("GHE", () => {
+  const ACEITOS = ["1", "01", "1.1", "1.A", "1.1A", "01.1.B"];
+
+  it("aceita os formatos do contrato", () => {
+    for (const ghe of ACEITOS) {
+      expect(isGheValido(ghe)).toBe(true);
+      // Formulário completo: o que sobrar de erro é do GHE, e não deve sobrar nada.
+      expect(validateParticipanteForm(form({ ghe, document: "12345678900" }), { mode: "create" })).toEqual([]);
+    }
+  });
+
+  it("preserva o zero à esquerda e a letra no payload", () => {
+    // O ponto do campo ser texto: Number("01") é 1 e Number("01.1.B") é NaN.
+    expect(buildCreatePayload(form({ ghe: "01" })).ghe).toBe("01");
+    expect(buildCreatePayload(form({ ghe: "01.1.B" })).ghe).toBe("01.1.B");
+  });
+
+  it("normaliza caixa e espaço, e não conta isso como alteração", () => {
+    expect(buildCreatePayload(form({ ghe: " 1.a " })).ghe).toBe("1.A");
+    // Abrir a edição e salvar não pode reescrever o GHE só pela caixa digitada.
+    const { payload } = buildPatchPayload(
+      participante({ ghe: "1.A" }),
+      form({ phone: "+5511999999999", document: "12345678900", ghe: "1.a" }),
+    );
+    expect(payload.ghe).toBeUndefined();
+  });
+
+  it("recusa o que não é código de agrupamento", () => {
+    for (const ghe of ["A", "A.1", "1.", ".1", "1..2", "1-A", "1.AB", "1 A", "1,1"]) {
+      expect(isGheValido(ghe)).toBe(false);
+      expect(validateParticipanteForm(form({ ghe }), { mode: "create" }).map((e) => e.field)).toContain("ghe");
+    }
+  });
+
+  it("revalida o payload já montado com a mesma regra", () => {
+    expect(validateParticipantePatch({ ghe: "01.1.B" })).toEqual([]);
+    expect(validateParticipantePatch({ ghe: "1-A" }).map((e) => e.field)).toEqual(["ghe"]);
   });
 });
 
