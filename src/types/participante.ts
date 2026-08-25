@@ -95,6 +95,23 @@ export type ParticipanteAuditOutcome =
   | "participante_desativado"
   | "participante_convite_enviado";
 
+// Uma linha do histórico do card: reenvio em lote e alteração de cadastro
+// convivem aqui, e o `outcome` é o que diz qual das duas é. `outcome` fica como
+// string crua de propósito — a trilha guarda o que foi gravado no dia, inclusive
+// enums que já saíram de circulação, e um union fecharia a porta para a linha
+// antiga aparecer na tela.
+export type HistoricoCardEvento = {
+  protocolo: string | null;
+  email: string;
+  cardPhase: string | null;
+  outcome: string;
+  // Só em reenvio em lote: quantas pessoas receberam naquele disparo.
+  enviadosPara: number | null;
+  // Só em ação de cadastro: qual participante foi tocado.
+  participanteId: string | null;
+  createdAt: string;
+};
+
 export type UltimaModificacaoParticipante = {
   email: string;
   outcome: ParticipanteAuditOutcome;

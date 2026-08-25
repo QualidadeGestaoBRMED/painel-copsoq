@@ -4,6 +4,7 @@ import { randomInt } from "node:crypto";
 
 import { getPool } from "@/src/data/dashboard-cache.data";
 import type {
+  HistoricoCardEvento,
   ParticipanteAuditOutcome,
   UltimaModificacaoParticipante,
 } from "@/src/types/participante";
@@ -57,6 +58,12 @@ function ensureSchema() {
       await getPool().query(`
         create index if not exists reenvio_audit_participante_recente_idx
           on reenvio_audit (participante_id, created_at desc)
+      `);
+      // O índice liderado por card_id foi criado, largado e agora volta: o
+      // histórico por card é a consulta que faltava quando ele foi derrubado.
+      await getPool().query(`
+        create index if not exists reenvio_audit_card_recente_idx
+          on reenvio_audit (card_id, created_at desc)
       `);
     })().catch((error) => {
       // Permite nova tentativa no próximo request em vez de cachear a falha.
@@ -183,5 +190,56 @@ export async function selectUltimaModificacaoParticipante(
     email: row.email,
     outcome: row.outcome as ParticipanteAuditOutcome,
     createdAt: row.created_at.toISOString(),
+  };
+}
+
+// Histórico do card: reenvios e alterações de cadastro na mesma linha do tempo,
+// que é como o operador pensa ("o que aconteceu nesta pesquisa"). As duas
+// naturezas de linha convivem na tabela e se distinguem pelo `outcome`; as
+// colunas que só servem a uma delas vêm nulas na outra.
+//
+// Aqui a consulta chaveia por card, ao contrário da leitura por participante —
+// e a ressalva de lá vale como aviso: o `card_id` de uma linha de participante é
+// o que o chamador informou, sem ninguém confirmar o vínculo com a API. Então
+// esta é uma visão do que o painel registrou naquele card, não uma prova do
+// vínculo.
+//
+// `limit` existe para a tela não puxar anos de trilha de um card movimentado; o
+// chamador recebe de volta se houve corte, para dizer isso em vez de fingir que
+// aquilo é tudo.
+export async function selectHistoricoDoCard(
+  cardId: string,
+  { limit = 100 }: { limit?: number } = {},
+): Promise<{ eventos: HistoricoCardEvento[]; truncado: boolean }> {
+  await ensureSchema();
+  const result = await getPool().query<{
+    protocolo: string | null;
+    email: string;
+    card_phase: string | null;
+    outcome: string;
+    enviados_para: number | null;
+    participante_id: string | null;
+    created_at: Date;
+  }>(
+    `select protocolo, email, card_phase, outcome, enviados_para, participante_id, created_at
+       from reenvio_audit
+      where card_id = $1
+      order by created_at desc
+      limit $2`,
+    [cardId, limit + 1],
+  );
+
+  const truncado = result.rows.length > limit;
+  return {
+    eventos: result.rows.slice(0, limit).map((row) => ({
+      protocolo: row.protocolo,
+      email: row.email,
+      cardPhase: row.card_phase,
+      outcome: row.outcome,
+      enviadosPara: row.enviados_para,
+      participanteId: row.participante_id,
+      createdAt: row.created_at.toISOString(),
+    })),
+    truncado,
   };
 }
