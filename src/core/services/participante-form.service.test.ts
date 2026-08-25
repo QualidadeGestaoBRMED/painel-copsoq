@@ -362,6 +362,40 @@ describe("parseParticipanteApiError", () => {
     expect(parsed.message).toBe("document é obrigatório em campanha por CPF.");
   });
 
+  it("troca a recusa de documento por uma frase genérica no campo", () => {
+    const parsed = parseParticipanteApiError(422, {
+      detail:
+        "document CPF com 9 dígito(s) — o CPF tem 11 e os zeros à esquerda fazem parte dele; formate a coluna como Texto na planilha",
+    });
+
+    expect(parsed.fieldErrors).toEqual([
+      { field: "document", message: "Formato de documento inválido — confira o CPF ou passaporte." },
+    ]);
+    expect(parsed.message).toBe("Verifique os campos destacados.");
+    expect(parsed.message).not.toContain("document");
+  });
+
+  it("vale para qualquer contagem de dígitos e também no envelope campo a campo", () => {
+    expect(parseParticipanteApiError(422, { detail: "CPF com 12 dígito(s)" }).fieldErrors[0]!.message).toBe(
+      "Formato de documento inválido — confira o CPF ou passaporte.",
+    );
+
+    const parsed = parseParticipanteApiError(422, {
+      detail: [
+        {
+          type: "value_error",
+          loc: ["body", "document"],
+          msg: "Value error, CPF com 8 dígito(s) — formate a coluna como Texto na planilha",
+          ctx: { error: "CPF com 8 dígito(s) — formate a coluna como Texto na planilha" },
+        },
+      ],
+    });
+    expect(parsed.fieldErrors[0]).toEqual({
+      field: "document",
+      message: "Formato de documento inválido — confira o CPF ou passaporte.",
+    });
+  });
+
   it("repassa o detail de 409 (regra de negócio) e usa fallback quando não há corpo", () => {
     expect(parseParticipanteApiError(409, { detail: "Participante já respondeu." }).message).toBe(
       "Participante já respondeu.",

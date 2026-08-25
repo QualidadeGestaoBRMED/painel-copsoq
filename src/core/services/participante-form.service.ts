@@ -416,6 +416,18 @@ function traduzirStatusAvaliacao(detail: string): string | null {
   return `Esta pesquisa ${fase} — não é mais possível incluir ou editar participantes.`;
 }
 
+// O documento fora de forma chega como "document CPF com 9 dígito(s) — o CPF tem
+// 11 e os zeros à esquerda fazem parte dele; formate a coluna como Texto na
+// planilha": nome de campo da API, placeholder de código e conselho de quem importa
+// em lote (aqui o cadastro é um por um, não há coluna para formatar). Nada disso
+// vira ação na tela, e a contagem de dígitos também não: o operador tem o documento
+// na mão para conferir. Uma frase só, genérica, embaixo do campo.
+const DOCUMENTO_INVALIDO = "Formato de documento inválido — confira o CPF ou passaporte.";
+
+function traduzirDocumentoInvalido(detail: string): string | null {
+  return /CPF com \d+ d[íi]gito/i.test(detail) ? DOCUMENTO_INVALIDO : null;
+}
+
 export type ParticipanteApiError = {
   status: number;
   // Mensagem apresentável ao usuário (detail string, `mensagem` do 422 ou fallback).
@@ -431,10 +443,10 @@ export function parseParticipanteApiError(status: number, body: unknown): Partic
   const payload = (body ?? {}) as Record<string, unknown>;
   const detail = payload.detail;
   const fieldErrors: ParticipanteFieldError[] = Array.isArray(detail)
-    ? (detail as RawValidationItem[]).map((item) => ({
-        field: fieldFromLoc(item?.loc),
-        message: messageFromItem(item ?? {}),
-      }))
+    ? (detail as RawValidationItem[]).map((item) => {
+        const message = messageFromItem(item ?? {});
+        return { field: fieldFromLoc(item?.loc), message: traduzirDocumentoInvalido(message) ?? message };
+      })
     : [];
 
   // O `detail` da API vem em duas naturezas: array de erros de validação (já
@@ -445,6 +457,20 @@ export function parseParticipanteApiError(status: number, body: unknown): Partic
   // informação mais precisa que existe (ex.: o motivo exato de um 409), com uma
   // exceção: a recusa por status da avaliação, reescrita acima.
   const detailString = typeof detail === "string" ? detail : "";
+
+  // A recusa do CPF vem como `detail` string, mas é erro de um campo: viraria só
+  // banner no topo, longe do campo que precisa ser corrigido. Reescrita, ela entra
+  // na lista de erros de campo e o banner passa a apontar para o destaque, como
+  // no 422 campo a campo.
+  const documentoInvalido = fieldErrors.length ? null : traduzirDocumentoInvalido(detailString);
+  if (documentoInvalido) {
+    return {
+      status,
+      message: "Verifique os campos destacados.",
+      fieldErrors: [{ field: "document", message: documentoInvalido }],
+    };
+  }
+
   const mensagem =
     status === 404
       ? fallbackMessage(status, fieldErrors)
