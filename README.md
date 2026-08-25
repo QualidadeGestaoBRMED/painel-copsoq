@@ -25,6 +25,28 @@ npm test         # vitest
 npm run sync     # sincroniza o snapshot ⚠️ grava no Neon de PRODUÇÃO
 ```
 
+#### Semear uma pesquisa que não existe no Pipefy (dev)
+
+Para exercitar reenvio e cadastro de participantes contra uma avaliação que só
+existe no banco da API COPSOQ, sem card no Pipefy:
+
+```bash
+npm run seed:card -- --card-id=<id da avaliação>          # ensaio: só descreve
+npm run seed:card -- --card-id=<id> --empresa="X" --yes   # grava
+npm run seed:card -- --card-id=<id> --remove --yes        # limpa
+```
+
+Ele injeta no snapshot uma linha clonada de uma real (marcada `SEED DEV`,
+empresa `ZZ TESTE <id>`) e o item de pesquisa vinculado a ela, que é o que faz o
+card aparecer no modal do painel. Sem `--yes` nada é gravado, e o comando sempre
+imprime o host de destino — **`DATABASE_URL` costuma apontar para o Neon de
+produção**. O próximo `npm run sync` apaga a linha semeada.
+
+As duas telas também abrem direto por URL, sem depender do snapshot:
+`/participantes?cardId=<id>` e `/reenvio?cardId=<id>`. O único ponto que exige
+o card no Pipefy é o **disparo** do reenvio (`POST /api/reenvio`), que confirma
+o card antes de mandar.
+
 ### Telas
 
 | Rota | O que é |
