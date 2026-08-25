@@ -1077,11 +1077,13 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
     return () => clearTimeout(timer);
   }, [aviso]);
 
-  // Buscar, trocar de filtro, recarregar a lista ou mudar o tamanho da página
-  // sempre devolve o operador para a primeira página.
+  // Buscar, trocar de filtro, mudar o tamanho da página ou trocar de pesquisa
+  // devolve o operador para a primeira página. Recarregar a lista, não: editar,
+  // excluir ou enviar convite refaz `items`, e voltar para a página 1 a cada
+  // salvamento perde o lugar de quem está trabalhando na página 4.
   useEffect(() => {
     setCurrentPage(1);
-  }, [busca, filtro, envioAtivo, pageSize, items]);
+  }, [busca, filtro, envioAtivo, pageSize, cardId]);
 
   const cabecalho = (
     <>
@@ -1283,7 +1285,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                           type="button"
                           className="h-7 px-2 text-[11px]"
                           disabled={safeCurrentPage <= 1}
-                          onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                          onClick={() => setCurrentPage(Math.max(1, safeCurrentPage - 1))}
                         >
                           Anterior
                         </Button>
@@ -1293,7 +1295,7 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                           type="button"
                           className="h-7 px-2 text-[11px]"
                           disabled={safeCurrentPage >= totalPages}
-                          onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                          onClick={() => setCurrentPage(Math.min(totalPages, safeCurrentPage + 1))}
                         >
                           Próxima
                         </Button>
