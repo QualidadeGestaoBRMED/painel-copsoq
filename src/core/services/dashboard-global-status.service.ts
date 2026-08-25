@@ -1,5 +1,5 @@
 import { computeJornadaStatus } from "@/src/core/services/jornada-status.service";
-import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
+import { buildNr1FlowTree, PESQUISA_STAGE_LABEL } from "@/src/core/services/nr1-flow.service";
 import { normalizeText } from "@/src/core/utils/normalize";
 import type {
   DashboardGlobalStatusView,
@@ -35,7 +35,7 @@ function currentFlowPhase(demands: Nr1FlowDemand[]) {
     const copsoqStage = demand.copsoqStages.find((stage) => stage.status === "current");
     if (copsoqStage) {
       return {
-        label: `${demand.label} - Pesquisa COPSOQ / ${copsoqStage.label}`,
+        label: `${demand.label} - ${PESQUISA_STAGE_LABEL} / ${copsoqStage.label}`,
         days: copsoqStage.days,
       };
     }

@@ -40,9 +40,13 @@ const VISITA_STAGE: RoadmapStageDef = {
   label: "Agendamento de Visita",
   match: (name) => name.includes("agend") || name.includes("visita"),
 };
+// O rótulo da macrofase é lido também pelo status global, que compõe
+// "<demanda> - <fase> / <sub-etapa>": duas cópias do texto já divergiram uma vez.
+export const PESQUISA_STAGE_LABEL = "Pesquisa NR 01";
+
 const PESQUISA_STAGE: RoadmapStageDef = {
   id: "pesquisa",
-  label: "Pesquisa COPSOQ",
+  label: PESQUISA_STAGE_LABEL,
   match: (name) => name.includes("pesquisa") || name.includes("copsoq"),
 };
 const AGUARDANDO_RELATORIOS_STAGE: RoadmapStageDef = {
