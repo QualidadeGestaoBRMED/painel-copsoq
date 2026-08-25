@@ -156,14 +156,7 @@ function ParticipanteRow({
       className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-2.5 py-2 text-xs odd:bg-muted/20"
     >
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-medium text-foreground">{item.name || "(sem nome)"}</span>
-          {/* A tag de identificação marca a exceção da linha, não a modalidade da
-              pesquisa: `dt` e `cpf` (inclusive em campanha cpf_gate) valem para
-              todo mundo daquela pesquisa, então a tag repetiria em cada linha
-              sem distinguir ninguém. Só passaporte diz algo sobre a pessoa. */}
-          {item.identifier_type === "passaporte" ? <Badge variant="outline">passaporte</Badge> : null}
-        </div>
+        <p className="truncate font-medium text-foreground">{item.name || "(sem nome)"}</p>
         <p className="mt-0.5 truncate text-muted-foreground">
           {contato || "sem contato"}
           {item.document_preview ? ` · doc ${formatDocumento(item.document_preview)}` : ""}
