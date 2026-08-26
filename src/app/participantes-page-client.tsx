@@ -34,15 +34,30 @@ export default function ParticipantesPageClient({ initialCardId }: { initialCard
   return (
     <main className="min-h-screen bg-background">
       <div className="container py-6 sm:py-8">
-        {/* Mais largo que o padrão de página do painel: a linha do participante
-            carrega nome, tags, contato, lotação e três ações, e o zoom de 125% do
-            painel come parte da largura útil — em 3xl o contato saía com "…". */}
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
-          <header className="rounded-lg border border-border bg-card p-4 shadow-sm sm:px-6">
+        {/* Mesma largura da página do dashboard: esta rota é a continuação daquela
+            tela, e uma moldura mais estreita fazia a nav e a lista pularem de
+            largura na ida e na volta. Largura também é o que a linha do
+            participante pede — nome, tags, contato, lotação e ação, com o zoom de
+            125% do painel comendo parte do útil; em 6xl o contato saía com "…". */}
+        <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-4">
+          {/* Mesmas medidas do DashboardHeader — padding, distância marca/título,
+              altura da marca e corpo do título. Só o lado direito é diferente (um
+              botão contra três controles), então a linha não precisa quebrar em
+              lg. width/height explícitos no img: sem eles o w-auto vale 0 até a
+              imagem carregar e o título salta ~176px para a direita (CLS). */}
+          <header className="rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
             <div className="flex items-center justify-between gap-4">
-              <div className="flex min-w-0 items-center gap-4">
-                <img src="/marca-principal-cor-small.png" alt="BR MED Saúde Corporativa" width={220} height={50} className="h-9 w-auto" />
-                <p className="ml-3 truncate text-lg font-semibold text-foreground">Participantes da pesquisa</p>
+              <div className="flex min-w-0 items-center gap-8 sm:gap-10">
+                <img
+                  src="/marca-principal-cor-small.png"
+                  alt="BR MED Saúde Corporativa"
+                  width={220}
+                  height={50}
+                  className="h-10 w-auto sm:h-11"
+                />
+                <p className="min-w-0 truncate text-lg font-semibold text-foreground sm:pl-2 sm:text-xl">
+                  Participantes da pesquisa
+                </p>
               </div>
               {podeVoltarNoHistorico ? (
                 <Button variant="ghost" size="sm" className="shrink-0" onClick={() => router.back()}>
