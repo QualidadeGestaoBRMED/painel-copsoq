@@ -765,12 +765,17 @@ function destinatarioDoSalvo(
 function EnvioModal({
   cardId,
   item,
+  origem,
   onClose,
   onEnviado,
   onDesatualizado,
 }: {
   cardId: string;
   item: DestinatarioEnvio;
+  // De onde o modal foi aberto. Só existe quando veio de um salvamento, e é o que
+  // dá o contexto que a tela intermediária dava antes: o cadastro foi gravado e
+  // nada foi disparado por causa disso.
+  origem?: "cadastro" | "edicao";
   onClose: () => void;
   onEnviado: (mensagem: string) => void;
   // 404/409/422 dizem que a listagem do painel está velha (a pessoa saiu da
@@ -797,6 +802,7 @@ function EnvioModal({
   const envios = contagemEnvios(item);
   const reenvio = (envios ?? 0) > 0;
   const nome = item.name?.trim() || "este participante";
+  const salvo = origem === "cadastro" ? "cadastrado" : origem === "edicao" ? "atualizado" : null;
   const escolhidos = disponiveis.filter((canal) => canais.includes(canal));
   const descricaoCanais = escolhidos.map((canal) => ROTULO_CANAL[canal]).join(" e ");
   // Diz em palavras o que as caixas marcadas significam: quem desmarcou um canal
@@ -907,9 +913,12 @@ function EnvioModal({
         </Button>
       </div>
 
-      {envios ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          {envios === 1 ? "1 envio já foi feito" : `${envios} envios já foram feitos`} para esta pessoa.
+      {/* Abre logo depois de salvar, então a primeira linha diz o que já aconteceu
+          (o cadastro está gravado) e o que não aconteceu (nada saiu). Sem isso o
+          modal apareceria como se o salvamento tivesse disparado algo. */}
+      {salvo ? (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {nome} foi {salvo}. Nada foi disparado por causa disso — a pesquisa só sai se você mandar agora.
         </p>
       ) : null}
 
@@ -950,6 +959,14 @@ function EnvioModal({
       ) : (
         <div className="mt-4">
           <Label>Canais do envio</Label>
+          {/* Zero canal é beco sem saída se não for explicado: não há caixa para
+              marcar, e "marque pelo menos um" não diz o que fazer. Este caso era da
+              tela intermediária, e voltou para cá com ela. */}
+          {!disponiveis.length ? (
+            <p className="mt-1.5 text-sm text-muted-foreground">
+              Não há canal para enviar{motivoDaFalta}. Feche, preencha o contato no cadastro e mande daqui.
+            </p>
+          ) : null}
           <div className="mt-1.5 flex flex-wrap gap-4">
             {disponiveis.map((canal) => (
               <label key={canal} className="inline-flex items-center gap-2 text-sm">
@@ -966,9 +983,13 @@ function EnvioModal({
               </label>
             ))}
           </div>
-          <p className={cn("mt-2.5 text-xs", rotulos.length ? "text-foreground" : "text-muted-foreground")}>
-            {efeitoDaEscolha}
-          </p>
+          {/* Só quando há caixa para marcar: sem canal nenhum, "marque pelo menos
+              um" contradiria a linha acima, que já disse que não há o que marcar. */}
+          {disponiveis.length ? (
+            <p className={cn("mt-2.5 text-xs", rotulos.length ? "text-foreground" : "text-muted-foreground")}>
+              {efeitoDaEscolha}
+            </p>
+          ) : null}
         </div>
       )}
 
@@ -1006,52 +1027,6 @@ function EnvioModal({
             </Button>
           </>
         )}
-      </div>
-    </Overlay>
-  );
-}
-
-// Perguntado logo depois de salvar — cadastro ou edição: é onde o operador ainda
-// tem a pessoa em mente, e é o único caminho para o convite desde que a linha
-// deixou de ter botão de envio. Recusar é o caminho seguro (nada é disparado),
-// então "Agora não" é o botão neutro.
-function ConviteAposSalvarModal({
-  destinatario,
-  origem,
-  onDispensar,
-  onEnviar,
-}: {
-  destinatario: DestinatarioEnvio;
-  origem: "cadastro" | "edicao";
-  onDispensar: () => void;
-  onEnviar: () => void;
-}) {
-  const nome = destinatario.name?.trim() || "o participante";
-  const semCanal = !canaisDisponiveis(destinatario).length;
-  // Reenvio na edição é o caso comum de quem corrige um e-mail errado: o botão diz
-  // que aquela pessoa já recebeu algo antes.
-  const reenvio = (contagemEnvios(destinatario) ?? 0) > 0;
-  const salvo = origem === "cadastro" ? "cadastrado" : "atualizado";
-
-  return (
-    <Overlay onClose={onDispensar}>
-      <h4 className="text-base font-semibold">
-        {reenvio ? "Reenviar individualmente a pesquisa agora?" : "Enviar individualmente a pesquisa agora?"}
-      </h4>
-      <p className="mt-2 text-sm text-muted-foreground">
-        {semCanal
-          ? `${nome} foi ${salvo} sem e-mail e sem celular, então não há canal para enviar o convite.`
-          : `${nome} foi ${salvo}. O convite só sai se você mandar — salvar não disparou nada.`}
-      </p>
-
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onDispensar}>
-          Agora não
-        </Button>
-        <Button size="sm" onClick={onEnviar} disabled={semCanal}>
-          <Send className="h-3.5 w-3.5" />
-          {reenvio ? "Reenviar pesquisa" : "Enviar pesquisa"}
-        </Button>
       </div>
     </Overlay>
   );
@@ -1171,13 +1146,11 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
   const [envio, setEnvio] = useState<ParticipanteFiltroEnvio>(FILTRO_ENVIO_PADRAO);
   const [form, setForm] = useState<FormMode | null>(null);
   const [acao, setAcao] = useState<
-    | { kind: "enviar"; item: DestinatarioEnvio }
+    // `origem` só existe quando o envio foi aberto por um salvamento — é o que
+    // deixa o modal dizer "acabou de ser atualizado" em vez de aparecer do nada.
+    | { kind: "enviar"; item: DestinatarioEnvio; origem?: "cadastro" | "edicao" }
     | { kind: "excluir"; item: ParticipanteListItem }
     | null
-  >(null);
-  // Salvamento concluído esperando a decisão de enviar ou não.
-  const [convitePendente, setConvitePendente] = useState<
-    { destinatario: DestinatarioEnvio; origem: "cadastro" | "edicao" } | null
   >(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]!);
@@ -1477,22 +1450,11 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
         </div>
       ) : null}
 
-      {convitePendente ? (
-        <ConviteAposSalvarModal
-          destinatario={convitePendente.destinatario}
-          origem={convitePendente.origem}
-          onDispensar={() => setConvitePendente(null)}
-          onEnviar={() => {
-            setAcao({ kind: "enviar", item: convitePendente.destinatario });
-            setConvitePendente(null);
-          }}
-        />
-      ) : null}
-
       {acao?.kind === "enviar" ? (
         <EnvioModal
           cardId={cardId}
           item={acao.item}
+          origem={acao.origem}
           onClose={() => setAcao(null)}
           onEnviado={(mensagem) => {
             setAcao(null);
@@ -1538,7 +1500,10 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
             setForm(null);
             mostrarAviso(mensagem);
             void carregar();
-            setConvitePendente({ destinatario: salvo, origem });
+            // Direto na escolha de canal. A pergunta "deseja enviar agora?" que
+            // existia aqui era uma tela só para responder sim — e quem responde não
+            // tem o "Cancelar" do próprio modal, que não dispara nada.
+            setAcao({ kind: "enviar", item: salvo, origem });
           }}
         />
       ) : null}
