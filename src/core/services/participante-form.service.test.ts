@@ -11,7 +11,9 @@ import {
   formValuesFromParticipante,
   inferModalidade,
   isGheValido,
+  canaisBloqueados,
   canaisDisponiveis,
+  canaisEnviaveis,
   contagemEnvios,
   motivoBloqueioEdicao,
   motivoBloqueioEnvio,
@@ -155,8 +157,6 @@ describe("validateParticipanteForm", () => {
 
   it("exige pelo menos e-mail ou celular", () => {
     const errors = validateParticipanteForm(form({ email: "", phone: "" }), { mode: "create" });
-    // Em `channels` porque a falta é do canal: a tela mostra sob "Canais", e não
-    // culpa um dos dois campos — preencher qualquer um resolve.
     expect(errors).toEqual(
       expect.arrayContaining([
         { field: "channels", message: expect.stringContaining("pelo menos um canal de contato") },
@@ -590,6 +590,50 @@ describe("recebeuConvite pelo status por canal", () => {
     expect(
       recebeuConvite(listItem({ invites_sent: 1, last_notification: [{ channel: "email", status: "QUEUED_V2" }] })),
     ).toBe(false);
+  });
+});
+
+describe("canal recusado não é oferecido", () => {
+  const optOut = (canal: "email" | "whatsapp", failure_code: string) =>
+    listItem({
+      invites_sent: 1,
+      last_notification: [{ channel: canal, status: "REJECTED", failure_code, retriable: false }],
+    });
+
+  it("tira do envio o canal de quem pediu para sair", () => {
+    const item = optOut("email", "blocked_by_recipient");
+    expect(canaisDisponiveis(item)).toEqual(["email", "whatsapp"]);
+    expect(canaisEnviaveis(item)).toEqual(["whatsapp"]);
+    expect(canaisBloqueados(item)).toEqual([{ canal: "email", motivo: "pediu para não receber mais" }]);
+    // Sobrou canal: o envio segue possível, só não por e-mail.
+    expect(motivoBloqueioEnvio(item)).toBeNull();
+  });
+
+  it("bloqueia o envio quando nenhum canal sobra", () => {
+    const item = listItem({
+      invites_sent: 1,
+      last_notification: [
+        { channel: "email", status: "REJECTED", failure_code: "blocked_by_recipient" },
+        { channel: "whatsapp", status: "REJECTED", failure_code: "blocked_by_provider" },
+      ],
+    });
+    expect(canaisEnviaveis(item)).toEqual([]);
+    expect(motivoBloqueioEnvio(item)).toContain("disparo indevido");
+  });
+
+  it("falha de cadastro NÃO bloqueia: corrigir o dado é o caminho normal", () => {
+    const item = listItem({
+      invites_sent: 1,
+      last_notification: [
+        { channel: "email", status: "PERMANENT_FAILURE", failure_code: "invalid_address", retriable: false },
+      ],
+    });
+    expect(canaisEnviaveis(item)).toEqual(["email", "whatsapp"]);
+    expect(motivoBloqueioEnvio(item)).toBeNull();
+  });
+
+  it("REJECTED sem failure_code legível ainda bloqueia o canal", () => {
+    expect(canaisEnviaveis(optOut("whatsapp", ""))).toEqual(["email"]);
   });
 });
 

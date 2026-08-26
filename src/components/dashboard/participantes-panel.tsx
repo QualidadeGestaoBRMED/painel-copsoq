@@ -29,15 +29,17 @@ import { descreverUltimaModificacao } from "@/src/core/services/participante-aud
 import {
   buildCreatePayload,
   buildPatchPayload,
-  canaisDisponiveis,
+  canaisBloqueados,
+  canaisEnviaveis,
   contagemEnvios,
   EMPTY_PARTICIPANTE_FORM,
+  envioConhecido,
   filterParticipantes,
   formatDocumento,
   formatTelefone,
   formValuesFromParticipante,
-  envioConhecido,
   motivoBloqueioEdicao,
+  notificacoesDe,
   PARTICIPANTE_CANAIS,
   resumoParticipantes,
   validateParticipanteForm,
@@ -51,6 +53,7 @@ import type {
   ParticipanteCanal,
   ParticipanteFieldError,
   ParticipanteListItem,
+  ParticipanteNotificacao,
   UltimaModificacaoParticipante,
 } from "@/src/types/participante";
 
@@ -461,7 +464,10 @@ function ParticipanteForm({
     // decide entre "Enviar" e "Reenviar".
     onSaved(
       nomeSalvo ? `Participante ${nomeSalvo} ${acao}.` : `Participante ${acao}.`,
-      destinatarioDoSalvo(result.data, editing ? contagemEnvios(mode.item) : 0),
+      destinatarioDoSalvo(result.data, {
+        invitesSent: editing ? contagemEnvios(mode.item) : 0,
+        notificacoes: editing ? notificacoesDe(mode.item) : [],
+      }),
       editing ? "edicao" : "cadastro",
     );
   };
@@ -566,7 +572,7 @@ function ParticipanteForm({
                 {...gheProps}
                 value={values.ghe}
                 onChange={(event) => set("ghe", event.target.value)}
-                placeholder="01.1.B"
+                placeholder="01"
               />
               <FieldError errors={fieldErrors} field="ghe" />
               <AvisoCampoEsvaziado {...avisos} field="ghe" />
@@ -690,18 +696,26 @@ type DestinatarioEnvio = {
   email_preview: string | null;
   phone_preview: string | null;
   invites_sent?: number | null;
+  // Vem junto porque é o que diz se algum canal está descadastrado: sem isto o
+  // modal ofereceria o canal de quem pediu para sair, e o PATCH não devolve o
+  // campo — quem sabe é a listagem.
+  last_notification?: ParticipanteNotificacao[] | null;
 };
 
 // Da resposta do POST/PATCH para o envio: o contato real faz o papel do preview,
 // já com o que acabou de ser salvo. A contagem de envios vem de fora — no cadastro
 // é zero por definição, na edição é a que a listagem conhecia.
-function destinatarioDoSalvo(salvo: Participante, invitesSent: number | null): DestinatarioEnvio {
+function destinatarioDoSalvo(
+  salvo: Participante,
+  { invitesSent, notificacoes }: { invitesSent: number | null; notificacoes: ParticipanteNotificacao[] | null },
+): DestinatarioEnvio {
   return {
     id: salvo.id,
     name: salvo.name,
     email_preview: salvo.email,
     phone_preview: salvo.phone,
     invites_sent: invitesSent,
+    last_notification: notificacoes,
   };
 }
 
@@ -716,7 +730,11 @@ function EnvioModal({
   onClose: () => void;
   onEnviado: (mensagem: string) => void;
 }) {
-  const disponiveis = canaisDisponiveis(item);
+  // Canais que dão para usar, não só os que têm contato: quem está descadastrado
+  // ou foi recusado pelo provedor sai da lista em vez de aparecer marcável — o
+  // disparo não tem desfazer, e insistir nesses é violação, não tentativa.
+  const disponiveis = canaisEnviaveis(item);
+  const bloqueados = canaisBloqueados(item);
   // Todos os canais disponíveis marcados: é o caso mais comum, e desmarcar é
   // mais rápido do que procurar o que marcar.
   const [canais, setCanais] = useState<ParticipanteCanal[]>(disponiveis);
@@ -736,6 +754,11 @@ function EnvioModal({
     (canal) => ROTULO_CONTATO[canal],
   );
   const motivoDaFalta = semContato.length ? ` — não há ${semContato.join(" nem ")} cadastrado` : "";
+  // O canal recusado não se explica pela ausência: sem dizer o motivo, o operador
+  // procura o contato que está cadastrado e não entende por que não há caixa.
+  const avisoBloqueio = bloqueados
+    .map(({ canal, motivo }) => `${ROTULO_CANAL[canal]}: ${motivo} — não entra neste disparo.`)
+    .join(" ");
   const efeitoDaEscolha = !rotulos.length
     ? "Marque pelo menos um canal para enviar."
     : rotulos.length === 1
@@ -779,6 +802,15 @@ function EnvioModal({
         <p className="mt-3 text-xs text-muted-foreground">
           {envios === 1 ? "1 envio já foi feito" : `${envios} envios já foram feitos`} para esta pessoa.
         </p>
+      ) : null}
+
+      {/* Canal recusado sai da lista de caixas, mas some sem explicação se não for
+          dito: o contato está cadastrado, e o operador iria procurar por que não há
+          a caixa dele. */}
+      {avisoBloqueio ? (
+        <Alert variant="warning" className="mt-3">
+          {avisoBloqueio}
+        </Alert>
       ) : null}
 
       {confirmando ? (
@@ -862,7 +894,7 @@ function ConviteAposSalvarModal({
   onEnviar: () => void;
 }) {
   const nome = destinatario.name?.trim() || "o participante";
-  const semCanal = !canaisDisponiveis(destinatario).length;
+  const semCanal = !canaisEnviaveis(destinatario).length;
   // Reenvio na edição é o caso comum de quem corrige um e-mail errado: o botão diz
   // que aquela pessoa já recebeu algo antes.
   const reenvio = (contagemEnvios(destinatario) ?? 0) > 0;

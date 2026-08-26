@@ -534,6 +534,8 @@ function fallbackMessage(status: number, fieldErrors: ParticipanteFieldError[]):
 // usuário tomar 409.
 // ---------------------------------------------------------------------------
 
+const ROTULO_CANAL_CURTO: Record<ParticipanteCanal, string> = { email: "e-mail", whatsapp: "WhatsApp" };
+
 export function motivoBloqueioEdicao(item: ParticipanteListItem): string | null {
   if (item.responded) return "Não é possível editar um participante que já respondeu.";
   if (!item.active) return "Participante excluído — a API não aceita edição.";
@@ -576,10 +578,63 @@ const STATUS_RECEBIDO = new Set(["SENT", "DELIVERED"]);
 // não entra em nenhum lado do subfiltro.
 const STATUS_EM_CURSO = new Set(["PENDING"]);
 
+// Recusa que reenviar não resolve e nem deveria tentar: `REJECTED` é
+// blocklist/descadastro. Por canal, porque a pessoa pode ter pedido para sair do
+// e-mail e continuar aceitando WhatsApp.
+const STATUS_RECUSA = new Set(["REJECTED"]);
+
+// Códigos em que insistir é violação, não tentativa: quem pediu para sair e
+// recusa do provedor. Diferente de `invalid_address`/`no_contact`, que reenviar
+// resolve DEPOIS de corrigir o cadastro — e corrigir o cadastro é exatamente de
+// onde o disparo sai agora, então esses não bloqueiam nada.
+const FAILURE_NAO_REENVIAR: Record<string, string> = {
+  blocked_by_recipient: "pediu para não receber mais",
+  blocked_by_provider: "recusado pelo provedor",
+};
+
+// Por que este canal não deve receber de novo — `null` quando pode.
+export function bloqueioDoCanal(notificacao: ParticipanteNotificacao): string | null {
+  const codigo = notificacao.failure_code ?? "";
+  const motivo = FAILURE_NAO_REENVIAR[codigo];
+  if (motivo) return motivo;
+  if (STATUS_RECUSA.has(notificacao.status)) return "descadastrado neste canal";
+  return null;
+}
+
+// Canais que têm contato mas não devem ser usados. Some com o canal do modal em
+// vez de deixar o operador marcar e o disparo virar violação de opt-out.
+export function canaisBloqueados(
+  item: ParticipanteComNotificacoes & { email_preview: string | null; phone_preview: string | null },
+): Array<{ canal: ParticipanteCanal; motivo: string }> {
+  const notificacoes = notificacoesDe(item) ?? [];
+  const disponiveis = canaisDisponiveis(item);
+  return notificacoes
+    .filter((n): n is ParticipanteNotificacao & { channel: ParticipanteCanal } =>
+      disponiveis.includes(n.channel as ParticipanteCanal),
+    )
+    .map((n) => ({ canal: n.channel, motivo: bloqueioDoCanal(n) }))
+    .filter((entrada): entrada is { canal: ParticipanteCanal; motivo: string } => Boolean(entrada.motivo));
+}
+
+// O que o modal de envio pode oferecer: tem contato e não está recusado.
+export function canaisEnviaveis(
+  item: ParticipanteComNotificacoes & { email_preview: string | null; phone_preview: string | null },
+): ParticipanteCanal[] {
+  const bloqueados = new Set(canaisBloqueados(item).map((entrada) => entrada.canal));
+  return canaisDisponiveis(item).filter((canal) => !bloqueados.has(canal));
+}
+
 export function motivoBloqueioEnvio(item: ParticipanteListItem): string | null {
   if (item.responded) return "Já respondeu a pesquisa — não há convite para enviar.";
   if (!item.active) return "Participante excluído — não recebe mais disparo.";
   if (!canaisDisponiveis(item).length) return "Sem e-mail e sem celular — não há canal para enviar.";
+  // Todos os canais com contato estão recusados: insistir aqui é violação de
+  // opt-out, e corrigir o cadastro não desfaz um descadastro.
+  const bloqueados = canaisBloqueados(item);
+  if (bloqueados.length && !canaisEnviaveis(item).length) {
+    const motivos = bloqueados.map(({ canal, motivo }) => `${ROTULO_CANAL_CURTO[canal]} ${motivo}`);
+    return `Sem canal liberado — ${motivos.join(" e ")}. Reenviar seria disparo indevido.`;
+  }
   return null;
 }
 
