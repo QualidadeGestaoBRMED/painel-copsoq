@@ -11,9 +11,8 @@ import {
   formValuesFromParticipante,
   inferModalidade,
   isGheValido,
-  canaisBloqueados,
+  canaisComRecusa,
   canaisDisponiveis,
-  canaisEnviaveis,
   contagemEnvios,
   motivoBloqueioEdicao,
   motivoBloqueioEnvio,
@@ -667,23 +666,24 @@ describe("causasDeEnvio", () => {
   });
 });
 
-describe("canal recusado não é oferecido", () => {
+describe("canal recusado avisa, mas não é barrado", () => {
   const optOut = (canal: "email" | "whatsapp", failure_code: string) =>
     listItem({
       invites_sent: 1,
       last_notification: [{ channel: canal, status: "REJECTED", failure_code, retriable: false }],
     });
 
-  it("tira do envio o canal de quem pediu para sair", () => {
-    const item = optOut("email", "blocked_by_recipient");
+  // A regressão que isto trava: `last_notification` descreve a mensagem que foi
+  // para o contato ANTIGO. Quem corrige o WhatsApp errado e salva está trocando o
+  // destinatário, e barrar pela recusa do número velho trancaria a tela justamente
+  // no caso que ela existe para resolver.
+  it("mantém o canal recusado disponível para envio", () => {
+    const item = optOut("whatsapp", "blocked_by_recipient");
     expect(canaisDisponiveis(item)).toEqual(["email", "whatsapp"]);
-    expect(canaisEnviaveis(item)).toEqual(["whatsapp"]);
-    expect(canaisBloqueados(item)).toEqual([{ canal: "email", motivo: "pediu para não receber mais" }]);
-    // Sobrou canal: o envio segue possível, só não por e-mail.
     expect(motivoBloqueioEnvio(item)).toBeNull();
   });
 
-  it("bloqueia o envio quando nenhum canal sobra", () => {
+  it("não barra nem quando os dois canais recusaram", () => {
     const item = listItem({
       invites_sent: 1,
       last_notification: [
@@ -691,23 +691,40 @@ describe("canal recusado não é oferecido", () => {
         { channel: "whatsapp", status: "REJECTED", failure_code: "blocked_by_provider" },
       ],
     });
-    expect(canaisEnviaveis(item)).toEqual([]);
-    expect(motivoBloqueioEnvio(item)).toContain("disparo indevido");
+    expect(motivoBloqueioEnvio(item)).toBeNull();
+    expect(canaisComRecusa(item).map((r) => r.canal)).toEqual(["email", "whatsapp"]);
   });
 
-  it("falha de cadastro NÃO bloqueia: corrigir o dado é o caminho normal", () => {
+  it("nomeia o motivo de cada recusa, para o aviso do modal", () => {
+    expect(canaisComRecusa(optOut("email", "blocked_by_recipient"))).toEqual([
+      { canal: "email", motivo: "pediu para não receber mais" },
+    ]);
+    expect(canaisComRecusa(optOut("email", "blocked_by_provider"))).toEqual([
+      { canal: "email", motivo: "recusado pelo provedor" },
+    ]);
+    // REJECTED sem código legível ainda é recusa: o aviso não fica muto.
+    expect(canaisComRecusa(optOut("whatsapp", ""))).toEqual([
+      { canal: "whatsapp", motivo: "descadastrado neste canal" },
+    ]);
+  });
+
+  // `retriable: false` está no payload dos três casos acima e em nenhum deles muda
+  // o resultado — a decisão nunca passa por ele.
+  it("falha de cadastro não gera aviso de recusa", () => {
     const item = listItem({
       invites_sent: 1,
       last_notification: [
         { channel: "email", status: "PERMANENT_FAILURE", failure_code: "invalid_address", retriable: false },
       ],
     });
-    expect(canaisEnviaveis(item)).toEqual(["email", "whatsapp"]);
+    expect(canaisComRecusa(item)).toEqual([]);
     expect(motivoBloqueioEnvio(item)).toBeNull();
   });
 
-  it("REJECTED sem failure_code legível ainda bloqueia o canal", () => {
-    expect(canaisEnviaveis(optOut("whatsapp", ""))).toEqual(["email"]);
+  it("continua barrando o que não tem a ver com recusa", () => {
+    expect(motivoBloqueioEnvio(listItem({ responded: true }))).toContain("respondeu");
+    expect(motivoBloqueioEnvio(listItem({ active: false }))).toContain("excluído");
+    expect(motivoBloqueioEnvio(listItem({ email_preview: null, phone_preview: null }))).toContain("Sem e-mail");
   });
 });
 

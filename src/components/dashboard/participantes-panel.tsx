@@ -29,8 +29,8 @@ import { descreverUltimaModificacao } from "@/src/core/services/participante-aud
 import {
   buildCreatePayload,
   buildPatchPayload,
-  canaisBloqueados,
-  canaisEnviaveis,
+  canaisComRecusa,
+  canaisDisponiveis,
   causasDeEnvio,
   contagemEnvios,
   EMPTY_PARTICIPANTE_FORM,
@@ -753,11 +753,11 @@ function EnvioModal({
   onClose: () => void;
   onEnviado: (mensagem: string) => void;
 }) {
-  // Canais que dão para usar, não só os que têm contato: quem está descadastrado
-  // ou foi recusado pelo provedor sai da lista em vez de aparecer marcável — o
-  // disparo não tem desfazer, e insistir nesses é violação, não tentativa.
-  const disponiveis = canaisEnviaveis(item);
-  const bloqueados = canaisBloqueados(item);
+  // Todo canal com contato entra, inclusive o que recusou o último envio: a recusa
+  // é do contato que estava lá naquela hora, e quem chegou aqui pode ter acabado de
+  // corrigi-lo. O aviso abaixo conta o que aconteceu; marcar ou não é do operador.
+  const disponiveis = canaisDisponiveis(item);
+  const recusados = canaisComRecusa(item);
   // Todos os canais disponíveis marcados: é o caso mais comum, e desmarcar é
   // mais rápido do que procurar o que marcar.
   const [canais, setCanais] = useState<ParticipanteCanal[]>(disponiveis);
@@ -779,8 +779,8 @@ function EnvioModal({
   const motivoDaFalta = semContato.length ? ` — não há ${semContato.join(" nem ")} cadastrado` : "";
   // O canal recusado não se explica pela ausência: sem dizer o motivo, o operador
   // procura o contato que está cadastrado e não entende por que não há caixa.
-  const avisoBloqueio = bloqueados
-    .map(({ canal, motivo }) => `${ROTULO_CANAL[canal]}: ${motivo} — não entra neste disparo.`)
+  const avisoRecusa = recusados
+    .map(({ canal, motivo }) => `${ROTULO_CANAL[canal]}: ${motivo} no último envio.`)
     .join(" ");
   const efeitoDaEscolha = !rotulos.length
     ? "Marque pelo menos um canal para enviar."
@@ -827,12 +827,12 @@ function EnvioModal({
         </p>
       ) : null}
 
-      {/* Canal recusado sai da lista de caixas, mas some sem explicação se não for
-          dito: o contato está cadastrado, e o operador iria procurar por que não há
-          a caixa dele. */}
-      {avisoBloqueio ? (
+      {/* O canal recusado continua marcável, e o aviso é o que evita o disparo às
+          cegas: se o contato não mudou desde aquela recusa, mandar de novo é
+          insistir onde já disseram não. Quem sabe se mudou é quem acabou de editar. */}
+      {avisoRecusa ? (
         <Alert variant="warning" className="mt-3">
-          {avisoBloqueio}
+          {avisoRecusa} Se o contato não mudou desde então, reenviar tende a falhar do mesmo jeito.
         </Alert>
       ) : null}
 
@@ -917,7 +917,7 @@ function ConviteAposSalvarModal({
   onEnviar: () => void;
 }) {
   const nome = destinatario.name?.trim() || "o participante";
-  const semCanal = !canaisEnviaveis(destinatario).length;
+  const semCanal = !canaisDisponiveis(destinatario).length;
   // Reenvio na edição é o caso comum de quem corrige um e-mail errado: o botão diz
   // que aquela pessoa já recebeu algo antes.
   const reenvio = (contagemEnvios(destinatario) ?? 0) > 0;
