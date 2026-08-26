@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { ChevronDown, Send, Settings, TriangleAlert, Users, X } from "lucide-react";
+import { ChevronDown, EllipsisVertical, Send, TriangleAlert, Users, X } from "lucide-react";
 
 import {
   Accordion,
@@ -191,10 +191,14 @@ function CopsoqSteps({ stages }: { stages: Nr1FlowStage[] }) {
 // e nesse caso o snapshot salvo é só descartado no próximo retorno.
 //
 // As duas viviam soltas na linha da fase, competindo em peso visual com o nome
-// dela e com o próprio card do Pipefy. Recolhidas atrás da engrenagem, no fim da
+// dela e com o próprio card do Pipefy. Recolhidas atrás do "...", no fim da
 // linha, a leitura da esquerda para a direita volta a ser fase → dias → ação, e
 // o menu abre alinhado pela direita porque ali a borda do card está a poucos
 // pixels.
+//
+// O ícone é o "..." vertical, e não um lápis ou uma engrenagem: nenhum dos três
+// itens edita nem configura nada — dois navegam e um expande. O "..." é o que
+// promete só o que o menu entrega, "há mais ações aqui".
 function PesquisaAcoesMenu({
   cardId,
   expandido,
@@ -249,7 +253,7 @@ function PesquisaAcoesMenu({
           open && "bg-primary/10",
         )}
       >
-        <Settings className="h-3.5 w-3.5" />
+        <EllipsisVertical className="h-3.5 w-3.5" />
       </button>
       {open ? (
         <div
@@ -291,7 +295,7 @@ function PesquisaAcoesMenu({
             className={itemClass}
           >
             <Send className="h-3.5 w-3.5 text-primary" />
-            Reenviar
+            Reenvio
           </Link>
           <Link
             role="menuitem"

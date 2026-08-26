@@ -15,7 +15,7 @@
 // O que ele cria é o par mínimo que o modal precisa: uma linha em `rows` e um
 // item em `pesquisaSnapshot.items` cujo `parentIds` aponta para ela — é esse
 // vínculo (não o Pipefy) que faz `buildNr1FlowTree` pendurar o card COPSOQ na
-// demanda e a engrenagem aparecer na fase "Pesquisa NR 01".
+// demanda e o menu de ações ("...") aparecer na fase "Pesquisa NR 01".
 //
 // O próximo `npm run sync` apaga a linha: o sync reescreve o snapshot inteiro a
 // partir do Pipefy, e lá esse card não existe. Rode de novo depois, ou use
@@ -27,8 +27,8 @@ import { readDashboardCache, writeDashboardCache } from "@/src/data/dashboard-ca
 import type { DashboardRow, PesquisaSnapshotItem, PesquisaTipo } from "@/src/types/dashboard";
 
 // Só estes três tipos de demanda carregam COPSOQ no modal (DEMANDS_WITH_COPSOQ
-// em nr1-flow.service.ts). Semear qualquer outro monta a linha e não mostra a
-// engrenagem — o roadmap de RDT/PGR nem tem a macrofase da pesquisa.
+// em nr1-flow.service.ts). Semear qualquer outro monta a linha e não mostra
+// o menu — o roadmap de RDT/PGR nem tem a macrofase da pesquisa.
 const TIPO_TO_DEMANDA = {
   AEP: "AEP",
   AET: "AET",

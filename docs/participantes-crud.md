@@ -4,7 +4,7 @@ Como o painel consome os 5 endpoints de participante da API COPSOQ (contrato STC
 
 ## Onde fica
 
-Rota própria: **`/participantes?cardId=<card COPSOQ>`**, no mesmo formato do reenvio. O caminho normal é o modal de detalhes do card → **Roadmap unificado** → demanda → etapa **Pesquisa** → botão **Participantes** (ao lado de **Reenviar**), que navega **na mesma aba** já com o `cardId`. **Reenviar** faz o mesmo desde então — abria em nova aba, o que jogava o operador para fora do painel sem volta. Quem chega em `/participantes` sem id informa o card na própria tela.
+Rota própria: **`/participantes?cardId=<card COPSOQ>`**, no mesmo formato do reenvio. O caminho normal é o modal de detalhes do card → **Roadmap unificado** → demanda → etapa **Pesquisa NR 01** → menu **⋮** no fim da linha → **Participantes**, que navega **na mesma aba** já com o `cardId`. **Reenvio** fica no mesmo menu e faz o mesmo desde então — abria em nova aba, o que jogava o operador para fora do painel sem volta. Os dois itens são nomeados pela tela que abrem, não pela ação: quem dispara é a tela de destino. Quem chega em `/participantes` sem id informa o card na própria tela.
 
 O **Voltar** devolve o painel como estava — filtros, página de KPI e o modal aberto no mesmo card. Como navegar desmonta o dashboard e o React perde esse estado, a saída grava um snapshot em `sessionStorage` ([src/lib/dashboard-return-state.ts](../src/lib/dashboard-return-state.ts)) que o painel consome uma única vez ao montar; sem snapshot (URL direta, favorito), o Voltar é um link comum para `/dashboard`.
 
