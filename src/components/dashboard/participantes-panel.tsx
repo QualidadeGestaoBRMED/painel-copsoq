@@ -111,15 +111,18 @@ const FILTRO_PADRAO: ParticipanteFiltro = "pendentes";
 
 // Subfiltro de "Não Respondeu": quem já recebeu convite é cobrança de resposta;
 // quem não recebeu ainda é disparo. Só aparece sob "Não Respondeu" — nos outros
-// dois a distinção não muda nenhuma ação. Mesma lógica do filtro de cima: abre em
-// "Não receberam", o recorte com ação pendente.
+// dois a distinção não muda nenhuma ação.
+//
+// Abre em "Todos", diferente do filtro de cima: entrar já recortado escondia
+// parte da lista de trabalho sem o operador ter pedido, e o recorte que sobrava
+// dependia de um dado que a API pode não informar. Quem quer o corte clica nele.
 const FILTROS_ENVIO: Array<{ value: ParticipanteFiltroEnvio; label: string }> = [
   { value: "todos", label: "Todos" },
   { value: "receberam", label: "Receberam" },
   { value: "nao-receberam", label: "Não receberam" },
 ];
 
-const FILTRO_ENVIO_PADRAO: ParticipanteFiltroEnvio = "nao-receberam";
+const FILTRO_ENVIO_PADRAO: ParticipanteFiltroEnvio = "todos";
 
 // Mesmas opções das tabelas do dashboard. A listagem da API vem inteira, e uma
 // pesquisa grande traz centenas de participantes para dentro de um painel que
@@ -1188,8 +1191,9 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                   aria-pressed={filtro === option.value}
                   onClick={() => {
                     setFiltro(option.value);
-                    // Subfiltro é de "Não Respondeu": sair dele sem devolver ao padrão
-                    // deixaria um recorte escolhido antes valendo ao voltar.
+                    // Subfiltro é de "Não Respondeu": trocar o filtro de cima devolve
+                    // ao padrão, senão um recorte escolhido antes voltaria valendo
+                    // sozinho — inclusive ao reentrar em "Não Respondeu".
                     setEnvio(FILTRO_ENVIO_PADRAO);
                   }}
                   className={cn(
