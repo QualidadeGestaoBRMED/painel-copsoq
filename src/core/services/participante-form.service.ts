@@ -658,6 +658,26 @@ export function contagemEnvios(item: { invites_sent?: number | null }): number |
   return typeof total === "number" && Number.isFinite(total) ? Math.max(0, Math.trunc(total)) : null;
 }
 
+// Nunca saiu mensagem nenhuma para esta pessoa. Diferente de "não recebeu": quem
+// levou um bounce recebeu tentativa, e o que falta ali é corrigir o contato; aqui
+// não há o que corrigir, falta disparar.
+//
+// `false` também quando não sabemos — a tela não afirma "nunca enviamos" sem dado.
+export function nuncaHouveEnvio(
+  item: ParticipanteComNotificacoes & { invites_sent?: number | null },
+): boolean {
+  const envios = contagemEnvios(item);
+  // O contador é a fonte melhor: a API já descarta do total a rodada que não
+  // produziu mensagem em canal nenhum, então `0` é "nunca saiu nada" e `> 0`
+  // desmente qualquer NOT_SENT que esteja no último status.
+  if (envios !== null) return envios === 0;
+  const notificacoes = notificacoesDe(item);
+  if (!notificacoes) return false;
+  // Sem contador, o que resta é o status: lista vazia é "nunca notificada", e
+  // NOT_SENT em todo canal é tentativa que não virou mensagem.
+  return notificacoes.every((n) => n.status === "NOT_SENT");
+}
+
 // Recebeu = alguma mensagem chegou onde é observável, não "alguma ordem saiu".
 // A diferença não é acadêmica: `invites_sent` conta a ordem de disparo que
 // produziu mensagem, inclusive a que voltou com endereço inexistente. Decidir por

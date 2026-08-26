@@ -41,6 +41,7 @@ import {
   formValuesFromParticipante,
   motivoBloqueioEdicao,
   notificacoesDe,
+  nuncaHouveEnvio,
   PARTICIPANTE_CANAIS,
   resumoParticipantes,
   validateParticipanteForm,
@@ -355,6 +356,11 @@ function ParticipanteForm({
   // Só quem já existe tem envio para explicar. Sai da listagem, que é quem carrega
   // `last_notification` — o GET unitário devolve o cadastro, não a situação.
   const causasEnvio = mode.kind === "create" ? [] : causasDeEnvio(mode.item);
+  // Quem está em "Não receberam" por nunca ter recebido nada não tinha o que ler
+  // aqui: sem notificação não há causa, e o silêncio parecia "está tudo certo"
+  // justamente para quem falta disparar. Não é aviso de problema — é o estado
+  // normal de quem acabou de ser importado —, então entra em cinza, sem triângulo.
+  const semNenhumEnvio = mode.kind === "create" ? false : nuncaHouveEnvio(mode.item);
   // Indexado por canal para o badge saber se aquele canal tem pendência. A chave é
   // a string que a API mandou (`channel`), a mesma que o `id` de CANAIS_EXIBIDOS
   // usa em "email"/"whatsapp" — QR Code não tem notificação e nunca casa.
@@ -655,6 +661,12 @@ function ParticipanteForm({
                   aviso. O que fazer vem junto, porque "endereço inexistente" e
                   "caixa indisponível" pedem coisas opostas (corrigir o cadastro
                   contra esperar e reenviar). */}
+              {semNenhumEnvio ? (
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  Nunca foi realizado um envio para este colaborador.
+                </p>
+              ) : null}
+
               {causasEnvio.map(({ canal, rotuloCanal, causa, acao }) => (
                 <AvisoCampo key={canal}>
                   <span>

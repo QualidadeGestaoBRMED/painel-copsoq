@@ -18,6 +18,7 @@ import {
   motivoBloqueioEnvio,
   motivoBloqueioExclusao,
   normalizePhone,
+  nuncaHouveEnvio,
   parseParticipanteApiError,
   recebeuConvite,
   causasDeEnvio,
@@ -595,6 +596,35 @@ describe("recebeuConvite pelo status por canal", () => {
     expect(
       recebeuConvite(listItem({ invites_sent: 1, last_notification: [{ channel: "email", status: "QUEUED_V2" }] })),
     ).toBe(false);
+  });
+});
+
+describe("nuncaHouveEnvio", () => {
+  it("é verdade quando o contador está em zero", () => {
+    expect(nuncaHouveEnvio(listItem({ invites_sent: 0 }))).toBe(true);
+    expect(nuncaHouveEnvio(listItem({ invites_sent: 0, last_notification: [] }))).toBe(true);
+  });
+
+  it("o contador desmente NOT_SENT no último status", () => {
+    // Rodada anterior produziu mensagem (contador 1) e a última não saiu: a pessoa
+    // já recebeu tentativa, então não é "nunca".
+    expect(
+      nuncaHouveEnvio(listItem({ invites_sent: 1, last_notification: [{ channel: "email", status: "NOT_SENT" }] })),
+    ).toBe(false);
+  });
+
+  it("sem contador, cai no status por canal", () => {
+    expect(nuncaHouveEnvio(listItem({ last_notification: [] }))).toBe(true);
+    expect(nuncaHouveEnvio(listItem({ last_notification: [{ channel: "email", status: "NOT_SENT" }] }))).toBe(true);
+    expect(
+      nuncaHouveEnvio(listItem({ last_notification: [{ channel: "email", status: "PERMANENT_FAILURE" }] })),
+    ).toBe(false);
+    expect(nuncaHouveEnvio(listItem({ last_notification: [{ channel: "email", status: "SENT" }] }))).toBe(false);
+  });
+
+  it("não afirma nada sem dado", () => {
+    expect(nuncaHouveEnvio(listItem())).toBe(false);
+    expect(nuncaHouveEnvio(listItem({ invites_sent: null }))).toBe(false);
   });
 });
 
