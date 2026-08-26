@@ -156,15 +156,14 @@ describe("validateParticipanteForm", () => {
     expect(errors.map((error) => error.field)).toContain("name");
   });
 
-  it("exige pelo menos e-mail ou celular", () => {
-    const errors = validateParticipanteForm(form({ email: "", phone: "" }), { mode: "create" });
-    // Em `channels` porque a falta é do canal: a tela mostra sob "Canais", e não
-    // culpa um dos dois campos — preencher qualquer um resolve.
-    expect(errors).toEqual(
-      expect.arrayContaining([
-        { field: "channels", message: expect.stringContaining("pelo menos um canal de contato") },
-      ]),
-    );
+  // A API passou a aceitar participante sem contato: ele entra no roster e no
+  // quórum, e responde pelo QR Code identificando-se pelo documento. Exigir canal
+  // aqui reprovava um cadastro válido.
+  it("aceita cadastro sem e-mail e sem celular", () => {
+    const semContato = form({ email: "", phone: "", document: "529.982.247-25" });
+    expect(validateParticipanteForm(semContato, { mode: "create" })).toEqual([]);
+    // Sem contato não há canal a habilitar, e `[]` é o que a API espera receber.
+    expect(buildCreatePayload(semContato).channels).toEqual([]);
   });
 
   it("recusa telefone fora do E.164 mesmo após normalizar", () => {
@@ -302,7 +301,9 @@ describe("buildPatchPayload", () => {
   it("manda null para apagar o contato que o operador esvaziou", () => {
     const original = participante({ email: "maria@empresa.com", phone: "+5511999999999" });
     const { payload, apagados } = buildPatchPayload(original, formDoOriginal({ email: "", phone: "" }));
-    expect(payload).toEqual({ email: null, phone: null });
+    // `channels: []` vai junto e é obrigatório: sem isso sobra na API canal pedido
+    // sem contato para sustentá-lo, e ela recusa o PATCH inteiro com 422.
+    expect(payload).toEqual({ email: null, phone: null, channels: [] });
     expect(apagados).toEqual(["email", "phone"]);
   });
 
@@ -359,7 +360,9 @@ describe("validateParticipantePatch", () => {
   it("valida só o que está presente no payload parcial", () => {
     expect(validateParticipantePatch({ sector: "Logística" })).toEqual([]);
     expect(validateParticipantePatch({ phone: "11999" }).map((error) => error.field)).toEqual(["phone"]);
-    expect(validateParticipantePatch({ channels: [] }).map((error) => error.field)).toEqual(["channels"]);
+    // Lista vazia é o canal de quem ficou sem contato, não erro de preenchimento.
+    expect(validateParticipantePatch({ channels: [] })).toEqual([]);
+    expect(validateParticipantePatch({ channels: ["telegram"] as never }).map((e) => e.field)).toEqual(["channels"]);
     expect(validateParticipantePatch({ document: "  " }).map((error) => error.field)).toEqual(["document"]);
   });
 

@@ -229,19 +229,14 @@ export function validateParticipanteForm(
       message: "Celular incompleto — informe DDD e número, ex.: +55 (11) 99999-9999.",
     });
   }
-  // Canal obrigatório: pelo menos e-mail ou celular. Isto virou barreira de
-  // verdade e não só zelo: esvaziar os dois campos agora APAGA os dois contatos
-  // na API, e ela devolve 422 ("deixaria o participante sem email e sem
-  // telefone"). Barrar aqui evita a ida e volta.
-  // Reportado em `channels`, não em `email`: a falta é do canal, e nenhum dos dois
-  // campos é o culpado — preencher qualquer um resolve. A tela mostra sob "Canais",
-  // que é onde o estado dos canais aparece.
-  if (!email && !phone) {
-    errors.push({
-      field: "channels",
-      message: "Informe pelo menos um canal de contato: e-mail ou celular.",
-    });
-  }
+  // Contato NÃO é obrigatório: a API passou a aceitar participante sem e-mail e
+  // sem celular, e ele entra no roster e no quórum normalmente — é o caso de quem
+  // responde pelo QR Code, identificando-se pelo documento na entrada. Exigir
+  // canal aqui reprovaria um cadastro que a API aceita.
+  //
+  // O que essa pessoa perde é o disparo: `channels` vem `[]`, e cada envio grava
+  // `NOT_SENT` / `no_contact`, que é o que a tela exibe ao lado dos canais para
+  // explicar por que ela nunca recebeu.
   // Documento é obrigatório em qualquer pesquisa — regra do painel, mais estrita
   // que a da API (que só cobra em campanha por CPF). Vale também na edição: sem
   // documento preenchido não há como salvar.
@@ -277,12 +272,11 @@ export function validateParticipantePatch(payload: ParticipanteInput): Participa
   if (payload.document !== undefined && !trimmed(payload.document)) {
     errors.push({ field: "document", message: "Informe o documento (CPF ou passaporte)." });
   }
-  if (payload.channels !== undefined) {
-    if (!payload.channels.length) {
-      errors.push({ field: "channels", message: "Selecione pelo menos um canal." });
-    } else if (payload.channels.some((canal) => !PARTICIPANTE_CANAIS.includes(canal))) {
-      errors.push({ field: "channels", message: "Canais inválidos." });
-    }
+  // Lista vazia é legítima: quem ficou sem contato fica sem canal, e é justamente
+  // esse `channels: []` que precisa chegar junto do contato apagado — senão a API
+  // vê canal pedido sem contato para sustentá-lo e devolve 422.
+  if (payload.channels?.some((canal) => !PARTICIPANTE_CANAIS.includes(canal))) {
+    errors.push({ field: "channels", message: "Canais inválidos." });
   }
   if (payload.ghe !== undefined && !isGheValido(payload.ghe)) {
     errors.push({ field: "ghe", message: GHE_MENSAGEM_INVALIDO });
@@ -387,11 +381,17 @@ export function buildPatchPayload(original: Participante, values: ParticipanteFo
   // edição — o PATCH manda só o que mudou, e cadastro antigo pode ter telefone com
   // o canal WhatsApp desligado. Reescrever isso ao salvar outro campo qualquer
   // alteraria um dado que o operador não tocou. Mexeu no contato: reconcilia.
+  //
+  // Lista vazia entra como qualquer outra: apagar o último contato TEM de mandar
+  // `channels: []` junto, senão sobra na API um canal pedido sem contato para
+  // sustentá-lo — o caso incoerente que ela recusa com 422 (apagar o telefone e
+  // deixar `channels: ["whatsapp"]`). Comparar as strings já cobre isso; testar a
+  // string nova por verdadeiro é que derrubava o caso vazio.
   const mexeuNoContato = payload.email !== undefined || payload.phone !== undefined;
   const canais = canaisDeContato(values);
   const currentChannels = [...(original.channels ?? [])].sort().join(",");
   const nextChannels = [...canais].sort().join(",");
-  if (mexeuNoContato && nextChannels && nextChannels !== currentChannels) payload.channels = canais;
+  if (mexeuNoContato && nextChannels !== currentChannels) payload.channels = canais;
 
   return { payload, naoLimpaveis, apagados };
 }
