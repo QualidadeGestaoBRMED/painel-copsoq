@@ -538,7 +538,7 @@ const ROTULO_CANAL_CURTO: Record<ParticipanteCanal, string> = { email: "e-mail",
 
 export function motivoBloqueioEdicao(item: ParticipanteListItem): string | null {
   if (item.responded) return "Não é possível editar um participante que já respondeu.";
-  if (!item.active) return "Participante excluído — a API não aceita edição.";
+  if (!item.active) return "Participante excluído — Não aceita edição.";
   return null;
 }
 
@@ -583,9 +583,12 @@ const STATUS_EM_CURSO = new Set(["PENDING"]);
 // alguém pode ter pedido para sair do e-mail e seguir aceitando WhatsApp.
 const STATUS_RECUSA = new Set(["REJECTED"]);
 
+// Frases inteiras, não fragmentos: montar aviso concatenando pedaços produzia
+// linha com dois travessões e a causa repetida ("recusado pelo provedor — escale —
+// a recusa é do provedor").
 const FAILURE_RECUSA: Record<string, string> = {
-  blocked_by_recipient: "pediu para não receber mais",
-  blocked_by_provider: "recusado pelo provedor",
+  blocked_by_recipient: "a pessoa pediu para não receber mais por este canal",
+  blocked_by_provider: "o provedor recusou o envio",
 };
 
 // Por que este canal recusou o último envio — `null` quando não recusou.
@@ -603,7 +606,7 @@ const FAILURE_RECUSA: Record<string, string> = {
 export function recusaDoCanal(notificacao: ParticipanteNotificacao): string | null {
   const motivo = FAILURE_RECUSA[notificacao.failure_code ?? ""];
   if (motivo) return motivo;
-  if (STATUS_RECUSA.has(notificacao.status)) return "descadastrado neste canal";
+  if (STATUS_RECUSA.has(notificacao.status)) return "o canal está descadastrado";
   return null;
 }
 
@@ -693,40 +696,48 @@ export function recebeuConvite(item: ParticipanteComNotificacoes & { invites_sen
 // Rótulo curto por código de falha. `failure_message` da API vem primeiro quando
 // existe (é texto de operador, escrito na borda a partir do próprio código); este
 // mapa é o fallback quando ela vem nula.
+// Escritas para completar "não chegou: …", em português de gente. São o fallback:
+// quando a API manda `failure_message`, o texto dela vem primeiro.
 const ROTULO_FAILURE_CODE: Record<string, string> = {
-  invalid_address: "endereço inexistente",
-  mailbox_unavailable: "caixa indisponível",
-  blocked_by_recipient: "pediu para não receber",
-  blocked_by_provider: "recusado pelo provedor",
-  expired: "janela do WhatsApp expirou",
-  no_contact: "sem contato cadastrado",
-  channel_unavailable: "canal indisponível",
-  transport_error: "erro de transporte",
+  invalid_address: "o endereço não existe",
+  mailbox_unavailable: "a caixa de e-mail está indisponível",
+  blocked_by_recipient: "a pessoa pediu para não receber",
+  blocked_by_provider: "o provedor recusou o envio",
+  expired: "a janela de resposta do WhatsApp expirou",
+  no_contact: "não há contato cadastrado para este canal",
+  channel_unavailable: "o canal estava indisponível",
+  transport_error: "houve falha de conexão no envio",
 };
 
 // O que o operador faz com isso. Sai do contrato (coluna "o que oferecer"), e é o
 // motivo de existirem três falhas separadas em vez de um "falhou" genérico.
+// Frase própria, no imperativo, que NÃO repete a causa — a causa já foi dita na
+// oração anterior. Sem travessão dentro: o template já usa a pontuação, e um
+// travessão aqui virava corrente de travessões na tela. Nada de "escale", que é
+// jargão de suporte e não diz para quem.
 const ACAO_FAILURE_CODE: Record<string, string> = {
-  invalid_address: "corrija o contato no cadastro — reenviar não resolve",
-  mailbox_unavailable: "reenvie mais tarde",
-  blocked_by_recipient: "não reenvie: a pessoa pediu para sair",
-  blocked_by_provider: "escale — a recusa é do provedor",
-  expired: "reenvie",
-  no_contact: "preencha o contato no cadastro",
-  channel_unavailable: "problema do servidor; reenvie mais tarde",
-  transport_error: "reenvie",
+  invalid_address: "Corrija o contato no cadastro e tente reenviar.",
+  mailbox_unavailable: "Tente novamente mais tarde.",
+  blocked_by_recipient: "A pessoa configurou para sair da lista.",
+  blocked_by_provider: "Avise o time responsável pela pesquisa.",
+  expired: "Tente reenviar.",
+  no_contact: "Preencha o contato no cadastro.",
+  channel_unavailable: "Foi problema do servidor. Tente novamente mais tarde.",
+  transport_error: "Tente reenviar.",
 };
 
 // Fallback quando não há código: mostra o status e não inventa causa, que é o que
 // o contrato pede para o caso "falhou, não sabemos classificar".
+// Último recurso, quando o provedor não deixou motivo legível: diz o status em
+// palavras e admite que a causa não veio, em vez de inventar uma.
 const ROTULO_STATUS: Record<string, string> = {
-  NOT_SENT: "não tentado",
-  PENDING: "sem confirmação",
+  NOT_SENT: "não houve tentativa",
+  PENDING: "ainda sem confirmação",
   SENT: "enviado",
   DELIVERED: "entregue",
-  TEMPORARY_FAILURE: "falha temporária",
-  PERMANENT_FAILURE: "falha permanente",
-  REJECTED: "descadastrado",
+  TEMPORARY_FAILURE: "falha temporária, sem motivo informado",
+  PERMANENT_FAILURE: "falha permanente, sem motivo informado",
+  REJECTED: "o canal está descadastrado",
 };
 
 function rotuloDoCanal(canal: string): string {
@@ -752,11 +763,14 @@ export function causasDeEnvio(item: ParticipanteComNotificacoes): CausaEnvio[] {
     .map((n) => ({
       canal: n.channel,
       rotuloCanal: rotuloDoCanal(n.channel),
-      causa:
+      // Sem pontuação no fim: o texto da API às vezes vem com ponto, às vezes não,
+      // e quem fecha a frase é o template — senão sai "não existe.. Corrija".
+      causa: (
         trimmed(n.failure_message ?? "") ||
         ROTULO_FAILURE_CODE[n.failure_code ?? ""] ||
         ROTULO_STATUS[n.status] ||
-        n.status,
+        n.status
+      ).replace(/[.;:\s]+$/, ""),
       acao: ACAO_FAILURE_CODE[n.failure_code ?? ""] ?? null,
     }));
 }

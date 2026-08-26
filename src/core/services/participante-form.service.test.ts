@@ -619,7 +619,7 @@ describe("causasDeEnvio", () => {
       canal: "email",
       rotuloCanal: "e-mail",
       causa: "Endereço inexistente no destino",
-      acao: "corrija o contato no cadastro — reenviar não resolve",
+      acao: "Corrija o contato no cadastro e tente reenviar.",
     });
   });
 
@@ -628,13 +628,13 @@ describe("causasDeEnvio", () => {
       listItem({ last_notification: [{ channel: "whatsapp", status: "TEMPORARY_FAILURE", failure_code: "expired" }] }),
     );
     expect(causa?.rotuloCanal).toBe("WhatsApp");
-    expect(causa?.causa).toBe("janela do WhatsApp expirou");
-    expect(causa?.acao).toBe("reenvie");
+    expect(causa?.causa).toBe("a janela de resposta do WhatsApp expirou");
+    expect(causa?.acao).toBe("Tente reenviar.");
   });
 
   it("sem código, mostra o status e não inventa conduta", () => {
     const [causa] = causasDeEnvio(listItem({ last_notification: [{ channel: "email", status: "PERMANENT_FAILURE" }] }));
-    expect(causa?.causa).toBe("falha permanente");
+    expect(causa?.causa).toBe("falha permanente, sem motivo informado");
     expect(causa?.acao).toBeNull();
   });
 
@@ -697,14 +697,14 @@ describe("canal recusado avisa, mas não é barrado", () => {
 
   it("nomeia o motivo de cada recusa, para o aviso do modal", () => {
     expect(canaisComRecusa(optOut("email", "blocked_by_recipient"))).toEqual([
-      { canal: "email", motivo: "pediu para não receber mais" },
+      { canal: "email", motivo: "a pessoa pediu para não receber mais por este canal" },
     ]);
     expect(canaisComRecusa(optOut("email", "blocked_by_provider"))).toEqual([
-      { canal: "email", motivo: "recusado pelo provedor" },
+      { canal: "email", motivo: "o provedor recusou o envio" },
     ]);
     // REJECTED sem código legível ainda é recusa: o aviso não fica muto.
     expect(canaisComRecusa(optOut("whatsapp", ""))).toEqual([
-      { canal: "whatsapp", motivo: "descadastrado neste canal" },
+      { canal: "whatsapp", motivo: "o canal está descadastrado" },
     ]);
   });
 

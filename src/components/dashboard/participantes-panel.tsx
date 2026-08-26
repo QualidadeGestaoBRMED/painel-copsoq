@@ -355,6 +355,10 @@ function ParticipanteForm({
   // Só quem já existe tem envio para explicar. Sai da listagem, que é quem carrega
   // `last_notification` — o GET unitário devolve o cadastro, não a situação.
   const causasEnvio = mode.kind === "create" ? [] : causasDeEnvio(mode.item);
+  // Indexado por canal para o badge saber se aquele canal tem pendência. A chave é
+  // a string que a API mandou (`channel`), a mesma que o `id` de CANAIS_EXIBIDOS
+  // usa em "email"/"whatsapp" — QR Code não tem notificação e nunca casa.
+  const pendenciaPorCanal = new Map(causasEnvio.map((causa) => [causa.canal, causa]));
   const [values, setValues] = useState<ParticipanteFormValues>(EMPTY_PARTICIPANTE_FORM);
   // Dados reais vindos do GET unitário — base do diff do PATCH.
   const [original, setOriginal] = useState<Participante | null>(null);
@@ -616,12 +620,28 @@ function ParticipanteForm({
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {CANAIS_EXIBIDOS.map(({ id, rotulo, Icone, campo, rotuloCampo }) => {
                   const ativo = Boolean(values[campo].trim());
+                  const pendencia = pendenciaPorCanal.get(id);
                   return (
                     <Badge
                       key={id}
                       variant={ativo ? "default" : "muted"}
-                      className={cn("gap-1.5 py-1", !ativo && "border-dashed opacity-70")}
-                      title={ativo ? `Ativo — ${rotuloCampo} preenchido.` : `Inativo — preencha o ${rotuloCampo}.`}
+                      className={cn(
+                        "gap-1.5 py-1",
+                        !ativo && "border-dashed opacity-70",
+                        // Canal com pendência fica amarelo, no mesmo amarelo do
+                        // triângulo do aviso logo abaixo: é o que amarra o "não
+                        // chegou" ao canal de que ele fala, sem obrigar o operador
+                        // a ler as duas linhas para ligar uma na outra. Vem depois
+                        // no cn porque twMerge deixa o último ganhar da variante.
+                        pendencia && "border-amber-500/40 bg-amber-500/10 text-amber-500",
+                      )}
+                      title={
+                        pendencia
+                          ? `Último envio não chegou: ${pendencia.causa}.${pendencia.acao ? ` ${pendencia.acao}` : ""}`
+                          : ativo
+                            ? `Ativo — ${rotuloCampo} preenchido.`
+                            : `Inativo — preencha o ${rotuloCampo}.`
+                      }
                     >
                       <Icone className="h-3 w-3" />
                       {rotulo}
@@ -639,8 +659,7 @@ function ParticipanteForm({
                 <AvisoCampo key={canal}>
                   <span>
                     Último envio por <span className="font-medium text-foreground">{rotuloCanal}</span> não chegou:{" "}
-                    {causa}
-                    {acao ? ` — ${acao}.` : "."}
+                    {causa}.{acao ? ` ${acao}` : ""}
                   </span>
                 </AvisoCampo>
               ))}
@@ -754,7 +773,11 @@ function destinatarioDoSalvo(
 // ("Enviar" contra "Reenviar", por `invites_sent`), a rota não.
 //
 // O `?channel=` é o que permitiu isso. Antes o endpoint mandava para todos os
-// canais habilitados e não havia como respeitar a escolha do operador.
+// canais habilitados e não havia como respeitar a escolha do operador, então o
+// disparo saía pela rota provisória `/participante/{id}/enviar {channels}` — que
+// nunca teve contrato publicado. Com a restrição por canal, a rota publicada faz as
+// duas coisas, e o evento na trilha da API sai tipado como
+// NOTIFICATION_RESEND_INDIVIDUAL em vez de se confundir com disparo de sistema.
 //
 // Duas garantias vêm da API e a tela não pode contrariar:
 //  · **Só restringe, nunca amplia.** `channel` tem de estar entre os habilitados —
@@ -778,9 +801,10 @@ function EnvioModal({
   origem?: "cadastro" | "edicao";
   onClose: () => void;
   onEnviado: (mensagem: string) => void;
-  // 404/409/422 dizem que a listagem do painel está velha (a pessoa saiu da
-  // avaliação, respondeu, foi desativada, ou o canal deixou de estar habilitado
-  // enquanto a tela estava aberta). Recarregar é a reação certa.
+  // 404/409 do individual dizem que a listagem do painel está velha (o
+  // participante saiu da avaliação, respondeu ou foi desativado enquanto a tela
+  // estava aberta). Recarregar é a reação certa — o operador não tem o que
+  // corrigir, o dado mudou embaixo dele.
   onDesatualizado: () => void;
 }) {
   // Todo canal com contato entra, inclusive o que recusou o último envio: a recusa
@@ -803,6 +827,11 @@ function EnvioModal({
   const reenvio = (envios ?? 0) > 0;
   const nome = item.name?.trim() || "este participante";
   const salvo = origem === "cadastro" ? "cadastrado" : origem === "edicao" ? "atualizado" : null;
+  // Quem tem só e-mail vê uma caixa, e "pelos canais abaixo" prometia uma lista que
+  // não existe. Sem canal nenhum a oração sai inteira: não há o que apontar, e o
+  // motivo aparece logo abaixo, no lugar das caixas.
+  const referenciaAosCanais =
+    disponiveis.length === 1 ? " pelo canal abaixo" : disponiveis.length > 1 ? " pelos canais abaixo" : "";
   const escolhidos = disponiveis.filter((canal) => canais.includes(canal));
   const descricaoCanais = escolhidos.map((canal) => ROTULO_CANAL[canal]).join(" e ");
   // Diz em palavras o que as caixas marcadas significam: quem desmarcou um canal
@@ -821,11 +850,17 @@ function EnvioModal({
     desligados.length ? `${desligados.join(" e ")} não está habilitado no cadastro` : "",
   ].filter(Boolean);
   const motivoDaFalta = faltas.length ? ` — ${faltas.join("; ")}` : "";
-  // O canal recusado não se explica pela ausência: sem dizer o motivo, o operador
-  // procura o contato que está cadastrado e não entende por que não há caixa.
-  const avisoRecusa = recusados
-    .map(({ canal, motivo }) => `${ROTULO_CANAL[canal]}: ${motivo} no último envio.`)
-    .join(" ");
+  // Lembrete discreto, não alerta: o canal continua marcável, e a causa detalhada
+  // já foi dita no formulário de onde o operador acabou de vir. Aqui basta que ele
+  // não mande às cegas para um canal que falhou. Genérico de propósito — nomear a
+  // recusa exigiria repetir o que a tela anterior já explicou.
+  //
+  // Um período por lista de canais, não por canal: com os dois recusados, repetir a
+  // segunda oração daria duas frases quase iguais, colada uma na outra.
+  const canaisRecusados = recusados.map(({ canal }) => ROTULO_CANAL[canal]);
+  const avisoRecusa = canaisRecusados.length
+    ? `No último envio por ${canaisRecusados.join(" e por ")}, houve um problema. Se o contato não mudou desde então, o envio poderá falhar de novo.`
+    : "";
   const efeitoDaEscolha = !rotulos.length
     ? "Marque pelo menos um canal para enviar."
     : rotulos.length === 1
@@ -913,22 +948,14 @@ function EnvioModal({
         </Button>
       </div>
 
-      {/* Abre logo depois de salvar, então a primeira linha diz o que já aconteceu
-          (o cadastro está gravado) e o que não aconteceu (nada saiu). Sem isso o
-          modal apareceria como se o salvamento tivesse disparado algo. */}
+      {/* Abre logo depois de salvar: a linha confirma que o cadastro está gravado e
+          faz a pergunta que a tela removida fazia. Sem ela o modal pareceria
+          consequência do salvamento, em vez de uma decisão separada. */}
       {salvo ? (
         <p className="mt-3 text-sm text-muted-foreground">
-          {nome} foi {salvo}. Nada foi disparado por causa disso — a pesquisa só sai se você mandar agora.
+          {nome} foi {salvo} — deseja {reenvio ? "reenviar" : "enviar"} a pesquisa individualmente para o colaborador
+          {referenciaAosCanais}?
         </p>
-      ) : null}
-
-      {/* O canal recusado continua marcável, e o aviso é o que evita o disparo às
-          cegas: se o contato não mudou desde aquela recusa, mandar de novo é
-          insistir onde já disseram não. Quem sabe se mudou é quem acabou de editar. */}
-      {avisoRecusa ? (
-        <Alert variant="warning" className="mt-3">
-          {avisoRecusa} Se o contato não mudou desde então, reenviar tende a falhar do mesmo jeito.
-        </Alert>
       ) : null}
 
       {/* Elegibilidade só existe no reenvio, e é porteira: se a API já recusa esta
@@ -958,7 +985,7 @@ function EnvioModal({
         </Alert>
       ) : (
         <div className="mt-4">
-          <Label>Canais do envio</Label>
+          <Label>{disponiveis.length === 1 ? "Canal do envio" : "Canais do envio"}</Label>
           {/* Zero canal é beco sem saída se não for explicado: não há caixa para
               marcar, e "marque pelo menos um" não diz o que fazer. Este caso era da
               tela intermediária, e voltou para cá com ela. */}
@@ -990,6 +1017,11 @@ function EnvioModal({
               {efeitoDaEscolha}
             </p>
           ) : null}
+
+          {/* Abaixo do "desse modo…" e menor que ele: é ressalva, não obstáculo. Um
+              Alert aqui gritava mais que a própria escolha de canal, que é o que o
+              operador vem fazer nesta tela. */}
+          {avisoRecusa ? <p className="mt-1.5 text-[11px] text-muted-foreground">{avisoRecusa}</p> : null}
         </div>
       )}
 
@@ -1012,8 +1044,11 @@ function EnvioModal({
           </>
         ) : (
           <>
+            {/* "Agora não", e não "Cancelar": não há o que cancelar — o cadastro já
+                está salvo, e sair daqui só recusa o disparo. "Cancelar" sugeria
+                desfazer o salvamento, que é o oposto do que acontece. */}
             <Button variant="ghost" size="sm" onClick={onClose}>
-              Cancelar
+              Agora não
             </Button>
             <Button
               size="sm"
@@ -1502,7 +1537,8 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
             void carregar();
             // Direto na escolha de canal. A pergunta "deseja enviar agora?" que
             // existia aqui era uma tela só para responder sim — e quem responde não
-            // tem o "Cancelar" do próprio modal, que não dispara nada.
+            // tem o "Cancelar" do próprio modal, que não dispara nada. Uma tela a
+            // menos entre salvar e mandar, com a confirmação preservada no fim.
             setAcao({ kind: "enviar", item: salvo, origem });
           }}
         />
