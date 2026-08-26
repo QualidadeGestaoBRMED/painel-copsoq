@@ -108,12 +108,6 @@ export type ParticipanteInput = {
   channels?: ParticipanteCanal[];
 };
 
-// Envio de convite por participante. O contrato ainda não saiu: mandamos os
-// canais escolhidos e só lemos de volta o contador, que é o que a tela usa.
-export type ParticipanteEnvioResultado = {
-  invites_sent?: number | null;
-};
-
 export type ParticipanteDesativacao = {
   id: string;
   avaliacao_id: number;
@@ -143,7 +137,11 @@ export type ParticipanteAuditOutcome =
   | "participante_criado"
   | "participante_editado"
   | "participante_desativado"
-  | "participante_convite_enviado";
+  // Ninguém mais grava este: era a rota provisória `/enviar`, substituída pelo
+  // reenvio individual publicado. Fica no enum porque a trilha já tem linhas com
+  // ele, e o histórico precisa continuar sabendo traduzi-las.
+  | "participante_convite_enviado"
+  | "participante_reenvio_individual";
 
 // Uma linha do histórico do card: reenvio em lote e alteração de cadastro
 // convivem aqui, e o `outcome` é o que diz qual das duas é. `outcome` fica como

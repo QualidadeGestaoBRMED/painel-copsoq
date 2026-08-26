@@ -21,6 +21,10 @@ const ROTULO_ACAO: Record<ParticipanteAuditOutcome, string> = {
   participante_editado: "editado",
   participante_desativado: "excluído",
   participante_convite_enviado: "convite enviado",
+  // A API distingue os dois na própria trilha (NOTIFICATION_SEND contra
+  // NOTIFICATION_RESEND_INDIVIDUAL), e o operador também: "mandei de novo" é o
+  // que ele procura quando alguém diz que não recebeu.
+  participante_reenvio_individual: "pesquisa reenviada",
 };
 
 export function rotuloAcaoAudit(outcome: ParticipanteAuditOutcome): string {

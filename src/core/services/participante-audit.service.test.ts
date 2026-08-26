@@ -29,6 +29,7 @@ describe("rotuloAcaoAudit", () => {
     // Na API é "desativar"; para quem lê o log, é exclusão.
     expect(rotuloAcaoAudit("participante_desativado")).toBe("excluído");
     expect(rotuloAcaoAudit("participante_convite_enviado")).toBe("convite enviado");
+    expect(rotuloAcaoAudit("participante_reenvio_individual")).toBe("pesquisa reenviada");
   });
 });
 

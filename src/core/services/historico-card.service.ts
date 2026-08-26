@@ -10,6 +10,7 @@ const OUTCOMES_PARTICIPANTE: ParticipanteAuditOutcome[] = [
   "participante_editado",
   "participante_desativado",
   "participante_convite_enviado",
+  "participante_reenvio_individual",
 ];
 
 // Os três outcomes de reenvio em lote, escritos por `insertReenvioAudit`. As

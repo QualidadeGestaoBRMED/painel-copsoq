@@ -719,10 +719,14 @@ type DestinatarioEnvio = {
   email_preview: string | null;
   phone_preview: string | null;
   invites_sent?: number | null;
-  // Vem junto porque é o que diz se algum canal está descadastrado: sem isto o
-  // modal ofereceria o canal de quem pediu para sair, e o PATCH não devolve o
-  // campo — quem sabe é a listagem.
+  // Vem junto porque é o que diz se algum canal recusou o último envio: o aviso do
+  // modal sai daqui, e o PATCH não devolve o campo — quem sabe é a listagem.
   last_notification?: ParticipanteNotificacao[] | null;
+  // `canais_habilitados` do cadastro. O `channel` do reenvio **só restringe, nunca
+  // amplia**: pedir um canal fora desta lista é 422 na API. Interseccionar antes de
+  // montar as caixas é o que troca um erro incompreensível por uma caixa que
+  // simplesmente não aparece, com o motivo escrito.
+  channels?: ParticipanteCanal[] | null;
 };
 
 // Da resposta do POST/PATCH para o envio: o contato real faz o papel do preview,
@@ -739,24 +743,49 @@ function destinatarioDoSalvo(
     phone_preview: salvo.phone,
     invites_sent: invitesSent,
     last_notification: notificacoes,
+    // Do próprio POST/PATCH: é o estado pós-salvamento, então já reflete o canal
+    // que acabou de ser ligado ou desligado por causa do contato.
+    channels: salvo.channels,
   };
 }
 
+// Um disparo só, para os dois verbos, pela rota publicada:
+// `POST /participantes/{card}/reenvio?participant_id=[&channel=]`. A palavra muda
+// ("Enviar" contra "Reenviar", por `invites_sent`), a rota não.
+//
+// O `?channel=` é o que permitiu isso. Antes o endpoint mandava para todos os
+// canais habilitados e não havia como respeitar a escolha do operador.
+//
+// Duas garantias vêm da API e a tela não pode contrariar:
+//  · **Só restringe, nunca amplia.** `channel` tem de estar entre os habilitados —
+//    daí a interseção com `item.channels` antes de montar as caixas.
+//  · **O canal não escolhido não vira NOT_SENT.** Ele não foi recusado, não foi
+//    pedido. Então o aviso de causa ao lado dos canais não passa a acusar falha
+//    num canal que o operador deixou de fora de propósito.
 function EnvioModal({
   cardId,
   item,
   onClose,
   onEnviado,
+  onDesatualizado,
 }: {
   cardId: string;
   item: DestinatarioEnvio;
   onClose: () => void;
   onEnviado: (mensagem: string) => void;
+  // 404/409/422 dizem que a listagem do painel está velha (a pessoa saiu da
+  // avaliação, respondeu, foi desativada, ou o canal deixou de estar habilitado
+  // enquanto a tela estava aberta). Recarregar é a reação certa.
+  onDesatualizado: () => void;
 }) {
   // Todo canal com contato entra, inclusive o que recusou o último envio: a recusa
   // é do contato que estava lá naquela hora, e quem chegou aqui pode ter acabado de
   // corrigi-lo. O aviso abaixo conta o que aconteceu; marcar ou não é do operador.
-  const disponiveis = canaisDisponiveis(item);
+  const comContato = canaisDisponiveis(item);
+  // Habilitados do cadastro. Ausente = a resposta não trouxe o campo; aí não
+  // restringimos nada, porque inventar restrição esconderia canal que funciona.
+  const habilitados = item.channels ?? PARTICIPANTE_CANAIS;
+  const disponiveis = comContato.filter((canal) => habilitados.includes(canal));
   const recusados = canaisComRecusa(item);
   // Todos os canais disponíveis marcados: é o caso mais comum, e desmarcar é
   // mais rápido do que procurar o que marcar.
@@ -766,6 +795,7 @@ function EnvioModal({
   const [erro, setErro] = useState<string | null>(null);
 
   const envios = contagemEnvios(item);
+  const reenvio = (envios ?? 0) > 0;
   const nome = item.name?.trim() || "este participante";
   const escolhidos = disponiveis.filter((canal) => canais.includes(canal));
   const descricaoCanais = escolhidos.map((canal) => ROTULO_CANAL[canal]).join(" e ");
@@ -773,10 +803,18 @@ function EnvioModal({
   // sem perceber lê aqui que o outro não vai receber nada. Canal que nem chegou a
   // ser opção entra na mesma frase, com o motivo — a caixa ausente não se explica.
   const rotulos = escolhidos.map((canal) => ROTULO_CANAL[canal]);
-  const semContato = PARTICIPANTE_CANAIS.filter((canal) => !disponiveis.includes(canal)).map(
+  // Canal que não é opção tem duas causas diferentes, e dizer a errada manda o
+  // operador preencher um campo que já está preenchido: falta de contato pede
+  // cadastro, canal desligado pede ligar o canal.
+  const semContato = PARTICIPANTE_CANAIS.filter((canal) => !comContato.includes(canal)).map(
     (canal) => ROTULO_CONTATO[canal],
   );
-  const motivoDaFalta = semContato.length ? ` — não há ${semContato.join(" nem ")} cadastrado` : "";
+  const desligados = comContato.filter((canal) => !habilitados.includes(canal)).map((canal) => ROTULO_CANAL[canal]);
+  const faltas = [
+    semContato.length ? `não há ${semContato.join(" nem ")} cadastrado` : "",
+    desligados.length ? `${desligados.join(" e ")} não está habilitado no cadastro` : "",
+  ].filter(Boolean);
+  const motivoDaFalta = faltas.length ? ` — ${faltas.join("; ")}` : "";
   // O canal recusado não se explica pela ausência: sem dizer o motivo, o operador
   // procura o contato que está cadastrado e não entende por que não há caixa.
   const avisoRecusa = recusados
@@ -791,27 +829,75 @@ function EnvioModal({
   const toggle = (canal: ParticipanteCanal) =>
     setCanais((atual) => (atual.includes(canal) ? atual.filter((item) => item !== canal) : [...atual, canal]));
 
+  // Elegibilidade só existe para o reenvio, e é consulta pura: não dispara nada.
+  // Pergunta antes de oferecer porque a recusa vem com o motivo da PESSOA ("Este
+  // participante já respondeu à pesquisa."), que é melhor do que descobrir no
+  // 409 depois de clicar em confirmar.
+  const [elegibilidade, setElegibilidade] = useState<
+    { elegivel: true; total_destinatarios: number } | { elegivel: false; descricao: string | null } | null
+  >(null);
+
+  useEffect(() => {
+    if (!reenvio) return;
+    let ativo = true;
+    void (async () => {
+      const result = await callApi<
+        { elegivel: true; total_destinatarios: number } | { elegivel: false; descricao: string | null }
+      >(`/api/participantes/${item.id}/reenvio?cardId=${encodeURIComponent(cardId)}`);
+      if (!ativo) return;
+      if (result.ok) {
+        setElegibilidade(result.data);
+        return;
+      }
+      setErro(result.error);
+      // 404/409 aqui dizem que a listagem do painel está velha: a pessoa saiu da
+      // avaliação, respondeu ou foi desativada enquanto a tela estava aberta.
+      // Recarregar é a reação — o operador não tem o que corrigir.
+      if (result.status === 404 || result.status === 409) onDesatualizado();
+    })();
+    return () => {
+      ativo = false;
+    };
+  }, [reenvio, item.id, cardId, onDesatualizado]);
+
+  // Enquanto a consulta não volta, confirmar fica fora: oferecer o disparo sem
+  // saber se a pessoa pode receber é o que o GET existe para evitar.
+  const podeReenviar = elegibilidade?.elegivel === true;
+
   const enviar = async () => {
     setErro(null);
     setEnviando(true);
-    const result = await callApi<{ invites_sent?: number | null }>(
-      `/api/participantes/${item.id}/enviar`,
-      { method: "POST", body: JSON.stringify({ cardId, channels: escolhidos }) },
+    // `canal` só quando há restrição de fato: um canal escolhido entre vários.
+    // Tudo marcado manda sem o param, que é o padrão da API ("todos os
+    // habilitados") — pedir uma restrição que não restringe nada só abriria caminho
+    // para um 422 inútil se o cadastro discordar do preview.
+    const canal = escolhidos.length === 1 && disponiveis.length > 1 ? escolhidos[0] : null;
+    const result = await callApi<{ enviados_para?: number | null }>(
+      `/api/participantes/${item.id}/reenvio`,
+      { method: "POST", body: JSON.stringify({ cardId, canal }) },
     );
     setEnviando(false);
     if (!result.ok) {
       setErro(result.error);
       setConfirmando(false);
+      // 404/409 (o dado mudou embaixo do operador) e o 422 de canal não habilitado
+      // (o cadastro mudou desde que a tela carregou) pedem a mesma coisa: lista
+      // nova. Nenhum dos três é retentável como está.
+      if ([404, 409, 422].includes(result.status)) onDesatualizado();
       return;
     }
-    onEnviado(`Convite enviado para ${nome} por ${descricaoCanais}.`);
+    onEnviado(
+      reenvio
+        ? `Pesquisa reenviada para ${nome} por ${descricaoCanais}.`
+        : `Pesquisa enviada para ${nome} por ${descricaoCanais}.`,
+    );
   };
 
   return (
     <Overlay onClose={onClose}>
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h4 className="text-base font-semibold">{envios ? "Reenviar convite" : "Enviar convite"}</h4>
+          <h4 className="text-base font-semibold">{reenvio ? "Reenviar a pesquisa" : "Enviar a pesquisa"}</h4>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {item.name || item.id} · pesquisa {cardId}
           </p>
@@ -836,11 +922,29 @@ function EnvioModal({
         </Alert>
       ) : null}
 
+      {/* Elegibilidade só existe no reenvio, e é porteira: se a API já recusa esta
+          pessoa, o motivo aparece aqui em vez de o operador escolher canal, clicar
+          em confirmar e levar um 409. Fica acima das caixas porque vale para todas. */}
+      {reenvio && !confirmando ? (
+        elegibilidade === null ? (
+          <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Conferindo se esta pessoa pode receber…
+          </p>
+        ) : elegibilidade.elegivel ? null : (
+          <Alert variant="warning" className="mt-3">
+            {elegibilidade.descricao ?? "Esta pessoa não está elegível para o reenvio agora."}
+          </Alert>
+        )
+      ) : null}
+
       {confirmando ? (
         <Alert variant="warning" className="mt-4">
           <AlertTitle className="text-xs">Confirmar envio</AlertTitle>
           <AlertDescription>
-            O convite será disparado agora para {nome} por {descricaoCanais}. Não há como desfazer um envio.
+            {reenvio
+              ? `A pesquisa será reenviada agora para ${nome} por ${descricaoCanais}. Não há como desfazer um envio.`
+              : `A pesquisa será enviada agora para ${nome} por ${descricaoCanais}. Não há como desfazer um envio.`}
           </AlertDescription>
         </Alert>
       ) : (
@@ -890,9 +994,15 @@ function EnvioModal({
             <Button variant="ghost" size="sm" onClick={onClose}>
               Cancelar
             </Button>
-            <Button size="sm" onClick={() => setConfirmando(true)} disabled={!escolhidos.length}>
+            <Button
+              size="sm"
+              onClick={() => setConfirmando(true)}
+              // No reenvio a elegibilidade da API é condição extra, não substituta:
+              // precisa de canal marcado E de a API aceitar a pessoa.
+              disabled={!escolhidos.length || (reenvio && !podeReenviar)}
+            >
               <Send className="h-3.5 w-3.5" />
-              {envios ? "Reenviar" : "Enviar"}
+              {reenvio ? "Reenviar" : "Enviar"}
             </Button>
           </>
         )}
@@ -1390,6 +1500,9 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
             // Recarrega para a contagem de envios (e o rótulo do botão) virem da API.
             void carregar();
           }}
+          // Recarrega sem fechar: o modal está mostrando por que não deu, e fechar
+          // por cima esconderia o motivo. A lista chega certa por trás.
+          onDesatualizado={() => void carregar()}
         />
       ) : null}
 

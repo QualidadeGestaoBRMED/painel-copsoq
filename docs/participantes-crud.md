@@ -40,7 +40,20 @@ POST  /api/participantes/{uuid}/desativar          → POST  /api/v2/participant
 POST  /api/participantes/{uuid}/enviar  {channels}  → POST  /api/v2/participante/{uuid}/enviar   (contrato pendente)
 ```
 
-O **disparo** por participante ainda não tem contrato publicado (a rota acima é a forma esperada, irmã de `/desativar`). A **situação** do disparo tem: a listagem devolve `invites_sent` e `last_notification[]`, e há histórico por pessoa em `GET /api/v2/participante/{avaliacao_id}/{participante_id}/history`. O pedido original está em [participantes-envio-contrato.md](participantes-envio-contrato.md) e **foi atendido em outra forma** — ver o aviso no topo dele antes de usar aquelas tabelas.
+O **disparo por participante é o reenvio individual**: a rota do lote recortada por `?participant_id=`, com `?channel=` opcional para restringir a um canal. A **situação** do disparo vem da listagem (`invites_sent` e `last_notification[]`) e do histórico por pessoa (`GET /api/v2/participante/{avaliacao_id}/{participante_id}/history`).
+
+```
+GET  /api/participantes/{uuid}/reenvio?cardId=[&canal=]  → GET  /api/v2/participantes/{cardId}/reenvio?participant_id=[&channel=]
+POST /api/participantes/{uuid}/reenvio {cardId, canal?}  → POST /api/v2/participantes/{cardId}/reenvio?participant_id=[&channel=]
+```
+
+> **`POST /participante/{uuid}/enviar` foi removido.** Ele nunca existiu na API — era a forma que a gente supôs enquanto não havia contrato publicado, e chamá-lo respondia **405 Method Not Allowed**. O outcome `participante_convite_enviado` continua no enum, e só para leitura: a trilha tem linhas gravadas com ele.
+
+- **O operador escolhe o canal, e a rota publicada respeita.** Um canal marcado entre vários vira `?channel=`; tudo marcado manda sem o param, que é o padrão da API ("todos os habilitados"). **`channel` só restringe, nunca amplia** — tem de estar entre os `canais_habilitados`, senão é 422 —, então o modal intersecta `canaisDisponiveis` (tem contato) com `item.channels` (está habilitado) antes de montar as caixas, e as duas causas de ausência são ditas separadamente: falta de contato pede cadastro, canal desligado pede ligar o canal.
+- **O canal não escolhido não vira `NOT_SENT`.** Ele não foi recusado, não foi pedido — então o aviso de causa ao lado dos canais não passa a acusar falha num canal que o operador deixou de fora de propósito.
+- **Pergunta antes de oferecer.** No reenvio, o `GET` de elegibilidade roda ao abrir o modal: se a API já recusa esta pessoa, o motivo — que é **dela** ("Este participante já respondeu à pesquisa.") — aparece antes de o operador escolher canal e confirmar. Condição extra, não substituta: precisa de canal marcado **e** de a API aceitar. `404`/`409`/`422` significam que a listagem está velha, e o painel recarrega sem fechar o modal.
+- **O individual não tem cooldown.** A trava por card de 20s e o limite de 5/min são do lote, para um clique duplo não disparar duas vezes para centenas de pessoas. O individual não fica bloqueado por tempo, e disparar individuais não consome nem adia o cooldown do lote. O limite de 10/min na rota individual é nosso: cada chamada manda mensagem de verdade para alguém.
+- **O que isso substituiu:** o contorno anterior era `PATCH channels` antes e depois do disparo, que reescrevia o cadastro para obter um efeito de envio e sujava o histórico com dois `PARTICIPANT_UPDATE` que ninguém pediu. O pedido original está em [participantes-envio-contrato.md](participantes-envio-contrato.md) e **foi atendido em outra forma** — ver o aviso no topo dele antes de usar aquelas tabelas.
 
 ### Situação por canal (`last_notification[]`)
 
