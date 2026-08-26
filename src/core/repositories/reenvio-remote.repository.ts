@@ -43,7 +43,16 @@ export class ReenvioRemoteError extends Error {
   }
 }
 
-async function callReenvioApi(cardId: string, method: "GET" | "POST") {
+// Mesma rede de proteção do CRUD: a API responde 400 (não 403) a cabeçalho sem
+// forma de e-mail, e não vale derrubar um reenvio por causa da auditoria. Sessão
+// estranha faz o cabeçalho sair de fora e a API gravar a chave.
+function operatorEmailHeader(email: string | null | undefined): Record<string, string> {
+  const valor = String(email ?? "").trim();
+  const valido = valor.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor);
+  return valido ? { "X-Operator-Email": valor } : {};
+}
+
+async function callReenvioApi(cardId: string, method: "GET" | "POST", operatorEmail?: string | null) {
   const base = copsoqApiBaseUrl();
   const key = copsoqApiKey();
   if (!base || !key) {
@@ -55,7 +64,7 @@ async function callReenvioApi(cardId: string, method: "GET" | "POST") {
 
   const response = await fetch(`${base}/api/v2/participantes/${cardId}/reenvio`, {
     method,
-    headers: { "X-API-Key": key },
+    headers: { "X-API-Key": key, ...operatorEmailHeader(operatorEmail) },
     cache: "no-store",
   });
 
@@ -122,8 +131,13 @@ export async function fetchReenvioElegibilidade(cardId: string): Promise<Reenvio
   };
 }
 
-export async function dispararReenvio(cardId: string): Promise<ReenvioDisparoResultado> {
-  const payload = await callReenvioApi(cardId, "POST");
+// O e-mail do operador vai junto: o reenvio em lote é ato de pessoa, e sem ele a
+// trilha da API grava a chave do painel — que é a mesma para todo mundo.
+export async function dispararReenvio(
+  cardId: string,
+  operatorEmail?: string | null,
+): Promise<ReenvioDisparoResultado> {
+  const payload = await callReenvioApi(cardId, "POST", operatorEmail);
   return {
     enviados_para: Number(pick(payload, "enviados_para", "enviadosPara") ?? 0),
     enviado_em: String(pick(payload, "enviado_em", "enviadoEm") ?? ""),

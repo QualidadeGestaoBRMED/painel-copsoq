@@ -139,7 +139,7 @@ export const POST = withAuthenticatedRoute(async (req, { email }) => {
   const cardPhase = card.current_phase?.name ?? null;
 
   try {
-    const resultado = await dispararReenvio(cardId);
+    const resultado = await dispararReenvio(cardId, email);
     const protocolo = await insertReenvioAudit({
       email,
       cardId,

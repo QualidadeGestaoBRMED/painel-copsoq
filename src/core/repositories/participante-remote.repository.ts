@@ -47,9 +47,24 @@ type RequestOptions = {
   method: "GET" | "POST" | "PATCH";
   path: string;
   body?: unknown;
+  // E-mail do operador logado, para a trilha da API gravar a pessoa em vez da
+  // chave (`actor_id: "email:…"` em vez de `api_key:<id>`). Opcional do lado da
+  // API: omitir continua funcionando. Só vale nas escritas do cadastro — leitura
+  // não gera evento, e disparo é registrado como `sistema` de qualquer forma.
+  operatorEmail?: string | null;
 };
 
-async function callParticipanteApi({ method, path, body }: RequestOptions): Promise<unknown> {
+// A API responde 400 (não 403) se o cabeçalho não tiver forma de e-mail, e um
+// cabeçalho torto derrubaria a operação inteira por causa da auditoria. O e-mail
+// vem da sessão do Google, então isto é rede de proteção: sessão estranha faz o
+// cabeçalho sair de fora e a escrita acontecer, gravando a chave.
+function operatorEmailHeader(email: string | null | undefined): Record<string, string> {
+  const valor = String(email ?? "").trim();
+  const valido = valor.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(valor);
+  return valido ? { "X-Operator-Email": valor } : {};
+}
+
+async function callParticipanteApi({ method, path, body, operatorEmail }: RequestOptions): Promise<unknown> {
   const base = copsoqApiBaseUrl();
   const key = copsoqApiKey();
   if (!base || !key) {
@@ -65,6 +80,7 @@ async function callParticipanteApi({ method, path, body }: RequestOptions): Prom
     method,
     headers: {
       "X-API-Key": key,
+      ...operatorEmailHeader(operatorEmail),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -118,13 +134,31 @@ export async function getParticipante(avaliacaoId: string, participanteId: strin
   return payload as Participante;
 }
 
-export async function createParticipante(avaliacaoId: string, body: ParticipanteInput): Promise<Participante> {
-  const payload = await callParticipanteApi({ method: "POST", path: `/participante/${avaliacaoId}`, body });
+export async function createParticipante(
+  avaliacaoId: string,
+  body: ParticipanteInput,
+  operatorEmail?: string | null,
+): Promise<Participante> {
+  const payload = await callParticipanteApi({
+    method: "POST",
+    path: `/participante/${avaliacaoId}`,
+    body,
+    operatorEmail,
+  });
   return payload as Participante;
 }
 
-export async function updateParticipante(participanteId: string, body: ParticipanteInput): Promise<Participante> {
-  const payload = await callParticipanteApi({ method: "PATCH", path: `/participante/${participanteId}`, body });
+export async function updateParticipante(
+  participanteId: string,
+  body: ParticipanteInput,
+  operatorEmail?: string | null,
+): Promise<Participante> {
+  const payload = await callParticipanteApi({
+    method: "PATCH",
+    path: `/participante/${participanteId}`,
+    body,
+    operatorEmail,
+  });
   return payload as Participante;
 }
 
@@ -140,10 +174,14 @@ export async function enviarConvite(
   return (payload ?? {}) as ParticipanteEnvioResultado;
 }
 
-export async function desativarParticipante(participanteId: string): Promise<ParticipanteDesativacao> {
+export async function desativarParticipante(
+  participanteId: string,
+  operatorEmail?: string | null,
+): Promise<ParticipanteDesativacao> {
   const payload = await callParticipanteApi({
     method: "POST",
     path: `/participante/${participanteId}/desativar`,
+    operatorEmail,
   });
   return payload as ParticipanteDesativacao;
 }

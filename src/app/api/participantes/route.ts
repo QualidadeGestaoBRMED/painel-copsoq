@@ -100,7 +100,8 @@ export const POST = withAuthenticatedRoute(async (req, { email }) => {
   }
 
   try {
-    const participante = await createParticipante(avaliacaoId, payload);
+    // O e-mail vai junto para a trilha da API gravar a pessoa, não a chave.
+    const participante = await createParticipante(avaliacaoId, payload, email);
     console.log(`[participantes] criado por ${email} card=${avaliacaoId} participante=${participante.id}`);
     await registrarAuditParticipante({
       email,

@@ -106,7 +106,7 @@ export async function PATCH(req: Request, ctx: RouteContext) {
   }
 
   try {
-    const participante = await updateParticipante(participanteId, payload);
+    const participante = await updateParticipante(participanteId, payload, email);
     console.log(
       `[participantes] editado por ${email} participante=${participanteId} campos=${Object.keys(payload).join(",")}`,
     );

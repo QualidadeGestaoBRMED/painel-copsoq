@@ -33,7 +33,7 @@ export async function POST(_req: Request, ctx: RouteContext) {
   if (!participanteId) return NextResponse.json({ error: "Participante inválido." }, { status: 400 });
 
   try {
-    const resultado = await desativarParticipante(participanteId);
+    const resultado = await desativarParticipante(participanteId, email);
     console.log(`[participantes] desativado por ${email} participante=${participanteId}`);
     // O card vem na própria resposta (`avaliacao_id`), então esta rota não precisa
     // exigir cardId de quem chama — ao contrário do PATCH, onde a API externa não

@@ -89,7 +89,20 @@ Dois níveis, igual ao reenvio:
 
 O `GET` unitário está na allowlist porque é ele que devolve CPF, e-mail e telefone sem máscara — e é obrigatório para editar (a listagem mascarada não serve para preencher o formulário).
 
-Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20/min nas escritas.
+Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20/min nas escritas, 10/min no envio — o único que manda mensagem de verdade para alguém.
+
+### Quem pediu: `X-Operator-Email`
+
+Nas **escritas do cadastro** (criar, editar, desativar) e no **reenvio em lote**, o BFF manda `X-Operator-Email` com o e-mail da sessão. É o que faz a trilha da API gravar a pessoa (`actor_id: "email:joao@…"`) em vez da chave do painel, que é a mesma para todo mundo. Opcional do lado da API, e **não** substitui a `X-API-Key`.
+
+Duas escolhas nossas:
+
+- **Leituras não mandam** — não geram evento, então não há autoria a registrar.
+- **O disparo não manda.** A API registra envio como `sistema`, por não ter pessoa atrás no desenho dela. No painel tem: o envio individual sai de um clique do operador. É ponto a levantar com o time da API — hoje esse ato fica sem autor na trilha.
+
+O valor é validado antes de sair (forma de e-mail, ≤ 254 chars) porque a API responde **400** a cabeçalho torto, e não vale derrubar um cadastro por causa da auditoria: sessão estranha faz o cabeçalho sair de fora e a escrita acontecer, gravando a chave.
+
+**O `actor_id` não é identidade provada.** O e-mail é declarado por quem chama, não verificado — serve para dizer "foi o João que pediu", não para sustentar auditoria formal, e só existe no `/history` (a listagem é situação por canal, não autoria). Eventos anteriores ao cabeçalho continuam `api_key:…`/`sistema` e não há backfill possível. Isso muda quando entrar o SSO; até lá, quando a tela de histórico existir, apresentar como "pedido por", nunca como assinatura.
 
 ## Decisões que vêm do contrato
 
