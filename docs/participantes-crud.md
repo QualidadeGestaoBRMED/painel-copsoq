@@ -40,7 +40,27 @@ POST  /api/participantes/{uuid}/desativar          → POST  /api/v2/participant
 POST  /api/participantes/{uuid}/enviar  {channels}  → POST  /api/v2/participante/{uuid}/enviar   (contrato pendente)
 ```
 
-O envio por participante ainda **não tem contrato publicado** — rota, corpo e campos de retorno estão pedidos em [participantes-envio-contrato.md](participantes-envio-contrato.md). Enquanto isso a tela degrada sozinha (a oferta de convite fala sempre em "Enviar", subfiltro de convite desabilitado).
+O **disparo** por participante ainda não tem contrato publicado (a rota acima é a forma esperada, irmã de `/desativar`). A **situação** do disparo tem: a listagem devolve `invites_sent` e `last_notification[]`, e há histórico por pessoa em `GET /api/v2/participante/{avaliacao_id}/{participante_id}/history`. O pedido original está em [participantes-envio-contrato.md](participantes-envio-contrato.md) e **foi atendido em outra forma** — ver o aviso no topo dele antes de usar aquelas tabelas.
+
+### Situação por canal (`last_notification[]`)
+
+Um item por canal já usado, com o status da **última** mensagem daquele canal — não a pior. Reenvio novo é outra mensagem e começa a própria escada, então o valor oscila entre rodadas de propósito: um bounce de três semanas atrás não descreve o envio de hoje. O painel não guarda isso como monotônico por pessoa.
+
+`status` e `failure_code` são **strings abertas**: valor novo pode aparecer sem versionar a API. O painel decide por conjunto (`STATUS_RECEBIDO`, `STATUS_EM_CURSO`, `FAILURE_NAO_REENVIAR` em [participante-form.service.ts](../src/core/services/participante-form.service.ts)) e cai num caminho neutro no que não conhece — nunca um `switch` exaustivo.
+
+O campo é lido por `notificacoesDe` — ponto único, para ausente (`null`, a API não informa) e vazio (`[]`, nunca notificada) continuarem sendo casos diferentes lá em cima.
+
+**Regra fechada de "recebeu"**, agora com o vocabulário real:
+
+```
+recebeu     := algum canal com status in (SENT, DELIVERED)
+nao_recebeu := lista vazia (nunca notificada), ou nenhum canal chegou
+indefinido  := campo ausente com invites_sent também ausente, ou só status PENDING
+```
+
+`SENT` conta como recebido porque no e-mail é o teto observável — o Mandrill não emite evento de entrega no fluxo padrão, e `DELIVERED` só acontece no WhatsApp hoje. Tratar "não é `DELIVERED`" como falha pintaria de vermelho todo e-mail que funcionou.
+
+Campo ausente = a API ainda não informa: aí o recorte degrada para `invites_sent > 0`, que é o comportamento anterior.
 
 `GET` da listagem devolve `{ participantes, modalidade, podeGerenciar }` — os dois últimos são derivados no servidor para a tela decidir o que oferecer.
 
@@ -58,7 +78,8 @@ Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20
 ## Decisões que vêm do contrato
 
 - **Salvar não convida.** Nem o POST nem o PATCH disparam nada. Em vez de um aviso fixo no formulário, a tela **pergunta logo depois de salvar** — no cadastro e na edição — se o convite deve sair agora, é quando o operador ainda está pensando naquela pessoa, e abre o modal de envio se a resposta for sim. Na edição a pergunta já fala em "Reenviar" quando a API informou disparo anterior.
-- **Convidar é ação por participante, e sai só desse ponto.** A linha da listagem **não tem botão de envio**: a oferta de convite vive atrás do salvamento, com modal que deixa escolher os canais entre os que têm contato cadastrado, e confirmação antes de disparar. É diferente do reenvio em lote (`/api/reenvio`), que é por card e escolhe os destinatários pela elegibilidade da API.
+- **Convidar é ação por participante, e sai só desse ponto.** A linha da listagem **não tem botão de envio**: a oferta de convite vive atrás do salvamento, com modal que deixa escolher os canais e confirmação antes de disparar. É diferente do reenvio em lote (`/api/reenvio`), que é por card e escolhe os destinatários pela elegibilidade da API.
+- **Enviado não é recebido.** `invites_sent` conta as **ordens** que produziram mensagem — inclusive a que voltou com endereço inexistente. O recorte "Receberam" × "Não receberam" decide pelo status por canal, não pelo contador: decidir pelo contador punha quem levou bounce em "Receberam" e o tirava de "Não receberam", justamente onde essa pessoa precisa aparecer.
 - **Excluir = desativar, e some da tela.** A ação existe na UI com o nome que o operador usa ("Excluir"), dentro do modal de edição e sem destaque, porque é definitiva — não há endpoint de reativar. A confirmação exige **digitar o nome do participante** (padrão de exclusão de repositório), não um segundo clique. Depois de excluído, o participante **não aparece mais em nenhum filtro** (nem em "Todos", nem na busca) e sai do contador do cabeçalho; no log da trilha a ação é registrada como "excluído", embora o endpoint e o enum gravado continuem sendo `desativar`/`participante_desativado`.
 - **Lotação é obrigatória no cadastro.** GHE, setor e função são exigidos na criação (a API aceita vazio — a regra é do painel), com `*` no rótulo. Na edição não são cobrados: campo ausente no PATCH preserva o valor atual, então exigir os três reprovaria uma edição legítima de outro campo.
 - **Documento é obrigatório em qualquer pesquisa.** Regra do painel, mais estrita que a da API (que só cobra em campanha por CPF): vale na criação e na edição — sem documento preenchido não há como salvar. O campo é marcado com `*` e a validação bloqueia o envio; a modalidade da campanha não entra na conta.

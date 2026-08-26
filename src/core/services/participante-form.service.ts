@@ -10,7 +10,15 @@ import type {
   ParticipanteInput,
   ParticipanteListItem,
   ParticipanteModalidade,
+  ParticipanteNotificacao,
 } from "@/src/types/participante";
+
+// Quem carrega o status por canal: o item da listagem carrega, e o participante
+// recém-salvo (resposta do POST/PATCH) não — daí os dois campos serem opcionais e
+// a leitura passar sempre por `notificacoesDe`.
+type ParticipanteComNotificacoes = {
+  last_notification?: ParticipanteNotificacao[] | null;
+};
 
 export const PARTICIPANTE_CANAIS: ParticipanteCanal[] = ["email", "whatsapp"];
 
@@ -550,6 +558,24 @@ export function canaisDisponiveis(item: { email_preview: string | null; phone_pr
   return canais;
 }
 
+// Fonte única do array de notificações. Ausente e vazio são casos diferentes e
+// precisam continuar diferentes lá em cima: `null` = a API não informa,
+// `[]` = nunca notificada.
+export function notificacoesDe(item: ParticipanteComNotificacoes): ParticipanteNotificacao[] | null {
+  const lista = item.last_notification;
+  return Array.isArray(lista) ? lista : null;
+}
+
+// Chegou ao destino no que é observável: `DELIVERED` só existe no WhatsApp hoje,
+// e no e-mail `SENT` é o teto — o Mandrill não emite evento de entrega no fluxo
+// padrão. Tratar "não é DELIVERED" como falha pintaria de vermelho todo e-mail
+// que funcionou.
+const STATUS_RECEBIDO = new Set(["SENT", "DELIVERED"]);
+
+// Ainda em curso: o provider aceitou e não respondeu. Não é recebido nem falho —
+// não entra em nenhum lado do subfiltro.
+const STATUS_EM_CURSO = new Set(["PENDING"]);
+
 export function motivoBloqueioEnvio(item: ParticipanteListItem): string | null {
   if (item.responded) return "Já respondeu a pesquisa — não há convite para enviar.";
   if (!item.active) return "Participante excluído — não recebe mais disparo.";
@@ -571,25 +597,43 @@ export type ParticipanteFiltro = "todos" | "respondidos" | "pendentes";
 // recebeu nada — são duas ações diferentes (cobrar vs. disparar o primeiro convite).
 export type ParticipanteFiltroEnvio = "todos" | "receberam" | "nao-receberam";
 
-// Único ponto que sabe de onde sai "quantos envios já foram feitos". Quando o
-// contrato da API definir o campo (contador, lista de disparos, data do último —
-// o que for), é aqui que ele entra: filtro, rótulo do botão e modal já consomem
-// este resultado. `null` = a API não informou.
+// Único ponto que sabe de onde sai "quantos envios já foram feitos" — ordens que
+// alcançaram a pessoa, já contadas por ela do lado da API. `null` = a API não
+// informou. Isto responde "quantas vezes tentamos", e só isso: quem responde
+// "chegou?" é `recebeuConvite`, que olha o status por canal.
 export function contagemEnvios(item: { invites_sent?: number | null }): number | null {
   const total = item.invites_sent;
   return typeof total === "number" && Number.isFinite(total) ? Math.max(0, Math.trunc(total)) : null;
 }
 
-// Indefinido não entra em nenhum dos dois lados do subfiltro: afirmar "não
-// recebeu" sem dado seria inventar, e é justamente quem precisa de disparo.
-export function recebeuConvite(item: { invites_sent?: number | null }): boolean | null {
+// Recebeu = alguma mensagem chegou onde é observável, não "alguma ordem saiu".
+// A diferença não é acadêmica: `invites_sent` conta a ordem de disparo que
+// produziu mensagem, inclusive a que voltou com endereço inexistente. Decidir por
+// ele jogava quem levou bounce em "Receberam" e, pior, tirava essa pessoa de "Não
+// receberam" — o recorte que o painel abre por padrão, justamente o que deveria
+// mostrar quem precisa de atenção.
+//
+// `null` continua sendo "não sei", e não entra em nenhum dos dois lados: afirmar
+// "não recebeu" sem dado é inventar, e é justamente quem precisa de disparo.
+export function recebeuConvite(item: ParticipanteComNotificacoes & { invites_sent?: number | null }): boolean | null {
+  const notificacoes = notificacoesDe(item);
+  if (notificacoes) {
+    // Lista vazia é fato, não ausência: o contrato diz "nunca notificada".
+    if (!notificacoes.length) return false;
+    if (notificacoes.some((n) => STATUS_RECEBIDO.has(n.status))) return true;
+    // Sobrou só coisa em curso: ainda não é "não recebeu", é cedo para dizer.
+    if (notificacoes.every((n) => STATUS_EM_CURSO.has(n.status))) return null;
+    return false;
+  }
+  // Enquanto a API não mandar o status por canal, o contador é o que há. Degrada
+  // para o comportamento antigo em vez de esvaziar o subfiltro.
   const total = contagemEnvios(item);
   return total === null ? null : total > 0;
 }
 
 // A tela só oferece o subfiltro quando a informação existe para alguém — senão
 // seriam dois botões que esvaziam a lista sem explicação.
-export function envioConhecido(items: Array<{ invites_sent?: number | null }>): boolean {
+export function envioConhecido(items: Array<ParticipanteComNotificacoes & { invites_sent?: number | null }>): boolean {
   return items.some((item) => recebeuConvite(item) !== null);
 }
 

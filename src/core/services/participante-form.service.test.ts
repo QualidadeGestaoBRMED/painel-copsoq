@@ -521,9 +521,9 @@ describe("inferModalidade", () => {
 });
 
 describe("contagem de envios", () => {
-  // O campo ainda não existe no contrato da API: até existir, tudo é indefinido, a
-  // tela desabilita o subfiltro em vez de listar vazio e o botão fica em "Enviar".
-  it("distingue recebido, não recebido e indefinido", () => {
+  // Sem status por canal o contador é o que há: degrada para o comportamento
+  // antigo em vez de esvaziar o subfiltro.
+  it("distingue recebido, não recebido e indefinido pelo contador", () => {
     expect(contagemEnvios(listItem({ invites_sent: 2 }))).toBe(2);
     expect(recebeuConvite(listItem({ invites_sent: 1 }))).toBe(true);
     expect(recebeuConvite(listItem({ invites_sent: 0 }))).toBe(false);
@@ -534,6 +534,62 @@ describe("contagem de envios", () => {
   it("só considera o envio conhecido quando alguém tem a informação", () => {
     expect(envioConhecido([listItem(), listItem()])).toBe(false);
     expect(envioConhecido([listItem(), listItem({ invites_sent: 0 })])).toBe(true);
+  });
+});
+
+describe("recebeuConvite pelo status por canal", () => {
+  // A regressão que motivou a mudança: `invites_sent` conta a ordem que produziu
+  // mensagem, inclusive a que voltou com endereço inexistente. Quem levou bounce
+  // aparecia em "Receberam" e saía de "Não receberam" — o recorte que o painel
+  // abre por padrão.
+  it("não conta como recebido quem levou falha permanente", () => {
+    const item = listItem({
+      invites_sent: 1,
+      last_notification: [
+        { channel: "email", status: "PERMANENT_FAILURE", failure_code: "invalid_address", retriable: false },
+      ],
+    });
+    expect(contagemEnvios(item)).toBe(1);
+    expect(recebeuConvite(item)).toBe(false);
+  });
+
+  it("aceita SENT como recebido — no e-mail é o teto observável", () => {
+    expect(
+      recebeuConvite(listItem({ invites_sent: 1, last_notification: [{ channel: "email", status: "SENT" }] })),
+    ).toBe(true);
+    expect(
+      recebeuConvite(listItem({ invites_sent: 1, last_notification: [{ channel: "whatsapp", status: "DELIVERED" }] })),
+    ).toBe(true);
+  });
+
+  it("basta um canal ter chegado", () => {
+    expect(
+      recebeuConvite(
+        listItem({
+          invites_sent: 1,
+          last_notification: [
+            { channel: "email", status: "PERMANENT_FAILURE", failure_code: "invalid_address" },
+            { channel: "whatsapp", status: "DELIVERED" },
+          ],
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("lista vazia é 'nunca notificada', não ausência de dado", () => {
+    expect(recebeuConvite(listItem({ last_notification: [] }))).toBe(false);
+  });
+
+  it("só coisa em curso ainda não é resposta", () => {
+    expect(
+      recebeuConvite(listItem({ invites_sent: 1, last_notification: [{ channel: "email", status: "PENDING" }] })),
+    ).toBeNull();
+  });
+
+  it("não quebra em status desconhecido — string aberta", () => {
+    expect(
+      recebeuConvite(listItem({ invites_sent: 1, last_notification: [{ channel: "email", status: "QUEUED_V2" }] })),
+    ).toBe(false);
   });
 });
 
