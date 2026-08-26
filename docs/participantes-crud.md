@@ -40,7 +40,7 @@ POST  /api/participantes/{uuid}/desativar          → POST  /api/v2/participant
 POST  /api/participantes/{uuid}/enviar  {channels}  → POST  /api/v2/participante/{uuid}/enviar   (contrato pendente)
 ```
 
-O envio por participante ainda **não tem contrato publicado** — rota, corpo e campos de retorno estão pedidos em [participantes-envio-contrato.md](participantes-envio-contrato.md). Enquanto isso a tela degrada sozinha (botão sempre "Enviar", subfiltro de convite desabilitado).
+O envio por participante ainda **não tem contrato publicado** — rota, corpo e campos de retorno estão pedidos em [participantes-envio-contrato.md](participantes-envio-contrato.md). Enquanto isso a tela degrada sozinha (a oferta de convite fala sempre em "Enviar", subfiltro de convite desabilitado).
 
 `GET` da listagem devolve `{ participantes, modalidade, podeGerenciar }` — os dois últimos são derivados no servidor para a tela decidir o que oferecer.
 
@@ -57,8 +57,8 @@ Rate limit por usuário espelhando os 30 req/min da API: 30/min nas leituras, 20
 
 ## Decisões que vêm do contrato
 
-- **Cadastrar não convida.** O POST não dispara nada. Em vez de um aviso fixo no formulário, a tela **pergunta logo após salvar** se o convite deve sair agora — é quando o operador ainda está pensando naquela pessoa — e abre o modal de envio se a resposta for sim.
-- **Convidar é ação por participante.** Botão "Enviar" na linha (vira "Reenviar" quando a API informar disparo anterior), com modal que deixa escolher os canais entre os que têm contato cadastrado, e confirmação antes de disparar. É diferente do reenvio em lote (`/api/reenvio`), que é por card e escolhe os destinatários pela elegibilidade da API.
+- **Salvar não convida.** Nem o POST nem o PATCH disparam nada. Em vez de um aviso fixo no formulário, a tela **pergunta logo depois de salvar** — no cadastro e na edição — se o convite deve sair agora, é quando o operador ainda está pensando naquela pessoa, e abre o modal de envio se a resposta for sim. Na edição a pergunta já fala em "Reenviar" quando a API informou disparo anterior.
+- **Convidar é ação por participante, e sai só desse ponto.** A linha da listagem **não tem botão de envio**: a oferta de convite vive atrás do salvamento, com modal que deixa escolher os canais entre os que têm contato cadastrado, e confirmação antes de disparar. É diferente do reenvio em lote (`/api/reenvio`), que é por card e escolhe os destinatários pela elegibilidade da API.
 - **Excluir = desativar, e some da tela.** A ação existe na UI com o nome que o operador usa ("Excluir"), dentro do modal de edição e sem destaque, porque é definitiva — não há endpoint de reativar. A confirmação exige **digitar o nome do participante** (padrão de exclusão de repositório), não um segundo clique. Depois de excluído, o participante **não aparece mais em nenhum filtro** (nem em "Todos", nem na busca) e sai do contador do cabeçalho; no log da trilha a ação é registrada como "excluído", embora o endpoint e o enum gravado continuem sendo `desativar`/`participante_desativado`.
 - **Lotação é obrigatória no cadastro.** GHE, setor e função são exigidos na criação (a API aceita vazio — a regra é do painel), com `*` no rótulo. Na edição não são cobrados: campo ausente no PATCH preserva o valor atual, então exigir os três reprovaria uma edição legítima de outro campo.
 - **Documento é obrigatório em qualquer pesquisa.** Regra do painel, mais estrita que a da API (que só cobra em campanha por CPF): vale na criação e na edição — sem documento preenchido não há como salvar. O campo é marcado com `*` e a validação bloqueia o envio; a modalidade da campanha não entra na conta.

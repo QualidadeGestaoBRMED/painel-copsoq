@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ChevronDown,
-  Eye,
+  IdCard,
   Loader2,
   Mail,
   MessageCircle,
@@ -38,7 +38,6 @@ import {
   formValuesFromParticipante,
   envioConhecido,
   motivoBloqueioEdicao,
-  motivoBloqueioEnvio,
   PARTICIPANTE_CANAIS,
   resumoParticipantes,
   validateParticipanteForm,
@@ -63,9 +62,10 @@ import type {
 //  1. A listagem vem inteira e mascarada (sem paginação/busca na API) → filtro,
 //     busca e paginação são feitos aqui; editar exige um GET unitário para ter os
 //     dados reais.
-//  2. Cadastrar não convida: convidar é ação própria ("Enviar"), por participante e
-//     com o canal escolhido a dedo. Logo após cadastrar, a tela oferece o envio —
-//     é o momento em que o operador está pensando naquela pessoa.
+//  2. Salvar não convida: convidar é ação própria, por participante e com o canal
+//     escolhido a dedo. Cadastrar e editar oferecem o envio em seguida — é o
+//     momento em que o operador está pensando naquela pessoa, e é o único lugar
+//     de onde o convite sai.
 //  3. Excluir é a desativação da API: definitiva (não há reativar do outro lado) e
 //     a pessoa desaparece da listagem, então a confirmação é explícita.
 
@@ -126,22 +126,14 @@ function ParticipanteRow({
   item,
   podeGerenciar,
   onOpen,
-  onEnviar,
   busy,
 }: {
   item: ParticipanteListItem;
   podeGerenciar: boolean;
   onOpen: (kind: "edit" | "view") => void;
-  onEnviar: () => void;
   busy: boolean;
 }) {
   const bloqueioEdicao = motivoBloqueioEdicao(item);
-  const bloqueioEnvio = motivoBloqueioEnvio(item);
-  const envios = contagemEnvios(item);
-  const jaEnviou = (envios ?? 0) > 0;
-  const tituloEnvio = jaEnviou
-    ? `Reenviar convite (${envios} ${envios === 1 ? "envio" : "envios"} até agora)`
-    : "Enviar convite";
   const contato = [item.email_preview, item.phone_preview].filter(Boolean).join(" · ");
   const lotacao = [
     item.ghe === null || item.ghe === undefined ? null : `GHE ${item.ghe}`,
@@ -164,32 +156,22 @@ function ParticipanteRow({
         {lotacao ? <p className="truncate text-muted-foreground">{lotacao}</p> : null}
       </div>
       {podeGerenciar ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
-          {/* Quem já respondeu não pode ser editado, mas os dados reais continuam
-              consultáveis: o botão só troca de modo. */}
+        // Enviar não é mais ação da linha: o convite é oferecido logo depois de
+        // salvar, quando o operador está com aquela pessoa em mente. Excluir
+        // também não mora aqui — é destrutivo e vive dentro do modal de edição,
+        // longe do clique de passagem. Sobra abrir o participante.
+        //
+        // Quem já respondeu não pode ser editado, mas os dados reais continuam
+        // consultáveis: o botão só troca de modo.
+        <div className="flex shrink-0 flex-col items-stretch gap-1">
           <BotaoAcao
             onClick={() => onOpen(bloqueioEdicao ? "view" : "edit")}
             disabled={busy}
             title={bloqueioEdicao ? `${bloqueioEdicao} Você ainda pode ver os dados.` : "Editar participante"}
-            Icone={bloqueioEdicao ? Eye : Pencil}
+            Icone={bloqueioEdicao ? IdCard : Pencil}
           >
             {bloqueioEdicao ? "Ver" : "Editar"}
           </BotaoAcao>
-
-          {/* Quem respondeu não tem envio: não é que esteja bloqueado, é que não
-              existe mais para essa pessoa — a linha fica só com "Ver". Excluir não
-              mora aqui: é destrutivo e vive dentro do modal de edição, longe do
-              clique de passagem. */}
-          {item.responded ? null : (
-            <BotaoAcao
-              onClick={onEnviar}
-              disabled={busy || Boolean(bloqueioEnvio)}
-              title={bloqueioEnvio ?? tituloEnvio}
-              Icone={Send}
-            >
-              {jaEnviou ? "Reenviar" : "Enviar"}
-            </BotaoAcao>
-          )}
         </div>
       ) : null}
     </li>
@@ -353,7 +335,8 @@ function ParticipanteForm({
   cardId: string;
   mode: FormMode;
   onClose: () => void;
-  onSaved: (mensagem: string, criado?: Participante) => void;
+  // O salvo sobe junto do aviso: é dele que sai a oferta de convite logo depois.
+  onSaved: (mensagem: string, salvo: DestinatarioEnvio, origem: "cadastro" | "edicao") => void;
   // Só na edição: excluir de dentro do formulário, onde o operador já está olhando
   // os dados da pessoa. Ausente no cadastro e no modo leitura.
   onExcluir?: () => void;
@@ -471,12 +454,14 @@ function ParticipanteForm({
     // sai certo mesmo quando foi o próprio nome que acabou de mudar.
     const nomeSalvo = String(result.data.name ?? "").trim();
     const acao = editing ? "atualizado com sucesso" : "cadastrado";
-    // O participante criado sobe junto: quem cadastrou é quem sabe se aquela pessoa
-    // precisa de convite agora, e a tela pergunta em seguida em vez de avisar que
-    // nada foi disparado.
+    // Quem salvou é quem sabe se aquela pessoa precisa de convite agora, e a tela
+    // pergunta em seguida em vez de só avisar que nada foi disparado. Na edição a
+    // contagem de envios vem da listagem (o PATCH não devolve o campo) — é ela que
+    // decide entre "Enviar" e "Reenviar".
     onSaved(
       nomeSalvo ? `Participante ${nomeSalvo} ${acao}.` : `Participante ${acao}.`,
-      editing ? undefined : result.data,
+      destinatarioDoSalvo(result.data, editing ? contagemEnvios(mode.item) : 0),
+      editing ? "edicao" : "cadastro",
     );
   };
 
@@ -706,15 +691,16 @@ type DestinatarioEnvio = {
   invites_sent?: number | null;
 };
 
-// Do POST de criação para o envio: o contato real faz o papel do preview, e envio
-// zerado é fato — cadastrar não dispara nada.
-function destinatarioDoCriado(criado: Participante): DestinatarioEnvio {
+// Da resposta do POST/PATCH para o envio: o contato real faz o papel do preview,
+// já com o que acabou de ser salvo. A contagem de envios vem de fora — no cadastro
+// é zero por definição, na edição é a que a listagem conhecia.
+function destinatarioDoSalvo(salvo: Participante, invitesSent: number | null): DestinatarioEnvio {
   return {
-    id: criado.id,
-    name: criado.name,
-    email_preview: criado.email,
-    phone_preview: criado.phone,
-    invites_sent: 0,
+    id: salvo.id,
+    name: salvo.name,
+    email_preview: salvo.email,
+    phone_preview: salvo.phone,
+    invites_sent: invitesSent,
   };
 }
 
@@ -859,27 +845,37 @@ function EnvioModal({
   );
 }
 
-// Perguntado logo após o cadastro: é onde o operador ainda tem a pessoa em mente.
-// Recusar é o caminho seguro (nada é disparado), então "Agora não" é o botão neutro.
-function ConviteAposCadastroModal({
+// Perguntado logo depois de salvar — cadastro ou edição: é onde o operador ainda
+// tem a pessoa em mente, e é o único caminho para o convite desde que a linha
+// deixou de ter botão de envio. Recusar é o caminho seguro (nada é disparado),
+// então "Agora não" é o botão neutro.
+function ConviteAposSalvarModal({
   destinatario,
+  origem,
   onDispensar,
   onEnviar,
 }: {
   destinatario: DestinatarioEnvio;
+  origem: "cadastro" | "edicao";
   onDispensar: () => void;
   onEnviar: () => void;
 }) {
   const nome = destinatario.name?.trim() || "o participante";
   const semCanal = !canaisDisponiveis(destinatario).length;
+  // Reenvio na edição é o caso comum de quem corrige um e-mail errado: o botão diz
+  // que aquela pessoa já recebeu algo antes.
+  const reenvio = (contagemEnvios(destinatario) ?? 0) > 0;
+  const salvo = origem === "cadastro" ? "cadastrado" : "atualizado";
 
   return (
     <Overlay onClose={onDispensar}>
-      <h4 className="text-base font-semibold">Enviar o convite agora?</h4>
+      <h4 className="text-base font-semibold">
+        {reenvio ? "Reenviar individualmente a pesquisa agora?" : "Enviar individualmente a pesquisa agora?"}
+      </h4>
       <p className="mt-2 text-sm text-muted-foreground">
         {semCanal
-          ? `${nome} foi cadastrado sem e-mail e sem celular, então não há canal para enviar o convite.`
-          : `${nome} foi cadastrado. O convite só sai se você mandar — nada foi disparado ainda.`}
+          ? `${nome} foi ${salvo} sem e-mail e sem celular, então não há canal para enviar o convite.`
+          : `${nome} foi ${salvo}. O convite só sai se você mandar — salvar não disparou nada.`}
       </p>
 
       <div className="mt-4 flex justify-end gap-2">
@@ -888,7 +884,7 @@ function ConviteAposCadastroModal({
         </Button>
         <Button size="sm" onClick={onEnviar} disabled={semCanal}>
           <Send className="h-3.5 w-3.5" />
-          Enviar convite
+          {reenvio ? "Reenviar pesquisa" : "Enviar pesquisa"}
         </Button>
       </div>
     </Overlay>
@@ -1013,8 +1009,10 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
     | { kind: "excluir"; item: ParticipanteListItem }
     | null
   >(null);
-  // Cadastro concluído esperando a decisão de enviar ou não.
-  const [convitePendente, setConvitePendente] = useState<DestinatarioEnvio | null>(null);
+  // Salvamento concluído esperando a decisão de enviar ou não.
+  const [convitePendente, setConvitePendente] = useState<
+    { destinatario: DestinatarioEnvio; origem: "cadastro" | "edicao" } | null
+  >(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE_OPTIONS[0]!);
 
@@ -1244,7 +1242,6 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                       podeGerenciar={podeGerenciar}
                       busy={loading}
                       onOpen={(kind) => setForm(kind === "edit" ? { kind: "edit", item } : { kind: "view", item })}
-                      onEnviar={() => setAcao({ kind: "enviar", item })}
                     />
                   ))}
                 </ul>
@@ -1314,11 +1311,12 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
       ) : null}
 
       {convitePendente ? (
-        <ConviteAposCadastroModal
-          destinatario={convitePendente}
+        <ConviteAposSalvarModal
+          destinatario={convitePendente.destinatario}
+          origem={convitePendente.origem}
           onDispensar={() => setConvitePendente(null)}
           onEnviar={() => {
-            setAcao({ kind: "enviar", item: convitePendente });
+            setAcao({ kind: "enviar", item: convitePendente.destinatario });
             setConvitePendente(null);
           }}
         />
@@ -1366,11 +1364,11 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                 }
               : undefined
           }
-          onSaved={(mensagem, criado) => {
+          onSaved={(mensagem, salvo, origem) => {
             setForm(null);
             mostrarAviso(mensagem);
             void carregar();
-            if (criado) setConvitePendente(destinatarioDoCriado(criado));
+            setConvitePendente({ destinatario: salvo, origem });
           }}
         />
       ) : null}
