@@ -5,6 +5,46 @@
 
 export type ParticipanteCanal = "email" | "whatsapp";
 
+// Situação da ÚLTIMA mensagem de um canal (contrato do histórico, §Vocabulários).
+// `| (string & {})` não é enfeite: o contrato diz que valor novo pode aparecer sem
+// versionar a API, então o tipo mantém o autocomplete dos conhecidos e continua
+// aceitando o que não conhecemos. Consequência prática: nada de `switch`
+// exaustivo — o painel decide por conjunto (`STATUS_*` em
+// participante-form.service.ts) e cai num caminho neutro no que sobrar.
+export type ParticipanteNotificacaoStatus =
+  | "NOT_SENT"
+  | "PENDING"
+  | "SENT"
+  | "DELIVERED"
+  | "TEMPORARY_FAILURE"
+  | "PERMANENT_FAILURE"
+  | "REJECTED"
+  | (string & {});
+
+// Por que falhou, vocabulário estável — mesma regra de string aberta.
+export type ParticipanteFailureCode =
+  | "invalid_address"
+  | "mailbox_unavailable"
+  | "blocked_by_recipient"
+  | "blocked_by_provider"
+  | "expired"
+  | "no_contact"
+  | "channel_unavailable"
+  | "transport_error"
+  | (string & {});
+
+// Um item por canal já usado. `retriable` e `failure_message` são derivados de
+// `status`/`failure_code` na borda da API — não podem divergir deles, e o painel
+// ramifica pelo código, não pelo texto.
+export type ParticipanteNotificacao = {
+  channel: ParticipanteCanal | (string & {});
+  status: ParticipanteNotificacaoStatus;
+  status_at?: string | null;
+  retriable?: boolean | null;
+  failure_code?: ParticipanteFailureCode | null;
+  failure_message?: string | null;
+};
+
 // `dt` = campanha por link individual; `cpf`/`passaporte` = campanha por
 // CPF (a API detecta CPF vs passaporte pela estrutura do valor).
 export type ParticipanteIdentifierType = "dt" | "cpf" | "passaporte";
@@ -37,11 +77,21 @@ export type ParticipanteListItem = Omit<Participante, "document" | "email" | "ph
   document_preview: string | null;
   responded: boolean;
   updated_at?: string | null;
-  // Quantos convites já foram disparados para esta pessoa. O contrato ainda não
-  // saiu, então o campo é opcional e a leitura passa só por `contagemEnvios` —
-  // ausente = desconhecido, e a tela nem afirma "não recebeu" nem troca o botão
-  // para "Reenviar" por conta própria.
+  // Quantas ORDENS de disparo alcançaram esta pessoa — número dela, não de cada
+  // canal: uma rodada que saiu por e-mail e WhatsApp é um convite, não dois, e
+  // rodada que não produziu mensagem nenhuma não conta. Não somar nada entre
+  // canais para chegar nele. A leitura passa só por `contagemEnvios`; ausente =
+  // desconhecido, e a tela não troca o botão para "Reenviar" por conta própria.
   invites_sent?: number | null;
+  // Situação da última mensagem de cada canal já usado. Lista vazia = nunca
+  // notificada, que é diferente de "notificada e falhou"; campo ausente = a API
+  // ainda não informa (aí o painel cai no `invites_sent`).
+  //
+  // É a ÚLTIMA, não a pior: reenvio novo é outra mensagem e começa a própria
+  // escada, então o valor oscila entre rodadas de propósito — um bounce de três
+  // semanas atrás não descreve o envio de hoje. Nada de guardar isto como
+  // monotônico por pessoa.
+  last_notification?: ParticipanteNotificacao[] | null;
 };
 
 export type ParticipanteInput = {

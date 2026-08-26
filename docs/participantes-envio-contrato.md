@@ -2,6 +2,24 @@
 
 Pedido de contrato para a API COPSOQ (`{API_HOST}/api/v2`, tag "Participantes"). Cobre o que a tela de participantes precisa para separar **respondeu / enviado / não enviado** e, em "Não receberam", **dizer a causa da falha em cada card**.
 
+> **Este documento é o PEDIDO, e o pedido foi atendido de outra forma.** O contrato
+> real saiu — dois endpoints, `GET /participante/{avaliacao_id}` com
+> `last_notification[]` e `GET /participante/{avaliacao_id}/{participante_id}/history`
+> — e ele **não** tem a forma pedida aqui. Divergências que importam:
+>
+> | Pedido aqui | Entregue |
+> |---|---|
+> | `delivery`, objeto por canal | `last_notification[]`, array com um item por canal já usado |
+> | `status` minúsculo, 5 valores (`not_sent`/`queued`/`sent`/`delivered`/`failed`) | MAIÚSCULO, 7 valores (`NOT_SENT`/`PENDING`/`SENT`/`DELIVERED`/`TEMPORARY_FAILURE`/`PERMANENT_FAILURE`/`REJECTED`) |
+> | `failure_code` com 6 códigos | 8 códigos, incluindo `blocked_by_recipient`, `blocked_by_provider`, `expired`, `channel_unavailable` |
+> | histórico sem endpoint | endpoint próprio, com `detail`, `provider` e `retries` |
+> | `status` e `failure_code` fechados | **strings abertas** — valor novo pode aparecer sem versionar a API |
+>
+> Os dois vocabulários são **incompatíveis**, não sinônimos: quem codificar contra
+> as tabelas abaixo escreve comparação que nunca casa. Para o que valeu, ver o
+> contrato real e `participantes-crud.md`. Esta página fica como registro do que
+> foi pedido e por quê — o "por quê" continua valendo, os nomes não.
+
 Hoje nada disso existe no contrato: o painel já tem a UI pronta e degrada em silêncio (§6). Só falta o dado.
 
 ## 1. O que a tela mostra
