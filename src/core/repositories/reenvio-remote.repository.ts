@@ -121,6 +121,9 @@ async function callReenvioApi(
         ? "Muitas requisições na API de reenvio — aguarde um instante."
         : `Erro ${response.status} na API de reenvio.`;
     const detail = typeof payload.detail === "string" && payload.detail ? payload.detail : fallback;
+    console.error(
+      `[reenvio] ${method} /api/v2/participantes/${cardId}/reenvio${query} respondeu ${response.status}: ${detail}`,
+    );
     throw new ReenvioRemoteError(detail, response.status);
   }
 

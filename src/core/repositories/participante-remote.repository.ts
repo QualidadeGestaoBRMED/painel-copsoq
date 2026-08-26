@@ -112,6 +112,14 @@ async function callParticipanteApi({ method, path, body, operatorEmail }: Reques
         fieldErrors: [],
       });
     }
+    // Método e caminho no log: sem eles, um 405/404 da API chega à tela como o
+    // `detail` cru dela ("Method Not Allowed") e não há como saber qual chamada
+    // falhou — a rota de envio é a única cujo contrato ainda é suposição nossa, e
+    // é justamente a que some se a API a substituir.
+    console.error(
+      `[participantes] ${method} /api/v2${path} respondeu ${response.status}`,
+      typeof payload === "object" && payload !== null ? payload : {},
+    );
     throw new ParticipanteRemoteError(parseParticipanteApiError(response.status, payload));
   }
 
