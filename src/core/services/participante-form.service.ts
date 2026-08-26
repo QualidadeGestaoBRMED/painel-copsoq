@@ -686,6 +686,87 @@ export function recebeuConvite(item: ParticipanteComNotificacoes & { invites_sen
   return total === null ? null : total > 0;
 }
 
+// ---------------------------------------------------------------------------
+// Por que não chegou, por canal. É o que faz "Não receberam" ser acionável: "não
+// recebeu" por falta de disparo e "não recebeu" porque o e-mail não existe pedem
+// ações opostas, e o recorte sozinho só diz que existe um problema.
+//
+// Mora no formulário, ao lado dos canais — não na linha da listagem. A causa só
+// interessa a quem parou naquela pessoa para fazer algo a respeito, e ali o
+// operador está a um campo de distância de corrigir o contato que falhou.
+// ---------------------------------------------------------------------------
+
+// Rótulo curto por código de falha. `failure_message` da API vem primeiro quando
+// existe (é texto de operador, escrito na borda a partir do próprio código); este
+// mapa é o fallback quando ela vem nula.
+const ROTULO_FAILURE_CODE: Record<string, string> = {
+  invalid_address: "endereço inexistente",
+  mailbox_unavailable: "caixa indisponível",
+  blocked_by_recipient: "pediu para não receber",
+  blocked_by_provider: "recusado pelo provedor",
+  expired: "janela do WhatsApp expirou",
+  no_contact: "sem contato cadastrado",
+  channel_unavailable: "canal indisponível",
+  transport_error: "erro de transporte",
+};
+
+// O que o operador faz com isso. Sai do contrato (coluna "o que oferecer"), e é o
+// motivo de existirem três falhas separadas em vez de um "falhou" genérico.
+const ACAO_FAILURE_CODE: Record<string, string> = {
+  invalid_address: "corrija o contato no cadastro — reenviar não resolve",
+  mailbox_unavailable: "reenvie mais tarde",
+  blocked_by_recipient: "não reenvie: a pessoa pediu para sair",
+  blocked_by_provider: "escale — a recusa é do provedor",
+  expired: "reenvie",
+  no_contact: "preencha o contato no cadastro",
+  channel_unavailable: "problema do servidor; reenvie mais tarde",
+  transport_error: "reenvie",
+};
+
+// Fallback quando não há código: mostra o status e não inventa causa, que é o que
+// o contrato pede para o caso "falhou, não sabemos classificar".
+const ROTULO_STATUS: Record<string, string> = {
+  NOT_SENT: "não tentado",
+  PENDING: "sem confirmação",
+  SENT: "enviado",
+  DELIVERED: "entregue",
+  TEMPORARY_FAILURE: "falha temporária",
+  PERMANENT_FAILURE: "falha permanente",
+  REJECTED: "descadastrado",
+};
+
+function rotuloDoCanal(canal: string): string {
+  return ROTULO_CANAL_CURTO[canal as ParticipanteCanal] ?? canal;
+}
+
+export type CausaEnvio = {
+  canal: string;
+  rotuloCanal: string;
+  // Curto, para caber na linha do aviso.
+  causa: string;
+  // O que o operador faz a respeito; `null` quando o código não é conhecido — o
+  // contrato pede para mostrar o status e não inventar causa nem conduta.
+  acao: string | null;
+};
+
+// Uma entrada por canal cuja última mensagem não chegou. Vazio = nada a explicar:
+// chegou, está em curso, ou nunca houve tentativa neste canal.
+export function causasDeEnvio(item: ParticipanteComNotificacoes): CausaEnvio[] {
+  const notificacoes = notificacoesDe(item) ?? [];
+  return notificacoes
+    .filter((n) => !STATUS_RECEBIDO.has(n.status) && !STATUS_EM_CURSO.has(n.status))
+    .map((n) => ({
+      canal: n.channel,
+      rotuloCanal: rotuloDoCanal(n.channel),
+      causa:
+        trimmed(n.failure_message ?? "") ||
+        ROTULO_FAILURE_CODE[n.failure_code ?? ""] ||
+        ROTULO_STATUS[n.status] ||
+        n.status,
+      acao: ACAO_FAILURE_CODE[n.failure_code ?? ""] ?? null,
+    }));
+}
+
 // A tela só oferece o subfiltro quando a informação existe para alguém — senão
 // seriam dois botões que esvaziam a lista sem explicação.
 export function envioConhecido(items: Array<ParticipanteComNotificacoes & { invites_sent?: number | null }>): boolean {

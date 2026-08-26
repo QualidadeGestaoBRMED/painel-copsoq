@@ -21,6 +21,7 @@ import {
   normalizePhone,
   parseParticipanteApiError,
   recebeuConvite,
+  causasDeEnvio,
   resumoParticipantes,
   validateParticipanteForm,
   validateParticipantePatch,
@@ -157,6 +158,8 @@ describe("validateParticipanteForm", () => {
 
   it("exige pelo menos e-mail ou celular", () => {
     const errors = validateParticipanteForm(form({ email: "", phone: "" }), { mode: "create" });
+    // Em `channels` porque a falta é do canal: a tela mostra sob "Canais", e não
+    // culpa um dos dois campos — preencher qualquer um resolve.
     expect(errors).toEqual(
       expect.arrayContaining([
         { field: "channels", message: expect.stringContaining("pelo menos um canal de contato") },
@@ -590,6 +593,74 @@ describe("recebeuConvite pelo status por canal", () => {
     expect(
       recebeuConvite(listItem({ invites_sent: 1, last_notification: [{ channel: "email", status: "QUEUED_V2" }] })),
     ).toBe(false);
+  });
+});
+
+describe("causasDeEnvio", () => {
+  it("explica o canal que falhou e diz o que fazer", () => {
+    const causas = causasDeEnvio(
+      listItem({
+        invites_sent: 1,
+        last_notification: [
+          {
+            channel: "email",
+            status: "PERMANENT_FAILURE",
+            failure_code: "invalid_address",
+            failure_message: "Endereço inexistente no destino",
+          },
+        ],
+      }),
+    );
+    expect(causas).toHaveLength(1);
+    // O texto da API vem antes do nosso rótulo: é escrito para o operador.
+    expect(causas[0]).toEqual({
+      canal: "email",
+      rotuloCanal: "e-mail",
+      causa: "Endereço inexistente no destino",
+      acao: "corrija o contato no cadastro — reenviar não resolve",
+    });
+  });
+
+  it("cai no rótulo do código quando a API não manda mensagem", () => {
+    const [causa] = causasDeEnvio(
+      listItem({ last_notification: [{ channel: "whatsapp", status: "TEMPORARY_FAILURE", failure_code: "expired" }] }),
+    );
+    expect(causa?.rotuloCanal).toBe("WhatsApp");
+    expect(causa?.causa).toBe("janela do WhatsApp expirou");
+    expect(causa?.acao).toBe("reenvie");
+  });
+
+  it("sem código, mostra o status e não inventa conduta", () => {
+    const [causa] = causasDeEnvio(listItem({ last_notification: [{ channel: "email", status: "PERMANENT_FAILURE" }] }));
+    expect(causa?.causa).toBe("falha permanente");
+    expect(causa?.acao).toBeNull();
+  });
+
+  it("status e canal desconhecidos aparecem crus em vez de sumir", () => {
+    const [causa] = causasDeEnvio(listItem({ last_notification: [{ channel: "sms", status: "GREYLISTED" }] }));
+    expect(causa?.rotuloCanal).toBe("sms");
+    expect(causa?.causa).toBe("GREYLISTED");
+    expect(causa?.acao).toBeNull();
+  });
+
+  it("não explica o que chegou nem o que está em curso", () => {
+    expect(causasDeEnvio(listItem({ last_notification: [{ channel: "email", status: "SENT" }] }))).toEqual([]);
+    expect(causasDeEnvio(listItem({ last_notification: [{ channel: "whatsapp", status: "DELIVERED" }] }))).toEqual([]);
+    expect(causasDeEnvio(listItem({ last_notification: [{ channel: "email", status: "PENDING" }] }))).toEqual([]);
+    expect(causasDeEnvio(listItem({ last_notification: [] }))).toEqual([]);
+    expect(causasDeEnvio(listItem())).toEqual([]);
+  });
+
+  it("explica só o canal que falhou quando o outro chegou", () => {
+    const causas = causasDeEnvio(
+      listItem({
+        last_notification: [
+          { channel: "email", status: "PERMANENT_FAILURE", failure_code: "invalid_address" },
+          { channel: "whatsapp", status: "DELIVERED" },
+        ],
+      }),
+    );
+    expect(causas.map((c) => c.canal)).toEqual(["email"]);
   });
 });
 

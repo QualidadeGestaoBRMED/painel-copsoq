@@ -31,6 +31,7 @@ import {
   buildPatchPayload,
   canaisBloqueados,
   canaisEnviaveis,
+  causasDeEnvio,
   contagemEnvios,
   EMPTY_PARTICIPANTE_FORM,
   envioConhecido,
@@ -348,6 +349,9 @@ function ParticipanteForm({
   const editing = mode.kind === "edit";
   const viewing = mode.kind === "view";
   const creating = mode.kind === "create";
+  // Só quem já existe tem envio para explicar. Sai da listagem, que é quem carrega
+  // `last_notification` — o GET unitário devolve o cadastro, não a situação.
+  const causasEnvio = mode.kind === "create" ? [] : causasDeEnvio(mode.item);
   const [values, setValues] = useState<ParticipanteFormValues>(EMPTY_PARTICIPANTE_FORM);
   // Dados reais vindos do GET unitário — base do diff do PATCH.
   const [original, setOriginal] = useState<Participante | null>(null);
@@ -622,6 +626,22 @@ function ParticipanteForm({
                   );
                 })}
               </div>
+              {/* Por que o último envio não chegou, por canal — aqui, e não na
+                  linha da listagem: quem abriu esta tela é quem vai fazer algo a
+                  respeito, e o campo que precisa de correção está a dois dedos do
+                  aviso. O que fazer vem junto, porque "endereço inexistente" e
+                  "caixa indisponível" pedem coisas opostas (corrigir o cadastro
+                  contra esperar e reenviar). */}
+              {causasEnvio.map(({ canal, rotuloCanal, causa, acao }) => (
+                <AvisoCampo key={canal}>
+                  <span>
+                    Último envio por <span className="font-medium text-foreground">{rotuloCanal}</span> não chegou:{" "}
+                    {causa}
+                    {acao ? ` — ${acao}.` : "."}
+                  </span>
+                </AvisoCampo>
+              ))}
+
               {/* A API ainda pode reclamar de canal (ex.: 422 com loc "channels"),
                   e o erro não teria onde aparecer se este ponto saísse. */}
               <FieldError errors={fieldErrors} field="channels" />

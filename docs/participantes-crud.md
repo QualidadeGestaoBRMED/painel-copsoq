@@ -62,6 +62,22 @@ indefinido  := campo ausente com invites_sent também ausente, ou só status PEN
 
 Campo ausente = a API ainda não informa: aí o recorte degrada para `invites_sent > 0`, que é o comportamento anterior.
 
+### A causa, no formulário
+
+A linha da listagem **não** mostra situação de envio: ela é para achar a pessoa, e um "chegou por e-mail" ali ocupa a largura do contato sem que ninguém vá agir por causa dele. Quem entra no recorte "Não receberam" e abre o participante encontra a causa **ao lado dos canais** — `causasDeEnvio` devolve uma entrada por canal cuja última mensagem não chegou, e o campo que precisa de correção está a dois dedos do aviso.
+
+Cada entrada traz o rótulo do canal, a causa e **o que fazer**:
+
+| Vem da API | Mostra |
+|---|---|
+| `failure_message` preenchida | o texto dela — é escrito para o operador, na borda, a partir do próprio código |
+| só `failure_code` | rótulo do código (`invalid_address` → "endereço inexistente") |
+| nem um nem outro | o `status` (`PERMANENT_FAILURE` → "falha permanente"), **sem** conduta |
+
+A conduta sai da tabela do contrato e é o motivo de existirem três falhas separadas em vez de um "falhou" genérico: `invalid_address` pede corrigir o cadastro, `mailbox_unavailable` pede esperar, `blocked_by_recipient` pede **não reenviar**. Código desconhecido mostra a causa e cala sobre a ação — o contrato pede para não inventar causa, e inventar conduta é pior.
+
+Canal que chegou, canal em curso (`PENDING`) e canal nunca usado não geram aviso: não há o que fazer a respeito.
+
 `GET` da listagem devolve `{ participantes, modalidade, podeGerenciar }` — os dois últimos são derivados no servidor para a tela decidir o que oferecer.
 
 ## Permissão
