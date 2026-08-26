@@ -163,35 +163,36 @@ function ParticipanteRow({
         //
         // Quem já respondeu não pode ser editado, mas os dados reais continuam
         // consultáveis: o botão só troca de modo.
-        <div className="flex shrink-0 flex-col items-stretch gap-1">
+        <div className="shrink-0">
           <BotaoAcao
             onClick={() => onOpen(bloqueioEdicao ? "view" : "edit")}
             disabled={busy}
             title={bloqueioEdicao ? `${bloqueioEdicao} Você ainda pode ver os dados.` : "Editar participante"}
+            label={bloqueioEdicao ? "Ver participante" : "Editar participante"}
             Icone={bloqueioEdicao ? IdCard : Pencil}
-          >
-            {bloqueioEdicao ? "Ver" : "Editar"}
-          </BotaoAcao>
+          />
         </div>
       ) : null}
     </li>
   );
 }
 
-// Ações da linha: largura mínima igual para a coluna não ficar serrilhada entre
-// linhas que mostram "Ver" e linhas que mostram "Editar".
+// Ação da linha: só o ícone. O rótulo em texto disputava largura com o nome e o
+// contato, que é por onde o operador procura a pessoa — quadrado, a coluna também
+// não fica serrilhada entre "Ver" e "Editar". O que o botão faz continua dito no
+// title (mouse) e no aria-label (leitor de tela).
 function BotaoAcao({
   onClick,
   disabled,
   title,
+  label,
   Icone,
-  children,
 }: {
   onClick: () => void;
   disabled?: boolean;
   title?: string;
+  label: string;
   Icone: LucideIcon;
-  children: React.ReactNode;
 }) {
   return (
     <button
@@ -199,10 +200,10 @@ function BotaoAcao({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="inline-flex min-w-[5.25rem] items-center justify-center gap-1 rounded-md border border-border px-2 py-1 font-medium text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 enabled:hover:bg-accent enabled:hover:text-accent-foreground"
+      aria-label={label}
+      className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-border text-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 enabled:hover:bg-accent enabled:hover:text-accent-foreground"
     >
-      <Icone className="h-3 w-3" />
-      {children}
+      <Icone className="h-3.5 w-3.5" />
     </button>
   );
 }
