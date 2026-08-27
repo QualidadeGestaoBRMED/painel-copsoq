@@ -20,6 +20,9 @@ A página só exige sessão; escrever continua preso à allowlist (`podeGerencia
 |---|---|
 | [src/types/participante.ts](../src/types/participante.ts) | tipos espelhando o contrato HTTP (snake_case) |
 | [src/core/services/participante-form.service.ts](../src/core/services/participante-form.service.ts) | regras puras: validação, diff do PATCH, tradução de erro, filtro/busca, bloqueios |
+| [src/core/services/participante-historico.service.ts](../src/core/services/participante-historico.service.ts) | apresentação da linha do tempo por pessoa: classificação do evento, autor, canal, diff |
+| [src/components/dashboard/participante-historico.tsx](../src/components/dashboard/participante-historico.tsx) | painel lateral do histórico |
+| [src/lib/painel-fetch.ts](../src/lib/painel-fetch.ts) | `callApi`: cliente das rotas do BFF, compartilhado pelas telas de participante |
 | [src/core/repositories/participante-remote.repository.ts](../src/core/repositories/participante-remote.repository.ts) | cliente HTTP (`server-only`) das 5 rotas, com `X-API-Key` |
 | [src/lib/participantes-route.ts](../src/lib/participantes-route.ts) | peças comuns das rotas: ids, rate limit, resposta de erro |
 | [src/lib/participantes-access.ts](../src/lib/participantes-access.ts) | allowlist de quem gerencia |
@@ -32,12 +35,12 @@ A página só exige sessão; escrever continua preso à allowlist (`podeGerencia
 ## Rotas do painel → rotas da API
 
 ```
-GET   /api/participantes?cardId=123                → GET   /api/v2/participante/123
-GET   /api/participantes/{uuid}?cardId=123         → GET   /api/v2/participante/123/{uuid}
-POST  /api/participantes        {cardId, ...}      → POST  /api/v2/participante/123
-PATCH /api/participantes/{uuid} {campos alterados} → PATCH /api/v2/participante/{uuid}
-POST  /api/participantes/{uuid}/desativar          → POST  /api/v2/participante/{uuid}/desativar
-POST  /api/participantes/{uuid}/enviar  {channels}  → POST  /api/v2/participante/{uuid}/enviar   (contrato pendente)
+GET   /api/participantes?cardId=123                  → GET   /api/v2/participante/123
+GET   /api/participantes/{uuid}?cardId=123           → GET   /api/v2/participante/123/{uuid}
+GET   /api/participantes/{uuid}/historico?cardId=123 → GET   /api/v2/participante/123/{uuid}/history
+POST  /api/participantes        {cardId, ...}        → POST  /api/v2/participante/123
+PATCH /api/participantes/{uuid} {campos alterados}   → PATCH /api/v2/participante/{uuid}
+POST  /api/participantes/{uuid}/desativar            → POST  /api/v2/participante/{uuid}/desativar
 ```
 
 O **disparo por participante é o reenvio individual**: a rota do lote recortada por `?participant_id=`, com `?channel=` opcional para restringir a um canal.
@@ -87,6 +90,127 @@ Canal que chegou, canal em curso (`PENDING`) e canal nunca usado não geram avis
 
 `GET` da listagem devolve `{ participantes, modalidade, podeGerenciar }` — os dois últimos são derivados no servidor para a tela decidir o que oferecer.
 
+### Histórico por pessoa
+
+Painel lateral dentro do modal de edição, aberto pelo botão **Histórico** no cabeçalho — porta única.
+
+A linha **"Última modificação: editado por fulano em …"** que existia no rodapé do formulário **saiu**. Ela contava um evento (o último) e só da nossa trilha; o painel conta todos, com canal, provedor e motivo, lendo a trilha da API. Manter as duas era repetir o topo da lista num rodapé, na versão pior — e o botão cobre quem a linha não cobria: quem veio da importação em lote não tinha registro nenhum na nossa trilha e mesmo assim tem envio, falha e lembrete do lado da API. Saiu junto `descreverUltimaModificacao`, que só existia para montá-la.
+
+Ele abre **à esquerda** e o par fica centrado, então o formulário desliza um pouco para a direita em vez de sumir.
+
+**Quem manda na altura é o formulário, e só ele.** O painel acompanha e nunca empurra: o conteúdo dele é posicionado em `absolute`, então não entra no cálculo da altura da faixa, e o `items-stretch` estica a coluna vazia até a altura que o formulário definiu. Com os dois em fluxo normal, um histórico comprido esticava o formulário junto e os campos ficavam espaçados no meio do nada. É painel ao lado, não aba que troca o conteúdo: o histórico é lido **para decidir o que editar** ("o e-mail voltou duas vezes, vou trocar o contato"), e esconder o formulário obrigaria a memorizar o que se acabou de ler. Quem anima é a largura do vão, não a posição do modal — o formulário acompanha por reflow, sem posicionamento em pixels. Com o painel aberto, Escape e clique no fundo fecham **só ele**: fechar o formulário junto jogaria fora o que foi digitado.
+
+**"Pesquisa criada" é o pé da lista.** O `EVALUATION_CREATE` (`kind: "assessment"`) é o nascimento da campanha e aparece no histórico de todo mundo dela, em cinza: é o marco de onde a linha do tempo começa, não ação de ninguém nesta pessoa. `actor_id: "sistema"` ali é o valor correto, não dado faltando — a campanha nasce no webhook, sem operador atrás —, então a linha diz "automático". Duas consequências no código:
+
+- **A ordenação desempata pelo índice ao contrário.** O contrato diz que ele é sempre o primeiro item, inclusive em empate de timestamp; como a API entrega do mais antigo para o mais novo e a tela lê ao contrário, o empate tem que desempatar pela ordem inversa de chegada, senão a criação da campanha aparece acima do primeiro disparo gravado no mesmo segundo.
+- **Ele pode não existir** (campanha legada sem linha em `avaliacoes`), e nada assume `events[0]`.
+
+**A fonte é a trilha da API, não a nossa.** `reenvio_audit` só sabe o que passou pelo painel; a API registra também o disparo automático, o canal, o provedor e o motivo de cada falha. As duas convivem: a nossa continua respondendo "quem mexeu por aqui" na linha de última modificação. Não são mescladas — o painel já manda `X-Operator-Email` em toda escrita e em todo disparo, então o `actor_id` da API **já é** a pessoa nos eventos que as duas trilhas teriam em comum, e casar linha por linha entre dois bancos com relógios diferentes produziria evento duplicado no lugar de autoria melhor.
+
+O que a tela faz com o contrato:
+
+| Campo | Vira |
+|---|---|
+| `type` | ícone, cor e título. O contrato enumera os oito, mas a classificação é **por token** (o type CONTÉM `RESEND`), não por lista fechada — type novo cai no lugar certo sem ninguém tocar no código, e o irreconhecível vira linha com o enum cru no título, nunca linha escondida |
+| `kind: processing` | "Avaliação reprocessada" — decidido pelo kind, antes do type |
+| `EVALUATION_CREATE` | "Pesquisa criada", em cinza: é o marco de onde a linha começa, não ação de ninguém nesta pessoa. Classificado **antes** do `CREATE` genérico, senão diria "Participante adicionado" para a campanha nascendo |
+| `actor_id` | só o nome, sem prefixo: `breno.rios`. `sistema` vira **"automático"**; `api_key:<id>` vira "chave de API `<id>`", que não é pessoa nem é automático. Continua não sendo identidade provada — é atribuição de log, como em qualquer linha do tempo, e a tela não faz dele afirmação de autoria |
+| `at` | **"27 de agosto de 2026 09:37"** — mês por extenso, porque `27/08` no meio de vinte outras datas numéricas exige decodificar cada uma; e sem segundos, que não distinguem nada aqui (dois eventos do mesmo disparo caem no mesmo segundo) |
+| `channel` | etiqueta dentro do "mostrar" (§abaixo), não ao lado do título |
+| `status` | decide a cor (falhou = vermelho no marcador e no título) e, quando não há causa traduzida, a linha "Situação". `NOT_SENT` **não** é falha: é ausência de tentativa |
+| `failure_code`, `failure_message` | a causa e a conduta, nas mesmas palavras do formulário (§abaixo). Mesmo vocabulário de `last_notification`, mesmos textos — por isso o painel **não tem** um segundo mapa de código → texto |
+| `retriable` | **nada.** Mesma decisão do modal de envio: ele descreve a mensagem que foi para o contato ANTIGO, e essa resposta caduca no instante em que o contato muda. A conduta que a tela mostra sai do `failure_code`, que não caduca |
+| `provider`, `retries` | **nada.** Mandrill/SMTP/Infobip e a contagem de retentativas de transporte são infraestrutura nossa: não mudam o que o operador faz com o evento — a mensagem chegou ou não, e isso o motivo já diz —, e ocupavam duas linhas em todo disparo da lista. Quem investiga o transporte vai ao log |
+| `scope: assessment` | **nada na tela.** O evento da campanha inteira aparece na lista como qualquer outro — é o que explica um disparo que esta pessoa não pediu —, mas sem etiqueta ao lado: o título já diz do que se trata ("Pesquisa criada", "Avaliação reprocessada"), e a marca repetia isso |
+| `payload` | o que foi preenchido/alterado, atrás de um "mostrar" — **best-effort** (§abaixo) |
+
+### O detalhe, atrás de "mostrar"
+
+**Todo evento com detalhe tem o mesmo "mostrar"/"esconder", em linha própria abaixo da data** — pendurado no fim de "breno.rios · 27 de agosto de 2026 09:37" ele lia como mais um dado do evento, quando é o controle que abre o resto dele. Fica visível só o que se varre: título, autor e data. Dentro vai a explicação: o canal e por que não chegou num disparo; os campos num cadastro; respostas, quórum e avisos num reprocessamento. Evento sem nada dentro não ganha botão (é o caso de "Pesquisa criada" e de `PARTICIPANT_DELETE`, os dois com `payload: {}`) — botão que abre o vazio é pior que botão nenhum.
+
+O resto do `payload` também vira linha, por `kind`/`type`:
+
+| Vem de | Vira |
+|---|---|
+| `fluxo` | "Fluxo: AEP/AET". `"reenvio"` **não** vira linha: o título do evento já disse isso |
+| `link_generico` | "Link: genérico/individual" — é o que explica um respondente que a pesquisa não consegue amarrar a esta pessoa |
+| `elegiveis` | "Elegíveis no lote: 12", **só no `RESEND_BULK`**. O número é do lote, não desta pessoa; no individual vale sempre 1 e diria a quem está na tela um número que não é dele |
+| `canal` | um sufixo na linha do canal: "escolhido no disparo". **Não é o mesmo que o `channel` do evento** — aquele diz por onde a mensagem saiu, este diz que o operador restringiu (`?channel=`). É a resposta para "por que não foi por WhatsApp?": escolha dele, ou a pessoa não tem o contato. **Chave ausente = foi para todos os habilitados**; a API nunca manda null, o lote nunca traz a chave, e ordem anterior à mudança também não |
+| `total_respostas`, `quorum_atingido`, `arquivos_anexados`, `avisos`, `erro` | uma linha cada, só em `EVALUATION_PROCESSING` |
+
+Chave que falta simplesmente não vira linha — o payload é saco de chaves opcional e cada uma é lida com o tipo esperado.
+
+**A causa da falha segue a MESMA cascata do formulário** (`causasDeEnvio`) — `failure_code`/`failure_message` são os mesmos de `last_notification`, mesmos códigos e mesmos textos, então **não existe um segundo mapa de código → texto no front**:
+
+| Ordem | Fonte | Vira |
+|---|---|---|
+| 1 | `failure_message` | o texto dela, que já vem em português, escrito para o operador na borda da API a partir do próprio código |
+| 2 | `failure_code` | `ROTULO_FAILURE_CODE[código]` |
+| 3 | `status` | a linha "Situação", com **"sem motivo informado"** colado — falha sem código é caso previsto (o provider não deixou motivo legível) e a frase diz isso, em vez de deixar o operador procurando um porquê que não existe do outro lado |
+
+A **conduta** sai sempre do `failure_code`, nunca do texto: `failure_message` explica o que houve, e o que fazer a respeito é decisão do painel por código — é o que faz "endereço inexistente" pedir correção e "caixa indisponível" pedir espera.
+
+```
+Motivo: Caixa inexistente no domínio empresa.com.br. Corrija o contato no cadastro e tente reenviar.
+```
+
+Com causa traduzida o **status sai da tela**: "falha permanente" ao lado de "o endereço não existe" é a mesma notícia duas vezes, e a segunda em jargão.
+
+> **`detail` saiu do contrato** e nada aqui pode voltar a depender dele: o diagnóstico cru do provedor (`"smtp; 550 No such recipient here"`) carrega o endereço do destinatário dentro. Continua gravado em `notifications.detail`, no banco, para o suporte consultar. Saiu junto a tabela `CODIGO_POR_TEXTO`, que deduzia o código a partir dessa frase enquanto `failure_code` não existia — não há mais o que deduzir, e adivinhar código por texto de terceiro nunca foi para durar.
+
+**`failure_code: null` com status de falha não é sucesso.** É falha cujo motivo o provider não deixou legível, e a tela ramifica pelo status. `SENT` é "despachado, sem confirmação de entrega" — nunca renderizado como "não chegou".
+
+**Nada de status solto na linha fechada.** Quem varre a coluna já vê pelo marcador e pelo título em vermelho que aquele evento falhou; o porquê é explicação, e explicação mora no detalhe.
+
+**Canal quer dizer duas coisas, e a etiqueta muda com isso.** As etiquetas são as do formulário (`CANAIS_EXIBIDOS`), só menores:
+
+| Onde | O que mostra |
+|---|---|
+| Cadastro (`Canais: …`) | as três, com a que o cadastro não tem apagada. **QR Code sempre ligado** — ele segue o documento, obrigatório em todo cadastro do painel |
+| Disparo (`Canal: …`) | **só o canal por onde a mensagem saiu**, e nada apagado ao lado. Sem QR Code, que não é canal para a API |
+
+O disparo não mostra o canal não escolhido nem apagado: ele não foi recusado, não foi pedido — a mesma regra que impede `last_notification` de virar `NOT_SENT` num canal que o operador deixou de fora. Canal que a API ainda não emite entra com o id cru em vez de sumir.
+
+### O que mudou no cadastro
+
+Criação e edição trazem no `payload` a lista do que foi tocado e o valor de parte dela:
+
+```jsonc
+"payload": {
+  "fields": ["canais_habilitados", "documento", "email", "funcao", "ghe", "nome", "setor"],
+  "values": { "ghe": "1", "setor": "Qualidade", "funcao": "Função Teste", "canais_habilitados": ["email"] }
+}
+```
+
+**`email`, `telefone_e164` e `documento` aparecem em `fields` e nunca em `values`** — a API não repete contato nem documento na trilha. Não é lacuna que um dia se preenche. (`telefone_e164` é o nome dela para o celular; sem rótulo, a chave crua ia para a tela.) Apagar um contato aparece do mesmo jeito: o campo em `fields`, sem valor.
+
+**A leitura parte de `fields`, e `values` preenche o que houver.** Campo com valor vira `Rótulo: valor`. Campo citado sem valor depende do evento:
+
+- **Edição** — vira `Rótulo: alterado`, em cinza (estado do campo, não conteúdo). É a informação que existe: de tudo o que havia para mexer, mexeram naquele. Sem isso, editar só o e-mail abriria um detalhe vazio.
+- **Criação** — **sai da lista.** Todo cadastro nasce com os campos preenchidos, e "E-mail: preenchido" diz o óbvio; o que informa ali são os valores.
+
+**Contato apagado vira `Rótulo: removido`, deduzido pelos canais.** A API não distingue apagar de trocar — os dois chegam como o campo em `fields`, sem valor. Mas ela manda o **resultado** dos canais, e no painel o canal segue o contato (`canaisDeContato` os deriva; o operador não edita canal à mão). Então:
+
+```
+contato tocado + canal dele fora da lista que sobrou = contato apagado
+```
+
+O que torna a dedução segura é exigir as duas metades. Trocar o número por outro não mexe nos canais, então `canais_habilitados` nem aparece no evento e a linha continua em "alterado"; desligar um canal sem tocar no contato também não casa. O falso positivo pediria trocar o contato e desligar o canal dele na mesma ordem, o que o painel não consegue fazer. Documento fica de fora: o QR Code não é canal para a API, e documento não pode ser apagado.
+
+Nunca o contrário: **não se assume que `values.nome` existe sempre que `fields` inclui `nome`.** O `nome` passou a vir em `values` (com `ghe`, `setor`, `funcao` e `canais_habilitados`), mas a mudança **não é retroativa** — ordem gravada antes tem `values: {}` mesmo com `nome` em `fields`, e os dois casos convivem no mesmo histórico.
+
+A entrada de canal carrega os **ids crus** (`canais: ["email"]`) além do texto: é com eles que a tela acende as etiquetas, em vez de reinterpretar a string que ela mesma formatou. Lista vazia é resposta ("ficou sem canal") e acende todas apagadas, menos o QR Code.
+
+A ordem é a do **formulário** (Nome, E-mail, Celular, CPF/Passaporte, GHE, Setor, Função, Canais), não a da API, que entrega em ordem alfabética da chave crua — ordem de banco. Campo desconhecido vai para o fim, com a chave crua no lugar do rótulo. Valor de canal é traduzido como no resto da tela (`["email"]` → "e-mail").
+
+**A leitura continua best-effort porque o `payload` é, nas palavras do contrato, "saco de chaves opcional: campo novo pode aparecer sem aviso e nenhum é garantido".** Além de `fields`/`values`, `alteracoesDoPayload` reconhece o par de retratos (`before`/`after`, e só o que mudou vira linha), um container de alterações (`changes`, `campos_alterados`, `diff`, … com `from`/`to` em várias grafias) e o payload achatado — nesse último **só campos conhecidos entram**, senão `avaliacao_id` e o que mais a API anexar viriam para a tela como "campo alterado". Forma que não casa com nenhuma não vira linha nem botão: o evento aparece só com o título. Quando existe valor anterior, ele vem riscado antes da seta; quando não existe, o riscado **não** aparece — um "(vazio)" à esquerda afirmaria que o campo estava em branco antes. Hoje a API não manda o lado antigo em lugar nenhum, então o riscado é caminho que existe e não é exercido.
+
+Ordem do mais recente para o mais antigo (a API entrega o contrário).
+
+**Não há paginação.** A lista inteira é montada de uma vez e o que não couber na altura do painel se alcança rolando — a barra é fina e da cor da borda, para dizer que há mais coisa embaixo sem disputar atenção com a linha do tempo. Existiu um "Mostrar mais atividades" no pé, que só adiava a rolagem que ia acontecer de todo jeito; e um "10 por vez" cravado erraria nos dois sentidos, cortando cedo num painel alto e mandando rolar num baixo.
+
+Sem filtros nesta versão. Lista vazia é resposta, não falha — a API distingue "existe e nunca foi notificado" (200 sem evento) de "não existe" (404), e a tela diz uma coisa em cada caso.
+
 ## Permissão
 
 Dois níveis, igual ao reenvio:
@@ -109,7 +233,7 @@ Duas escolhas nossas:
 
 O valor é validado antes de sair (forma de e-mail, ≤ 254 chars) porque a API responde **400** a cabeçalho torto, e não vale derrubar um cadastro por causa da auditoria: sessão estranha faz o cabeçalho sair de fora e a escrita acontecer, gravando a chave.
 
-**O `actor_id` não é identidade provada.** O e-mail é declarado por quem chama, não verificado — serve para dizer "foi o João que pediu", não para sustentar auditoria formal, e só existe no `/history` (a listagem é situação por canal, não autoria). Eventos anteriores ao cabeçalho continuam `api_key:…`/`sistema` e não há backfill possível. Isso muda quando entrar o SSO; até lá, quando a tela de histórico existir, apresentar como "pedido por", nunca como assinatura.
+**O `actor_id` não é identidade provada.** O e-mail é declarado por quem chama, não verificado — serve para dizer "foi o João que pediu", não para sustentar auditoria formal, e só existe no `/history` (a listagem é situação por canal, não autoria). Eventos anteriores ao cabeçalho continuam `api_key:…`/`sistema` e não há backfill possível. Isso muda quando entrar o SSO. O histórico mostra o nome como atribuição de log, sem prefixo que sugira assinatura.
 
 ## Decisões que vêm do contrato
 
@@ -162,4 +286,7 @@ O valor é validado antes de sair (forma de e-mail, ≤ 254 chars) porque a API 
 4. Modalidade da campanha não exposta.
 5. Status da avaliação não exposto nesta API — não há como desabilitar a escrita antes de tentar.
 6. Criar não dispara convite.
-7. Envio por participante sem contrato: não há como saber quantos disparos uma pessoa já recebeu, se o convite chegou, nem por que falhou — ver [participantes-envio-contrato.md](participantes-envio-contrato.md).
+7. O `payload` do histórico não tem forma garantida — a leitura do que mudou é best-effort e pode simplesmente não aparecer. Combinar o formato com o backend é o que o tornaria confiável. Ele também não devolve o **valor anterior**, só o novo: não há de→para real, e o riscado da tela só existiria se isso mudasse.
+8. `failure_code` no histórico é **anulável** e o `detail` que permitiria deduzi-lo saiu do contrato (levava o endereço do destinatário dentro). Falha sem código fica em "sem motivo informado", e o diagnóstico cru só existe em `notifications.detail`, no banco — não há caminho pela API.
+9. **E-mail, celular e documento nunca têm valor no histórico** (`CAMPOS_DE_CONTATO` da API). É decisão de privacidade dela, não contornável pelo painel — "para qual e-mail trocaram" não é uma pergunta que esta tela responde. `nome` saiu dessa lista e agora vem em `values`, mas **sem backfill**: ordem antiga continua sem ele.
+10. `actor_id` não é identidade provada, e não há backfill para os eventos anteriores ao `X-Operator-Email`.
