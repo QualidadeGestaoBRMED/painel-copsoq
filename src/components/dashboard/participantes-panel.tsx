@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ChevronDown,
+  History,
   IdCard,
   Loader2,
   Mail,
@@ -20,12 +21,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { HistoricoParticipante } from "@/src/components/dashboard/participante-historico";
 import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
 import { Badge } from "@/src/components/ui/badge";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
-import { descreverUltimaModificacao } from "@/src/core/services/participante-audit.service";
 import {
   buildCreatePayload,
   buildPatchPayload,
@@ -49,6 +50,7 @@ import {
   type ParticipanteFiltroEnvio,
   type ParticipanteFormValues,
 } from "@/src/core/services/participante-form.service";
+import { callApi } from "@/src/lib/painel-fetch";
 import { cn } from "@/src/lib/utils";
 import type {
   Participante,
@@ -56,7 +58,6 @@ import type {
   ParticipanteFieldError,
   ParticipanteListItem,
   ParticipanteNotificacao,
-  UltimaModificacaoParticipante,
 } from "@/src/types/participante";
 
 // CRUD de participantes de uma pesquisa COPSOQ, embutido na árvore da pesquisa
@@ -73,29 +74,6 @@ import type {
 //     de onde o convite sai.
 //  3. Excluir é a desativação da API: definitiva (não há reativar do outro lado) e
 //     a pessoa desaparece da listagem, então a confirmação é explícita.
-
-type FetchResult<T> = { ok: true; data: T } | { ok: false; status: number; error: string; fieldErrors: ParticipanteFieldError[] };
-
-async function callApi<T>(url: string, init?: RequestInit): Promise<FetchResult<T>> {
-  try {
-    const response = await fetch(url, {
-      ...init,
-      headers: init?.body ? { "Content-Type": "application/json", ...(init?.headers ?? {}) } : init?.headers,
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status,
-        error: (payload as { error?: string }).error ?? "Falha na requisição.",
-        fieldErrors: (payload as { fieldErrors?: ParticipanteFieldError[] }).fieldErrors ?? [],
-      };
-    }
-    return { ok: true, data: payload as T };
-  } catch {
-    return { ok: false, status: 0, error: "Falha de rede ao falar com o painel.", fieldErrors: [] };
-  }
-}
 
 // O rótulo é a única leitura de quem respondeu: a linha não traz mais essa marca.
 // A ordem é do mais amplo para o mais específico, mas quem abre selecionado é
@@ -242,7 +220,21 @@ const CANAIS_EXIBIDOS: Array<{
 // Overlay próprio em vez de reaproveitar o modal do card: o formulário nasce
 // por cima dele e precisa engolir o Escape (senão fecharia o card inteiro e o
 // operador perderia o que digitou).
-function Overlay({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+//
+// `aside` é o painel lateral do histórico. Ele abre à ESQUERDA e o par fica
+// centrado, então o formulário desliza um pouco para a direita em vez de sair
+// do lugar de uma vez — o operador vê de onde o painel nasceu. A largura do
+// vão é que anima (não a posição do modal): assim o formulário acompanha por
+// reflow e nada precisa ser posicionado em pixels.
+function Overlay({
+  children,
+  onClose,
+  aside,
+}: {
+  children: React.ReactNode;
+  onClose: () => void;
+  aside?: React.ReactNode;
+}) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -254,21 +246,70 @@ function Overlay({ children, onClose }: { children: React.ReactNode; onClose: ()
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
 
+  // O último painel continua renderizado enquanto o vão se fecha: sem isto o
+  // conteúdo sumiria no primeiro quadro e a animação de saída seria um card
+  // vazio encolhendo. É o mesmo elemento na mesma posição da árvore, então
+  // reabrir não é remontar.
+  const [asideAnterior, setAsideAnterior] = useState(aside);
+  useEffect(() => {
+    if (aside) setAsideAnterior(aside);
+  }, [aside]);
+
+  const fecharNoFundo = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    onClose();
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4"
-      onClick={(event) => {
-        event.stopPropagation();
-        onClose();
-      }}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4" onClick={fecharNoFundo}>
+      {/* A faixa é sempre larga: com o vão fechado o formulário fica centrado
+          exatamente onde estava antes de existir histórico.
+          O `role="dialog"` fica AQUI, e não no formulário: `aria-modal` faz o
+          leitor de tela ignorar tudo que está fora do diálogo, e com a marca no
+          formulário o painel de histórico ficaria inaudível ao lado dele. Sobra
+          faixa transparente nos flancos, que fecha como o fundo — é o mesmo
+          gesto de sempre, só que agora ela é parte do diálogo. */}
+      {/* Quem manda na altura é o FORMULÁRIO, e só ele. O painel lateral
+          acompanha, nunca empurra: o conteúdo dele é posicionado em `absolute`
+          (abaixo), então não entra no cálculo da altura da faixa — o
+          `items-stretch` estica a coluna vazia dele até a altura que o
+          formulário definiu, e o histórico rola por dentro disso.
+          Com os dois em fluxo normal, um histórico comprido esticava o
+          formulário junto e os campos ficavam espaçados no meio do nada. */}
       <div
         role="dialog"
         aria-modal="true"
-        className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-lg"
-        onClick={(event) => event.stopPropagation()}
+        className="flex w-full max-w-[62rem] items-stretch justify-center"
+        onClick={fecharNoFundo}
       >
-        {children}
+        <div
+          aria-hidden={!aside}
+          className={cn(
+            // `visibility` entra na transição junto com a largura: ela só vira
+            // `hidden` no fim da animação (é propriedade discreta), então o
+            // painel não some de uma vez ao fechar e, uma vez fechado, sai do
+            // caminho do Tab — invisível mas focável seria pior que não animar.
+            "relative shrink-0 overflow-hidden transition-[width,opacity,margin,visibility] duration-300 ease-out",
+            aside ? "visible mr-3 w-[19rem] opacity-100" : "invisible w-0 opacity-0",
+          )}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {/* `absolute` é o que tira o painel do cálculo de altura da faixa: ele
+              passa a caber exatamente na altura que o formulário definiu, cresça
+              o histórico o quanto crescer. A largura fica fixa em vez de seguir
+              a do vão, senão o conteúdo se espremeria durante a animação em vez
+              de deslizar para dentro. */}
+          <div className="absolute inset-y-0 left-0 flex w-[19rem] flex-col rounded-lg border border-border bg-card p-4 shadow-lg">
+            {asideAnterior}
+          </div>
+        </div>
+
+        <div
+          className="max-h-[85vh] min-w-0 flex-1 overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-lg sm:max-w-2xl"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -368,11 +409,14 @@ function ParticipanteForm({
   const [values, setValues] = useState<ParticipanteFormValues>(EMPTY_PARTICIPANTE_FORM);
   // Dados reais vindos do GET unitário — base do diff do PATCH.
   const [original, setOriginal] = useState<Participante | null>(null);
-  const [ultimaModificacao, setUltimaModificacao] = useState<UltimaModificacaoParticipante | null>(null);
   const [loading, setLoading] = useState(mode.kind !== "create");
   const [saving, setSaving] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<ParticipanteFieldError[]>([]);
+  // Histórico fechado por padrão, inclusive para quem acabou de abrir alguém com
+  // trilha: o formulário é o que o operador veio fazer, e o painel lateral custa
+  // uma requisição a mais na API. Ele é pedido, não oferecido de saída.
+  const [historicoAberto, setHistoricoAberto] = useState(false);
 
   useEffect(() => {
     if (mode.kind === "create") return;
@@ -380,14 +424,13 @@ function ParticipanteForm({
     setLoading(true);
     // A listagem só traz máscara; sem o GET unitário o formulário abriria com
     // "j***@empresa.com" e salvaria isso como e-mail real.
-    callApi<{ participante: Participante; ultimaModificacao: UltimaModificacaoParticipante | null }>(
+    callApi<{ participante: Participante }>(
       `/api/participantes/${mode.item.id}?cardId=${encodeURIComponent(cardId)}`,
     ).then((result) => {
       if (cancelled) return;
       if (result.ok) {
         setOriginal(result.data.participante);
         setValues(formValuesFromParticipante(result.data.participante));
-        setUltimaModificacao(result.data.ultimaModificacao);
       } else {
         setErro(result.error);
       }
@@ -413,8 +456,6 @@ function ParticipanteForm({
   );
   // Só a edição avisa: no cadastro não há valor anterior para preservar nem apagar.
   const avisos = editing ? { naoLimpaveis, apagados } : { naoLimpaveis: [], apagados: [] };
-
-  const descricaoUltimaModificacao = descreverUltimaModificacao(ultimaModificacao);
 
   // `readOnly` em vez de `disabled`: o operador precisa poder selecionar e
   // copiar CPF, e-mail e celular de quem já respondeu. O tom apagado do campo
@@ -489,8 +530,27 @@ function ParticipanteForm({
     );
   };
 
+  // Só quem já existe tem histórico. No cadastro não há id para consultar, e o
+  // primeiro evento da pessoa nasce do próprio salvamento.
+  const participante = mode.kind === "create" ? null : mode.item;
+
   return (
-    <Overlay onClose={onClose}>
+    <Overlay
+      // Com o histórico aberto, Escape e clique no fundo fecham SÓ ele. Fechar o
+      // formulário junto jogaria fora o que o operador digitou por causa de um
+      // gesto que ele deu para dispensar o painel lateral.
+      onClose={historicoAberto ? () => setHistoricoAberto(false) : onClose}
+      aside={
+        historicoAberto && participante ? (
+          <HistoricoParticipante
+            cardId={cardId}
+            participanteId={participante.id}
+            nome={participante.name}
+            onClose={() => setHistoricoAberto(false)}
+          />
+        ) : null
+      }
+    >
       <div className="flex items-start justify-between gap-3">
         <div>
           <h4 className="text-base font-semibold">
@@ -501,9 +561,28 @@ function ParticipanteForm({
             {mode.kind === "create" ? "" : ` · ${mode.item.name || mode.item.id}`}
           </p>
         </div>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar formulário">
-          <X className="h-4 w-4" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {/* Botão no cabeçalho além do link da última modificação: quem veio da
+              importação em lote não tem essa linha (a trilha do painel está
+              vazia) e ainda assim pode ter envio, falha e lembrete registrados
+              do lado da API — sem o botão, o histórico dessa pessoa não teria
+              porta de entrada. */}
+          {participante ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2 text-xs"
+              aria-pressed={historicoAberto}
+              onClick={() => setHistoricoAberto((atual) => !atual)}
+            >
+              <History className="h-3.5 w-3.5" />
+              Atividades
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar formulário">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
       </div>
 
       {loading ? (
@@ -688,14 +767,11 @@ function ParticipanteForm({
             </Alert>
           ) : null}
 
-          {/* Nada aparece para quem veio da importação em lote: sem registro na
-              trilha, uma linha "sem alterações" soaria como informação apurada
-              quando é só ausência de histórico. */}
-          {descricaoUltimaModificacao ? (
-            <p className="mt-3 text-[11px] text-muted-foreground">
-              Última modificação: {descricaoUltimaModificacao}.
-            </p>
-          ) : null}
+          {/* A linha "Última modificação: …" saiu daqui. Ela dizia um evento —
+              o último — e o painel de Histórico diz todos, com quem, quando e
+              por qual canal; mantê-la era repetir o topo da lista num rodapé,
+              com a desvantagem de só enxergar a nossa trilha. O botão no
+              cabeçalho é a porta única. */}
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             {/* Sem destaque de propósito: exclusão é definitiva e não é o que o

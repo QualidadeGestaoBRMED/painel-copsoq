@@ -1,4 +1,4 @@
-import type { ParticipanteAuditOutcome, UltimaModificacaoParticipante } from "@/src/types/participante";
+import type { ParticipanteAuditOutcome } from "@/src/types/participante";
 
 // Apresentação da trilha de auditoria de participantes. Fica em `core/` para
 // rodar igual no servidor e no client, e para ser testável sem banco — o insert
@@ -31,14 +31,9 @@ export function rotuloAcaoAudit(outcome: ParticipanteAuditOutcome): string {
   return ROTULO_ACAO[outcome] ?? "alterado";
 }
 
-// Linha única exibida no formulário. Devolve null quando não há registro, que é
-// o caso de quem veio por importação em lote — a tela então não mostra nada, em
-// vez de afirmar "sem alterações", que soaria como informação apurada.
-export function descreverUltimaModificacao(
-  ultima: UltimaModificacaoParticipante | null | undefined,
-): string | null {
-  if (!ultima) return null;
-  const quando = new Date(ultima.createdAt);
-  if (Number.isNaN(quando.getTime())) return null;
-  return `${rotuloAcaoAudit(ultima.outcome)} por ${nomeDeUsuario(ultima.email)} em ${quando.toLocaleString("pt-BR")}`;
-}
+// A linha "Última modificação: editado por fulano em …" que existia no rodapé do
+// formulário saiu, e com ela a função que a montava. Ela contava um evento — o
+// último, e só da NOSSA trilha; o painel de Histórico conta todos, com canal,
+// provedor e motivo, lendo a trilha da API. Manter as duas era repetir o topo da
+// lista num rodapé, com a versão pior. Quem lê a trilha por participante hoje é
+// `participante-historico.service`.
