@@ -764,6 +764,19 @@ function rotuloDoCanal(canal: string): string {
   return ROTULO_CANAL_CURTO[canal as ParticipanteCanal] ?? canal;
 }
 
+// Causa e conduta de um código de falha, para quem tem o código mas não o item
+// de `last_notification` de onde `causasDeEnvio` parte. É o caso do histórico:
+// o evento de lá traz `failure_code` solto, com o mesmo vocabulário, e precisa
+// exatamente destas frases — mapa de código para texto existe um só no painel,
+// senão a mesma falha é descrita de dois jeitos em duas telas.
+export function causaDoFailureCode(
+  code: string | null | undefined,
+): { causa: string; acao: string | null } | null {
+  const chave = String(code ?? "");
+  const causa = ROTULO_FAILURE_CODE[chave];
+  return causa ? { causa, acao: ACAO_FAILURE_CODE[chave] ?? null } : null;
+}
+
 export type CausaEnvio = {
   canal: string;
   rotuloCanal: string;
