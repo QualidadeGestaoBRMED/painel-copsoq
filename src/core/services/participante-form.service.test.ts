@@ -599,6 +599,44 @@ describe("recebeuConvite pelo status por canal", () => {
   });
 });
 
+// Responder é a única prova direta de que a mensagem chegou, e ela não depende
+// de a API ter registrado o disparo. Campanha antiga, disparada antes de existir
+// rastreamento de notificação, chega aqui com `invites_sent: 0` e
+// `last_notification: []` — que é ausência de REGISTRO, não ausência de envio.
+describe("responded manda na leitura de envio", () => {
+  const semRegistro: Partial<ParticipanteListItem> = { invites_sent: 0, last_notification: [] };
+
+  it("quem respondeu não é 'nunca enviado', mesmo sem registro nenhum", () => {
+    expect(nuncaHouveEnvio(listItem({ ...semRegistro, responded: true }))).toBe(false);
+    // E quem não respondeu continua caindo no que a API diz.
+    expect(nuncaHouveEnvio(listItem({ ...semRegistro, responded: false }))).toBe(true);
+  });
+
+  it("quem respondeu recebeu, contra qualquer silêncio da trilha", () => {
+    expect(recebeuConvite(listItem({ ...semRegistro, responded: true }))).toBe(true);
+    expect(recebeuConvite(listItem({ responded: true }))).toBe(true);
+    expect(recebeuConvite(listItem({ ...semRegistro, responded: false }))).toBe(false);
+  });
+
+  it("a resposta ganha até de NOT_SENT em todo canal", () => {
+    const item = listItem({
+      responded: true,
+      invites_sent: 0,
+      last_notification: [{ channel: "email", status: "NOT_SENT" }],
+    });
+    expect(nuncaHouveEnvio(item)).toBe(false);
+    expect(recebeuConvite(item)).toBe(true);
+  });
+
+  // Se contasse quem respondeu, o subfiltro ligaria em toda pesquisa com uma
+  // resposta sequer — inclusive naquelas em que a API não informa nada sobre
+  // quem ainda falta, que são exatamente as pessoas que ele recorta.
+  it("quem respondeu não habilita o subfiltro sozinho", () => {
+    expect(envioConhecido([listItem({ responded: true }), listItem({ responded: false })])).toBe(false);
+    expect(envioConhecido([listItem({ responded: true }), listItem({ invites_sent: 0 })])).toBe(true);
+  });
+});
+
 describe("nuncaHouveEnvio", () => {
   it("é verdade quando o contador está em zero", () => {
     expect(nuncaHouveEnvio(listItem({ invites_sent: 0 }))).toBe(true);

@@ -653,6 +653,15 @@ export type ParticipanteFiltroEnvio = "todos" | "receberam" | "nao-receberam";
 // alcançaram a pessoa, já contadas por ela do lado da API. `null` = a API não
 // informou. Isto responde "quantas vezes tentamos", e só isso: quem responde
 // "chegou?" é `recebeuConvite`, que olha o status por canal.
+// O que as leituras de envio precisam saber de uma pessoa. `responded` entra
+// como opcional porque nem todo chamador é um item da listagem — mas onde ele
+// existe, MANDA: responder é a única prova direta de que a mensagem chegou, e
+// ela não depende de a API ter registrado o disparo.
+type ParticipanteComEnvio = ParticipanteComNotificacoes & {
+  invites_sent?: number | null;
+  responded?: boolean;
+};
+
 export function contagemEnvios(item: { invites_sent?: number | null }): number | null {
   const total = item.invites_sent;
   return typeof total === "number" && Number.isFinite(total) ? Math.max(0, Math.trunc(total)) : null;
@@ -663,9 +672,13 @@ export function contagemEnvios(item: { invites_sent?: number | null }): number |
 // não há o que corrigir, falta disparar.
 //
 // `false` também quando não sabemos — a tela não afirma "nunca enviamos" sem dado.
-export function nuncaHouveEnvio(
-  item: ParticipanteComNotificacoes & { invites_sent?: number | null },
-): boolean {
+export function nuncaHouveEnvio(item: ParticipanteComEnvio): boolean {
+  // Responder é prova de recebimento — ninguém responde uma pesquisa que não
+  // recebeu. Vale mais que o contador e que o status por canal, e por isso vem
+  // antes dos dois: a resposta é fato observado, enquanto `invites_sent: 0` e
+  // `last_notification: []` são ausência de REGISTRO, que campanha disparada
+  // antes de a API rastrear notificação também produz.
+  if (item.responded) return false;
   const envios = contagemEnvios(item);
   // O contador é a fonte melhor: a API já descarta do total a rodada que não
   // produziu mensagem em canal nenhum, então `0` é "nunca saiu nada" e `> 0`
@@ -687,7 +700,10 @@ export function nuncaHouveEnvio(
 //
 // `null` continua sendo "não sei", e não entra em nenhum dos dois lados: afirmar
 // "não recebeu" sem dado é inventar, e é justamente quem precisa de disparo.
-export function recebeuConvite(item: ParticipanteComNotificacoes & { invites_sent?: number | null }): boolean | null {
+export function recebeuConvite(item: ParticipanteComEnvio): boolean | null {
+  // Mesma prova, mesma precedência: quem respondeu recebeu, e nenhum silêncio da
+  // trilha de notificações desmente isso.
+  if (item.responded) return true;
   const notificacoes = notificacoesDe(item);
   if (notificacoes) {
     // Lista vazia é fato, não ausência: o contrato diz "nunca notificada".
@@ -810,8 +826,14 @@ export function causasDeEnvio(item: ParticipanteComNotificacoes): CausaEnvio[] {
 
 // A tela só oferece o subfiltro quando a informação existe para alguém — senão
 // seriam dois botões que esvaziam a lista sem explicação.
-export function envioConhecido(items: Array<ParticipanteComNotificacoes & { invites_sent?: number | null }>): boolean {
-  return items.some((item) => recebeuConvite(item) !== null);
+export function envioConhecido(items: ParticipanteComEnvio[]): boolean {
+  // Só entra na conta quem o subfiltro pode recortar. Ele vive sob "Não
+  // Respondeu", então quem respondeu está fora dele — e, desde que a resposta
+  // passou a valer como prova de recebimento, contá-lo aqui ligaria o subfiltro
+  // em toda pesquisa com uma resposta sequer, inclusive naquelas em que a API
+  // não informa nada sobre quem ainda falta. Os dois botões apareceriam
+  // habilitados para esvaziar a lista sem explicação.
+  return items.some((item) => !item.responded && recebeuConvite(item) !== null);
 }
 
 function normalizeSearch(value: string) {
