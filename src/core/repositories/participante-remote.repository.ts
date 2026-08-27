@@ -6,17 +6,19 @@ import type {
   Participante,
   ParticipanteCanal,
   ParticipanteDesativacao,
+  ParticipanteHistorico,
   ParticipanteInput,
   ParticipanteListItem,
 } from "@/src/types/participante";
 
 // Cliente do CRUD de participantes da API COPSOQ (contrato STC-242).
 //
-//   GET   /api/v2/participante/{avaliacao_id}                    participants:read
-//   GET   /api/v2/participante/{avaliacao_id}/{participante_id}  participants:read
-//   POST  /api/v2/participante/{avaliacao_id}                    participants:create
-//   PATCH /api/v2/participante/{participante_id}                 participants:update
-//   POST  /api/v2/participante/{participante_id}/desativar       participants:delete
+//   GET   /api/v2/participante/{avaliacao_id}                            participants:read
+//   GET   /api/v2/participante/{avaliacao_id}/{participante_id}          participants:read
+//   GET   /api/v2/participante/{avaliacao_id}/{participante_id}/history  participants:read
+//   POST  /api/v2/participante/{avaliacao_id}                            participants:create
+//   PATCH /api/v2/participante/{participante_id}                         participants:update
+//   POST  /api/v2/participante/{participante_id}/desativar               participants:delete
 //
 // O disparo NÃO mora aqui. Era `POST /participante/{id}/enviar {channels}`, forma
 // que a gente supôs enquanto não havia contrato publicado; hoje há, e é o reenvio
@@ -138,6 +140,25 @@ export async function getParticipante(avaliacaoId: string, participanteId: strin
     path: `/participante/${avaliacaoId}/${participanteId}`,
   });
   return payload as Participante;
+}
+
+// Linha do tempo completa de uma pessoa. Chaveia pelos DOIS ids: a API responde
+// 404 quando o participante não pertence àquela avaliação, e é essa checagem que
+// impede o painel de abrir o histórico de alguém de outra pesquisa passando um
+// UUID solto. Lista vazia (200) = existe e nunca foi notificado, que é diferente
+// de 404 — o painel diz uma coisa em cada caso.
+export async function getParticipanteHistorico(
+  avaliacaoId: string,
+  participanteId: string,
+): Promise<ParticipanteHistorico> {
+  const payload = await callParticipanteApi({
+    method: "GET",
+    path: `/participante/${avaliacaoId}/${participanteId}/history`,
+  });
+  const events = (payload as ParticipanteHistorico)?.events;
+  // A leitura toda depende de `events` ser array: um contrato que mude para
+  // objeto derrubaria o `.map` da tela em vez de mostrar histórico vazio.
+  return { ...(payload as ParticipanteHistorico), events: Array.isArray(events) ? events : [] };
 }
 
 export async function createParticipante(

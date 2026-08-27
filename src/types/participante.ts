@@ -165,3 +165,93 @@ export type UltimaModificacaoParticipante = {
   outcome: ParticipanteAuditOutcome;
   createdAt: string;
 };
+
+// ---------------------------------------------------------------------------
+// Histórico por pessoa — `GET /participante/{avaliacao_id}/{participante_id}/history`.
+//
+// Linha do tempo única de propósito: notificação, ordem de cadastro e
+// reprocessamento da avaliação vêm da mesma lista, em ordem cronológica
+// (**mais antigo primeiro** na API), para o painel não ter que costurar três
+// consultas. Não é a nossa trilha (`reenvio_audit`): esta é a da API, e é a
+// única que conhece disparo automático, canal e motivo do provedor.
+// ---------------------------------------------------------------------------
+
+// Os enums estão escritos, mas todos com `| (string & {})`: o contrato avisa que
+// valor novo pode aparecer sem versionar a API. Mesma regra de
+// `ParticipanteNotificacaoStatus` — o autocomplete conhece os documentados e o
+// tipo continua aceitando o que não conhecemos, sem `switch` exaustivo em lugar
+// nenhum.
+export type ParticipanteHistoricoEvento = {
+  // Quando aconteceu. É a ordenação da lista (a API entrega do mais ANTIGO para
+  // o mais novo; a tela inverte).
+  at: string;
+  // De qual tabela o evento veio.
+  kind: "assessment" | "notification" | "order" | "processing" | (string & {});
+  // O que aconteceu. `EVALUATION_CREATE` é o nascimento da campanha e vem no
+  // histórico de todo mundo dela — não confundir com `PARTICIPANT_CREATE`.
+  type:
+    | "EVALUATION_CREATE"
+    | "EVALUATION_PROCESSING"
+    | "PARTICIPANT_CREATE"
+    | "PARTICIPANT_UPDATE"
+    | "PARTICIPANT_DELETE"
+    | "NOTIFICATION_SEND"
+    | "NOTIFICATION_RESEND_BULK"
+    | "NOTIFICATION_RESEND_INDIVIDUAL"
+    | (string & {});
+  // `participant` = evento desta pessoa; `assessment` = da avaliação inteira,
+  // que aparece aqui só como contexto.
+  scope: "participant" | "assessment" | (string & {});
+  // Quem pediu: `email:<pessoa>` (quando o `X-Operator-Email` foi enviado),
+  // `api_key:<id>` ou `sistema`. **Não é identidade provada** — o e-mail é
+  // declarado por quem chama. A tela apresenta como "pedido por".
+  actor_id: string;
+  // Os cinco abaixo são só de `kind: "notification"` — nulos em todo o resto.
+  channel?: ParticipanteCanal | (string & {}) | null;
+  // Quem afirmou o status.
+  provider?: "mandrill" | "smtp" | "infobip" | (string & {}) | null;
+  // Tentativas de TRANSPORTE da mesma mensagem. Reenvio de negócio é outro
+  // evento, não um incremento aqui.
+  retries?: number | null;
+  // `null` = não há falha a reenviar; `true` = reenviar pode resolver; `false` =
+  // não resolve. **A tela não decide nada com ele**, pela mesma razão do modal de
+  // envio: ele descreve a mensagem que foi para o contato ANTIGO, e essa resposta
+  // deixa de valer no instante em que o contato muda. A conduta que a tela mostra
+  // sai do `failure_code`, que não caduca.
+  retriable?: boolean | null;
+  // Por que falhou, no MESMO vocabulário de `last_notification` — mesmos códigos,
+  // mesmos textos. `null` com status de falha é caso real: o provedor não deixou
+  // motivo legível. Isso é "sem motivo conhecido", nunca sucesso.
+  failure_code?: ParticipanteFailureCode | null;
+  // A causa já escrita em português para o operador, na borda da API, a partir do
+  // próprio código. Quando vem, ganha do rótulo local.
+  failure_message?: string | null;
+  // Dois vocabulários, escolhidos pelo `kind` — não misture. Em `notification` é
+  // o de `ParticipanteNotificacaoStatus`; em `processing`, `STARTED`, `SUCCESS`,
+  // `ERROR` ou `BLOCKED`. Sempre nulo em `order` e `assessment`.
+  status?: string | null;
+  status_at?: string | null;
+  // Contexto do evento, e o formato depende do `kind`/`type`. Saco de chaves
+  // opcional: chave nova pode aparecer sem aviso e nenhuma é garantida.
+  //
+  //   EVALUATION_CREATE                {}
+  //   PARTICIPANT_CREATE/UPDATE        { fields: string[], values: {…} }
+  //   PARTICIPANT_DELETE               {}
+  //   NOTIFICATION_SEND                { fluxo: "aep"|"aet", link_generico: boolean }
+  //   NOTIFICATION_RESEND_*            { fluxo: "reenvio", elegiveis: number }
+  //   EVALUATION_PROCESSING            { total_respostas, quorum_atingido,
+  //                                      arquivos_anexados?, avisos: string[],
+  //                                      erro: string|null }
+  //
+  // Em `fields`/`values`: `email`, `telefone_e164` e `documento` aparecem em
+  // `fields` e **nunca** em `values`. `nome` passou a vir em `values`, mas a
+  // mudança **não é retroativa** — ordem antiga tem `nome` em `fields` sem valor,
+  // então a leitura parte de `fields` e usa `values` quando houver.
+  payload?: Record<string, unknown> | null;
+};
+
+export type ParticipanteHistorico = {
+  avaliacao_id: number;
+  participante_id: string;
+  events: ParticipanteHistoricoEvento[];
+};
