@@ -92,6 +92,12 @@ export type ParticipanteListItem = Omit<Participante, "document" | "email" | "ph
   // semanas atrás não descreve o envio de hoje. Nada de guardar isto como
   // monotônico por pessoa.
   last_notification?: ParticipanteNotificacao[] | null;
+  // `false` = a API não tem dado suficiente para afirmar "recebeu"/"não
+  // recebeu" desta pessoa — avaliação criada antes de 22/06/2026, sem nenhum
+  // registro de notificação. Ausente ou `true` = pode confiar no indicador
+  // normalmente. `recebeuConvite` responde `null` (não "não recebeu") quando
+  // vem `false`, para o subfiltro não afirmar algo que pode ser falso.
+  coverage_reliable?: boolean;
 };
 
 export type ParticipanteInput = {

@@ -660,6 +660,10 @@ export type ParticipanteFiltroEnvio = "todos" | "receberam" | "nao-receberam";
 type ParticipanteComEnvio = ParticipanteComNotificacoes & {
   invites_sent?: number | null;
   responded?: boolean;
+  // `false` = a API não tem dado suficiente para afirmar "recebeu"/"não
+  // recebeu" desta pessoa (avaliação anterior ao rastreio de notificação, sem
+  // nenhum registro). Ausente ou `true` = confiável, comportamento de sempre.
+  coverage_reliable?: boolean;
 };
 
 export function contagemEnvios(item: { invites_sent?: number | null }): number | null {
@@ -704,6 +708,12 @@ export function recebeuConvite(item: ParticipanteComEnvio): boolean | null {
   // Mesma prova, mesma precedência: quem respondeu recebeu, e nenhum silêncio da
   // trilha de notificações desmente isso.
   if (item.responded) return true;
+  // A API está dizendo que não tem dado suficiente sobre ESTA pessoa —
+  // avaliação de antes do rastreio de notificação, sem nenhum registro. `null`
+  // é o mesmo "cedo para dizer" de quem só tem coisa em curso: fora dos dois
+  // lados do subfiltro, sem afirmar "não recebeu" sobre um caso que pode muito
+  // bem ter recebido.
+  if (item.coverage_reliable === false) return null;
   const notificacoes = notificacoesDe(item);
   if (notificacoes) {
     // Lista vazia é fato, não ausência: o contrato diz "nunca notificada".

@@ -637,6 +637,46 @@ describe("responded manda na leitura de envio", () => {
   });
 });
 
+// `coverage_reliable: false` = a API não tem dado suficiente sobre esta pessoa
+// (avaliação de antes do rastreio de notificação, sem nenhum registro).
+// Afirmar "não recebeu" nesse caso seria potencialmente falso, então o
+// resultado é `null` — o mesmo "cedo para dizer" de quem só tem coisa em
+// curso —, e não `false`.
+describe("coverage_reliable", () => {
+  it("responde null em vez de confiar no contador ou no status por canal", () => {
+    expect(recebeuConvite(listItem({ coverage_reliable: false, invites_sent: 0 }))).toBeNull();
+    expect(
+      recebeuConvite(
+        listItem({ coverage_reliable: false, last_notification: [{ channel: "email", status: "SENT" }] }),
+      ),
+    ).toBeNull();
+    expect(recebeuConvite(listItem({ coverage_reliable: false, last_notification: [] }))).toBeNull();
+  });
+
+  // Responder é prova direta e independente do rastreio de notificação — a
+  // API pode não confiar no envio e ainda assim a pessoa ter respondido.
+  it("não sobrepõe responded, que continua sendo prova mais forte", () => {
+    expect(recebeuConvite(listItem({ coverage_reliable: false, responded: true }))).toBe(true);
+  });
+
+  it("não entra na conta de envioConhecido, do mesmo jeito que 'em curso'", () => {
+    expect(envioConhecido([listItem({ coverage_reliable: false }), listItem({ responded: true })])).toBe(false);
+    expect(envioConhecido([listItem({ coverage_reliable: false }), listItem({ invites_sent: 0 })])).toBe(true);
+  });
+
+  it("some tanto de 'Receberam' quanto de 'Não receberam'", () => {
+    const items = [
+      listItem({ id: "confiavel", invites_sent: 1 }),
+      listItem({ id: "nao-confiavel", coverage_reliable: false, invites_sent: 0 }),
+    ];
+    const ids = (envio: "todos" | "receberam" | "nao-receberam") =>
+      filterParticipantes(items, { busca: "", filtro: "todos", envio }).map((item) => item.id);
+    expect(ids("todos")).toEqual(["confiavel", "nao-confiavel"]);
+    expect(ids("receberam")).toEqual(["confiavel"]);
+    expect(ids("nao-receberam")).toEqual([]);
+  });
+});
+
 describe("nuncaHouveEnvio", () => {
   it("é verdade quando o contador está em zero", () => {
     expect(nuncaHouveEnvio(listItem({ invites_sent: 0 }))).toBe(true);
