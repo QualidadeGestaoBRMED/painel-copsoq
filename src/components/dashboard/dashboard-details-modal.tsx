@@ -4,13 +4,13 @@ import Link from "next/link";
 
 import { ChevronDown, EllipsisVertical, Send, TriangleAlert, Users, X } from "lucide-react";
 
+import { QuorumLivePanel } from "@/src/components/dashboard/quorum-live-panel";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/src/components/ui/accordion";
-import { QuorumLivePanel } from "@/src/components/dashboard/quorum-live-panel";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
 import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
