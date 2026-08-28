@@ -439,7 +439,11 @@ function ParticipanteForm({
     return () => {
       cancelled = true;
     };
-  }, [cardId, mode]);
+    // Não depende de `mode` inteiro: o objeto é trocado sempre que a listagem
+    // recarrega (para o aviso de canal pegar um `last_notification` mais novo),
+    // e o cadastro em si não muda por isso — refazer este GET a cada recarga
+    // reabriria "Carregando…" por cima do formulário sem necessidade.
+  }, [cardId, mode.kind, mode.kind === "create" ? null : mode.item.id]);
 
   const set = <K extends keyof ParticipanteFormValues>(field: K, value: ParticipanteFormValues[K]) =>
     setValues((current) => ({ ...current, [field]: value }));
@@ -1303,6 +1307,18 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
     void carregar();
   }, [open, items, carregar]);
 
+  // Mantém o formulário aberto olhando para o item mais recente da listagem —
+  // sem isto, `form.item` fica congelado no retrato de quando o modal abriu e o
+  // aviso de canal (que lê `last_notification` dali) nunca pega uma falha que a
+  // API só confirmou depois, via webhook, mesmo com a `carregar()` do onOpen.
+  useEffect(() => {
+    if (!items || !form || form.kind === "create") return;
+    const fresco = items.find((candidato) => candidato.id === form.item.id);
+    if (fresco && fresco !== form.item) {
+      setForm({ kind: form.kind, item: fresco });
+    }
+  }, [items, form]);
+
   const resumo = useMemo(() => resumoParticipantes(items ?? []), [items]);
   // Enquanto a API não informar o envio, o recorte esvaziaria a lista sem
   // explicação — os botões ficam desabilitados e o padrão cai em "Todos". Quando
@@ -1504,7 +1520,13 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
                       item={item}
                       podeGerenciar={podeGerenciar}
                       busy={loading}
-                      onOpen={(kind) => setForm(kind === "edit" ? { kind: "edit", item } : { kind: "view", item })}
+                      onOpen={(kind) => {
+                        setForm(kind === "edit" ? { kind: "edit", item } : { kind: "view", item });
+                        // `item` aqui é o retrato da última `carregar()` — a falha de
+                        // WhatsApp pode ter chegado pelo webhook depois disso, e sem
+                        // recarregar o aviso do canal abriria sempre um passo atrasado.
+                        void carregar();
+                      }}
                     />
                   ))}
                 </ul>
