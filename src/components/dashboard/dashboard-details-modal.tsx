@@ -295,7 +295,7 @@ function PesquisaAcoesMenu({
             className={itemClass}
           >
             <Send className="h-3.5 w-3.5 text-primary" />
-            Reenvio
+            Reenvio em lote
           </Link>
           <Link
             role="menuitem"
