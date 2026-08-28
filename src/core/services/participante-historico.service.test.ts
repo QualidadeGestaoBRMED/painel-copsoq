@@ -667,4 +667,15 @@ describe("descreverHistoricoParticipante", () => {
     ]);
     expect(new Set(views.map((view) => view.id)).size).toBe(2);
   });
+
+  // O reprocessamento é da avaliação, não da pessoa — não tem o que fazer no
+  // histórico de UM participante. `descreverEventoParticipante` continua
+  // sabendo descrevê-lo, para quando existir uma linha do tempo da avaliação.
+  it("esconde o reprocessamento da avaliação, que não é sobre esta pessoa", () => {
+    const views = descreverHistoricoParticipante([
+      evento({ type: "NOTIFICATION_SEND" }),
+      evento({ kind: "processing", type: "EVALUATION_PROCESSING", scope: "assessment", status: "SUCCESS" }),
+    ]);
+    expect(views.map((view) => view.tipo)).toEqual(["envio"]);
+  });
 });

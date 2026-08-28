@@ -726,6 +726,12 @@ export function descreverHistoricoParticipante(
   eventos: ParticipanteHistoricoEvento[],
 ): HistoricoEventoParticipanteView[] {
   return eventos
+    // Reprocessamento (`kind: "processing"`) é da AVALIAÇÃO inteira — quórum,
+    // respostas, arquivos —, nada ali é sobre esta pessoa. Fora daqui, não do
+    // classificador: `descreverEventoParticipante` continua descrevendo o
+    // evento certinho ("Avaliação reprocessada"), para quando existir uma
+    // linha do tempo da avaliação como um todo que precise dele.
+    .filter((evento) => evento.kind !== "processing")
     .map((evento, indice) => ({ view: descreverEventoParticipante(evento, indice), indice }))
     .filter((item): item is { view: HistoricoEventoParticipanteView; indice: number } => item.view !== null)
     // Empate de instante desempata pelo índice AO CONTRÁRIO: como a API entrega
