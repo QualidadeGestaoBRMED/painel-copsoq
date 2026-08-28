@@ -1,21 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import { DashboardBigNumbers, type DashboardKpiPage } from "@/src/components/dashboard/dashboard-big-numbers";
 import { DashboardDetailsModal } from "@/src/components/dashboard/dashboard-details-modal";
 import { DashboardFilters } from "@/src/components/dashboard/dashboard-filters";
 import { DashboardHeader } from "@/src/components/dashboard/dashboard-header";
-import { DashboardTable, type DashboardGlobalStatusView } from "@/src/components/dashboard/dashboard-table";
+import { DashboardTable } from "@/src/components/dashboard/dashboard-table";
 import { DashboardChatSheet } from "@/src/components/chat/dashboard-chat-sheet";
 import { useFilterOptions } from "@/src/core/hooks/use-filter-options";
 import { fetchCardHistory as fetchCardHistoryRepo } from "@/src/core/repositories/pipefy.repository";
 import { calculateBigNumbers } from "@/src/core/services/dashboard-metrics.service";
 import type { PesquisaMetricsSnapshot } from "@/src/core/services/dashboard-metrics.service";
-import { computeJornadaStatus } from "@/src/core/services/jornada-status.service";
+import { createGlobalStatusResolver } from "@/src/core/services/dashboard-global-status.service";
 import { buildAudit as buildAuditService, semaforoClass } from "@/src/core/services/pipefy-row.service";
 import { formatDays } from "@/src/core/utils/dates";
 import { normalizeText } from "@/src/core/utils/normalize";
+import { saveDashboardReturnState, takeDashboardReturnState } from "@/src/lib/dashboard-return-state";
 import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type {
@@ -23,8 +24,6 @@ import type {
   ConnectionStatus,
   DashboardRow,
   DashboardSyncState,
-  FlowStageStatus,
-  Nr1FlowDemand,
   PesquisaSnapshotPayload,
 } from "@/src/types/dashboard";
 
@@ -91,90 +90,6 @@ function tableRepresentativeScore(row: DashboardRow) {
   return score;
 }
 
-function flowStatusToSemaforo(status: FlowStageStatus): DashboardRow["operational"]["stepper"][number]["semaforo"] {
-  if (status === "done") return "verde";
-  if (status === "current") return "amarelo";
-  return "cinza";
-}
-
-function aggregateKickoffSemaforo(demands: Nr1FlowDemand[]) {
-  const kickoffStatuses = demands
-    .map((demand) => demand.roadmapStages[0]?.status)
-    .filter((status): status is FlowStageStatus => Boolean(status));
-
-  if (kickoffStatuses.some((status) => status === "current")) return "amarelo";
-  if (kickoffStatuses.some((status) => status === "done")) return "verde";
-  return "cinza";
-}
-
-function currentFlowPhase(demands: Nr1FlowDemand[]) {
-  for (const demand of demands) {
-    const roadmapStage = demand.roadmapStages.find((stage) => stage.status === "current");
-    if (roadmapStage) {
-      return {
-        label: `${demand.label} - ${roadmapStage.label}`,
-        days: roadmapStage.days,
-      };
-    }
-
-    const copsoqStage = demand.copsoqStages.find((stage) => stage.status === "current");
-    if (copsoqStage) {
-      return {
-        label: `${demand.label} - Pesquisa COPSOQ / ${copsoqStage.label}`,
-        days: copsoqStage.days,
-      };
-    }
-  }
-
-  if (demands.length > 0 && demands.every((demand) => demand.status === "done")) {
-    return { label: "Concluído", days: null };
-  }
-
-  return null;
-}
-
-function buildTableGlobalStatusView({
-  row,
-  rows,
-  pesquisaItems,
-}: {
-  row: DashboardRow;
-  rows: DashboardRow[];
-  pesquisaItems: PesquisaSnapshot["items"];
-}): DashboardGlobalStatusView {
-  const tree = buildNr1FlowTree({
-    selected: row,
-    rows,
-    pesquisaItems,
-  });
-  const demands = tree.demands;
-  const current = currentFlowPhase(demands);
-
-  // Status binário da jornada (considera filhos vs pai e a fase do COPSOQ vinculado).
-  // Veja jornada-status.service.ts.
-  const jornadaRows = rows.filter((r) => r.rootCardId === row.rootCardId);
-  const jornada = computeJornadaStatus(jornadaRows, pesquisaItems);
-
-  return {
-    steps: [
-      {
-        key: `${row.id}-kickoff`,
-        label: "Kick-off",
-        semaforo: aggregateKickoffSemaforo(demands),
-      },
-      ...demands.map((demand) => ({
-        key: `${row.id}-${demand.type}`,
-        label: demand.label,
-        semaforo: flowStatusToSemaforo(demand.status),
-      })),
-    ],
-    currentPhaseLabel: current?.label ?? row.faseAtual,
-    currentPhaseDays: current ? current.days : row.agingDias,
-    statusJornada: jornada.status,
-    statusJornadaMotivo: jornada.motivo,
-  };
-}
-
 // Lê a última fotografia consolidada do dashboard no Neon.
 async function fetchPersistedDashboardCache() {
   const response = await fetch("/api/dashboard-cache", { cache: "no-store" });
@@ -182,6 +97,35 @@ async function fetchPersistedDashboardCache() {
   const payload = (await response.json()) as { hit?: boolean; cache?: PersistedDashboardCache | null };
   return payload.hit ? (payload.cache ?? null) : null;
 }
+
+// Só o carimbo de tempo do snapshot: bytes contra megabytes. Serve para decidir
+// se vale reler a fotografia inteira quando já temos uma em memória.
+async function fetchPersistedDashboardUpdatedAt() {
+  const response = await fetch("/api/dashboard-cache?meta=1", { cache: "no-store" });
+  if (!response.ok) return null;
+  const payload = (await response.json()) as { updatedAt?: string | null };
+  return payload.updatedAt ?? null;
+}
+
+// Fotografia viva do painel guardada no módulo, fora do React.
+//
+// Sair para /participantes (ou qualquer rota interna) desmonta a página e o
+// React joga fora rows, snapshot e auditoria — mas o JS da aba continua o
+// mesmo. Sem este cache, voltar refaz o GET /api/dashboard-cache inteiro, que
+// hoje são ~5 MB de JSON vindos do Neon (medido: 3 s com o banco quente, mais
+// de 10 s quando ele está frio) antes de o painel desenhar qualquer coisa.
+// Com ele, voltar é instantâneo e a rede só é usada para conferir o carimbo do
+// snapshot.
+type DashboardMemoryCache = {
+  rows: DashboardRow[];
+  totals: DashboardTotals;
+  pesquisaSnapshot: PesquisaSnapshot | null;
+  lastUpdatedAt: string | null;
+  syncState: DashboardSyncState | null;
+  auditByCard: Record<string, AuditData>;
+};
+
+let dashboardMemoryCache: DashboardMemoryCache | null = null;
 
 // Persiste uma fotografia nova depois que o sync com Pipefy termina sem erro.
 async function savePersistedDashboardCache(payload: {
@@ -213,16 +157,25 @@ async function claimPersistedDashboardRefresh() {
 }
 
 export default function Home() {
+  // Fotografia da navegação anterior nesta aba, se houver. Lida uma única vez,
+  // no primeiro render: em carga completa da página o módulo é novo e isto é
+  // null (igual ao que o servidor renderizou); em navegação interna não há SSR
+  // do client component, então não há hidratação para divergir.
+  const [hydratedCache] = useState(() => dashboardMemoryCache);
+
   // runRef cancela callbacks antigos quando uma nova carga começa.
   const runRef = useRef(0);
-  const syncStateRef = useRef<DashboardSyncState | null>(null);
+  const syncStateRef = useRef<DashboardSyncState | null>(hydratedCache?.syncState ?? null);
+  // Card que o snapshot de volta pediu para reabrir; só dá para atender depois
+  // que as linhas chegam, porque o modal trabalha com a row inteira.
+  const pendingSelectionRef = useRef<string | null>(null);
 
   // Dados principais já prontos para tabela, KPIs e modal.
-  const [rows, setRows] = useState<DashboardRow[]>([]);
+  const [rows, setRows] = useState<DashboardRow[]>(() => hydratedCache?.rows ?? []);
   const rowsRef = useRef<DashboardRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(null);
-  const [initialBootLoading, setInitialBootLoading] = useState(true);
+  const [loading, setLoading] = useState(!hydratedCache);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(hydratedCache?.lastUpdatedAt ?? null);
+  const [initialBootLoading, setInitialBootLoading] = useState(!hydratedCache);
   const [, setConnection] = useState<{ status: ConnectionStatus; message: string }>({
     status: "idle",
     message: "Carregando dados do painel...",
@@ -238,13 +191,35 @@ export default function Home() {
 
   // Estado do modal e da auditoria sob demanda.
   const [selected, setSelected] = useState<DashboardRow | null>(null);
-  const [totals, setTotals] = useState({ scanned: 0, filtered: 0, detailed: 0 });
-  const [auditByCard, setAuditByCard] = useState<Record<string, AuditData>>({});
+  const [totals, setTotals] = useState(() => hydratedCache?.totals ?? { scanned: 0, filtered: 0, detailed: 0 });
+  const [auditByCard, setAuditByCard] = useState<Record<string, AuditData>>(
+    () => hydratedCache?.auditByCard ?? {},
+  );
   const [auditLoadingCardId, setAuditLoadingCardId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
-  const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(null);
+  const [pesquisaSnapshot, setPesquisaSnapshot] = useState<PesquisaSnapshot | null>(
+    () => hydratedCache?.pesquisaSnapshot ?? null,
+  );
   const [kpiPage, setKpiPage] = useState<DashboardKpiPage>("empresa");
   const [chatOpen, setChatOpen] = useState(false);
+
+  // Digitar na busca por empresa disparava toda a cadeia de derivação (recorte,
+  // snapshot COPSOQ, big numbers, status das jornadas) de forma síncrona no mesmo
+  // commit da tecla — era o que jogava o INP para ~400 ms. Agora o <input> anda na
+  // atualização urgente e a cadeia pesada roda numa renderização de baixa
+  // prioridade, que o React pode descartar quando a próxima tecla chega.
+  const filterState = useMemo(
+    () => ({
+      companySearch,
+      squadFilter,
+      tierFilter,
+      grupoEmpresaFilter,
+      responsavelFilter,
+      gestorFilter,
+    }),
+    [companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter],
+  );
+  const appliedFilters = useDeferredValue(filterState);
 
   useEffect(() => {
     rowsRef.current = rows;
@@ -256,38 +231,62 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  // Voltando de uma rota interna (/participantes): recompõe filtros, KPI e o
+  // modal que estava aberto. Sai da splash na hora — quem volta não está
+  // bootando o painel, e a splash cobriria justamente o modal restaurado.
+  useEffect(() => {
+    const returning = takeDashboardReturnState();
+    if (!returning) return;
+    setCompanySearch(returning.companySearch);
+    setSquadFilter(returning.squadFilter);
+    setTierFilter(returning.tierFilter);
+    setGrupoEmpresaFilter(returning.grupoEmpresaFilter);
+    setResponsavelFilter(returning.responsavelFilter);
+    setGestorFilter(returning.gestorFilter);
+    setKpiPage(returning.kpiPage);
+    pendingSelectionRef.current = returning.cardId;
+    setInitialBootLoading(false);
+  }, []);
+
   // Opções de filtro derivadas dos dados carregados.
   const { squads, tiers, gruposEmpresa, responsaveis, gestores } = useFilterOptions(rows);
 
   // Recorte principal da tabela. Os KPIs acompanham este mesmo recorte para manter leitura consistente.
   const filteredRows = useMemo(() => {
+    const search = normalizeText(appliedFilters.companySearch);
     return rows
+      .filter((r) => (search === "" ? true : normalizeText(r.empresa).includes(search)))
+      .filter((r) => (appliedFilters.squadFilter === "todos" ? true : r.squad === appliedFilters.squadFilter))
+      .filter((r) => (appliedFilters.tierFilter === "todos" ? true : r.tier === appliedFilters.tierFilter))
       .filter((r) =>
-        companySearch.trim() === "" ? true : normalizeText(r.empresa).includes(normalizeText(companySearch)),
+        appliedFilters.grupoEmpresaFilter === "todos"
+          ? true
+          : (r.grupoEmpresa ?? "").trim() === appliedFilters.grupoEmpresaFilter,
       )
-      .filter((r) => (squadFilter === "todos" ? true : r.squad === squadFilter))
-      .filter((r) => (tierFilter === "todos" ? true : r.tier === tierFilter))
-      .filter((r) => (grupoEmpresaFilter === "todos" ? true : (r.grupoEmpresa ?? "").trim() === grupoEmpresaFilter))
       .filter((r) =>
-        responsavelFilter === "todos" ? true : (r.responsavelElaboracao ?? "").trim() === responsavelFilter,
+        appliedFilters.responsavelFilter === "todos"
+          ? true
+          : (r.responsavelElaboracao ?? "").trim() === appliedFilters.responsavelFilter,
       )
-      .filter((r) => (gestorFilter === "todos" ? true : (r.gestorConta ?? "").trim() === gestorFilter))
+      .filter((r) =>
+        appliedFilters.gestorFilter === "todos" ? true : (r.gestorConta ?? "").trim() === appliedFilters.gestorFilter,
+      )
       .sort((a, b) => b.leadTimeTotalDays - a.leadTimeTotalDays);
-  }, [rows, companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
+  }, [rows, appliedFilters]);
 
   const tableRows = useMemo(() => uniqueRowsByRootCard(filteredRows.filter(isNr1JourneyTag)), [filteredRows]);
 
   // Quando há filtro ativo, também recortamos o snapshot COPSOQ para não misturar pesquisas fora do contexto.
   const hasPesquisaScopeFilter = useMemo(() => {
     return (
-      companySearch.trim() !== "" ||
-      squadFilter !== "todos" ||
-      tierFilter !== "todos" ||
-      grupoEmpresaFilter !== "todos" ||
-      responsavelFilter !== "todos" ||
-      gestorFilter !== "todos"
+      appliedFilters.companySearch.trim() !== "" ||
+      appliedFilters.squadFilter !== "todos" ||
+      appliedFilters.tierFilter !== "todos" ||
+      appliedFilters.grupoEmpresaFilter !== "todos" ||
+      appliedFilters.responsavelFilter !== "todos" ||
+      appliedFilters.gestorFilter !== "todos"
     );
-  }, [companySearch, squadFilter, tierFilter, grupoEmpresaFilter, responsavelFilter, gestorFilter]);
+  }, [appliedFilters]);
 
   const filteredParentIds = useMemo(() => new Set(filteredRows.map((row) => row.id)), [filteredRows]);
 
@@ -308,26 +307,28 @@ export default function Home() {
       };
     }
 
-    const normalizedCompanySearch = normalizeText(companySearch);
+    const normalizedCompanySearch = normalizeText(appliedFilters.companySearch);
     const equalsFilterValue = (value: string | null, filterValue: string) =>
       filterValue === "todos" ? true : normalizeText(value) === normalizeText(filterValue);
+    // Os nomes normalizados saem do laço: antes cada um dos 518 itens do snapshot
+    // renormalizava as 728 empresas do recorte, ~750 mil normalizações por keystroke.
+    const filteredEmpresaNames = Array.from(new Set(filteredRows.map((row) => normalizeText(row.empresa))));
     const empresaMatchesFilteredRows = (empresa: string | null) => {
       const target = normalizeText(empresa);
       if (!target) return false;
-      return filteredRows.some((row) => {
-        const rowEmpresa = normalizeText(row.empresa);
-        return rowEmpresa.includes(target) || target.includes(rowEmpresa);
-      });
+      return filteredEmpresaNames.some(
+        (rowEmpresa) => rowEmpresa.includes(target) || target.includes(rowEmpresa),
+      );
     };
     const matchesPesquisaFilterFromMeta = (item: PesquisaSnapshot["items"][number]) => {
       const companyMatches =
         normalizedCompanySearch === "" ? true : normalizeText(item.empresa).includes(normalizedCompanySearch);
       if (!companyMatches) return false;
-      if (!equalsFilterValue(item.squad, squadFilter)) return false;
-      if (!equalsFilterValue(item.tier, tierFilter)) return false;
-      if (!equalsFilterValue(item.grupoEmpresa, grupoEmpresaFilter)) return false;
-      if (!equalsFilterValue(item.responsavelElaboracao, responsavelFilter)) return false;
-      if (!equalsFilterValue(item.gestorConta, gestorFilter)) return false;
+      if (!equalsFilterValue(item.squad, appliedFilters.squadFilter)) return false;
+      if (!equalsFilterValue(item.tier, appliedFilters.tierFilter)) return false;
+      if (!equalsFilterValue(item.grupoEmpresa, appliedFilters.grupoEmpresaFilter)) return false;
+      if (!equalsFilterValue(item.responsavelElaboracao, appliedFilters.responsavelFilter)) return false;
+      if (!equalsFilterValue(item.gestorConta, appliedFilters.gestorFilter)) return false;
       return true;
     };
 
@@ -369,33 +370,21 @@ export default function Home() {
           : null,
       items,
     };
-  }, [
-    pesquisaSnapshot,
-    hasPesquisaScopeFilter,
-    filteredParentIds,
-    companySearch,
-    squadFilter,
-    tierFilter,
-    grupoEmpresaFilter,
-    responsavelFilter,
-    gestorFilter,
-  ]);
+  }, [pesquisaSnapshot, hasPesquisaScopeFilter, filteredParentIds, filteredRows, appliedFilters]);
 
   const bigNumbers = useMemo(
     () => calculateBigNumbers(filteredRows, pesquisaSnapshotFiltrado),
     [filteredRows, pesquisaSnapshotFiltrado],
   );
 
-  const tableGlobalStatusByRowId = useMemo(() => {
-    return tableRows.reduce<Record<string, DashboardGlobalStatusView>>((acc, row) => {
-      acc[row.id] = buildTableGlobalStatusView({
-        row,
-        rows: filteredRows,
-        pesquisaItems: pesquisaSnapshotFiltrado?.items ?? [],
-      });
-      return acc;
-    }, {});
-  }, [tableRows, filteredRows, pesquisaSnapshotFiltrado]);
+  // Resolver com cache interno, montado uma vez por recorte. A tabela pede o status
+  // apenas das linhas que renderiza (25 por página) e o modal, da linha aberta —
+  // antes as 601 jornadas eram calculadas a cada keystroke, inclusive na folha
+  // "empresa", onde a tabela nem está montada.
+  const getGlobalStatus = useMemo(
+    () => createGlobalStatusResolver(filteredRows, pesquisaSnapshotFiltrado?.items ?? []),
+    [filteredRows, pesquisaSnapshotFiltrado],
+  );
 
   // Histórico de fase é caro, então só buscamos quando o usuário abre uma empresa no modal.
   const loadCardAudit = useCallback(
@@ -425,6 +414,32 @@ export default function Home() {
     [loadCardAudit],
   );
 
+  // Segunda metade da restauração: assim que as linhas carregam, reabre o card.
+  // Se ele não estiver mais no snapshot do painel, desiste em silêncio em vez de
+  // ficar tentando a cada carga.
+  useEffect(() => {
+    const pending = pendingSelectionRef.current;
+    if (!pending || loading) return;
+    pendingSelectionRef.current = null;
+    const row = rows.find((item) => item.id === pending);
+    if (row) openRow(row);
+  }, [rows, loading, openRow]);
+
+  // Aplica na tela uma fotografia lida do banco. `keepAudit` existe para a
+  // revalidação silenciosa: o histórico de fase é buscado card a card no Pipefy
+  // e não precisa ser descartado só porque o snapshot foi reescrito.
+  const applyPersistedCache = useCallback(
+    (persisted: PersistedDashboardCache, { keepAudit = false }: { keepAudit?: boolean } = {}) => {
+      setRows(persisted.rows.map(normalizeRowDisplay));
+      setPesquisaSnapshot(persisted.pesquisaSnapshot);
+      setTotals(persisted.totals);
+      if (!keepAudit) setAuditByCard({});
+      syncStateRef.current = persisted.syncState ?? null;
+      setLastUpdatedAt(persisted.updatedAt);
+    },
+    [],
+  );
+
   // Fluxo de carga: banco primeiro, cache local como contingência, Pipefy só quando precisa atualizar.
   const loadDashboard = useCallback(async (options?: { force?: boolean; background?: boolean; ignoreLock?: boolean; forceArchiveSeed?: boolean }) => {
     const forceSync = options?.force === true;
@@ -437,13 +452,7 @@ export default function Home() {
     if (!forceSync) {
       const persisted = await fetchPersistedDashboardCache().catch(() => null);
       if (persisted) {
-        const normalizedRows = persisted.rows.map(normalizeRowDisplay);
-        setRows(normalizedRows);
-        setPesquisaSnapshot(persisted.pesquisaSnapshot);
-        setTotals(persisted.totals);
-        setAuditByCard({});
-        syncStateRef.current = persisted.syncState ?? null;
-        setLastUpdatedAt(persisted.updatedAt);
+        applyPersistedCache(persisted);
         setConnection({ status: "connected", message: "Dados carregados do banco." });
         setLoading(false);
         return;
@@ -458,14 +467,7 @@ export default function Home() {
       const claimed = await claimPersistedDashboardRefresh();
       if (!claimed) {
         const persisted = await fetchPersistedDashboardCache().catch(() => null);
-        if (persisted) {
-          const normalizedRows = persisted.rows.map(normalizeRowDisplay);
-          setRows(normalizedRows);
-          setPesquisaSnapshot(persisted.pesquisaSnapshot);
-          setTotals(persisted.totals);
-          syncStateRef.current = persisted.syncState ?? null;
-          setLastUpdatedAt(persisted.updatedAt);
-        }
+        if (persisted) applyPersistedCache(persisted, { keepAudit: true });
         setLoading(false);
         setConnection({
           status: "degraded",
@@ -580,12 +582,40 @@ export default function Home() {
         }
       }
     }
-  }, []);
+  }, [applyPersistedCache]);
+
+  // Volta de rota interna: já temos a fotografia em memória, então só o carimbo
+  // do snapshot é conferido. Igual ao que está na tela → nada a fazer, nenhum
+  // megabyte a mais. Diferente → recarrega em silêncio, sem apagar a tela.
+  const revalidatePersistedSnapshot = useCallback(async () => {
+    const updatedAt = await fetchPersistedDashboardUpdatedAt().catch(() => null);
+    if (!updatedAt || updatedAt === hydratedCache?.lastUpdatedAt) return;
+    const persisted = await fetchPersistedDashboardCache().catch(() => null);
+    if (persisted) applyPersistedCache(persisted, { keepAudit: true });
+  }, [applyPersistedCache, hydratedCache]);
 
   // Primeira carga da página.
   useEffect(() => {
+    if (hydratedCache) {
+      void revalidatePersistedSnapshot();
+      return;
+    }
     void loadDashboard();
-  }, [loadDashboard]);
+  }, [hydratedCache, loadDashboard, revalidatePersistedSnapshot]);
+
+  // Espelha a tela no cache de módulo, para a próxima montagem nesta aba não
+  // precisar de rede. Tela vazia não vira fotografia.
+  useEffect(() => {
+    if (rows.length === 0) return;
+    dashboardMemoryCache = {
+      rows,
+      totals,
+      pesquisaSnapshot,
+      lastUpdatedAt,
+      syncState: syncStateRef.current,
+      auditByCard,
+    };
+  }, [rows, totals, pesquisaSnapshot, lastUpdatedAt, auditByCard]);
 
   // Atalho operacional para forçar o refresh incremental pelo console sem apagar snapshot.
   useEffect(() => {
@@ -612,7 +642,7 @@ export default function Home() {
       pesquisaItems: pesquisaSnapshotFiltrado?.items ?? [],
     });
   }, [selected, filteredRows, pesquisaSnapshotFiltrado]);
-  const selectedGlobalStatus = selected ? tableGlobalStatusByRowId[selected.id] : null;
+  const selectedGlobalStatus = selected ? getGlobalStatus(selected) : null;
 
   const syncPercent =
     totals.filtered > 0 ? Math.min(100, Math.round((totals.detailed / totals.filtered) * 100)) : 0;
@@ -626,6 +656,8 @@ export default function Home() {
           <img
             src="/marca-vertical-cor.png"
             alt="BR MED"
+            width={1080}
+            height={1056}
             className="h-40 w-auto animate-pulse [animation-duration:3.2s] [animation-timing-function:ease-in-out] sm:h-44"
           />
         </div>
@@ -672,7 +704,7 @@ export default function Home() {
               semaforoClass={semaforoClass}
               formatDays={formatDays}
               normalizeText={normalizeText}
-              globalStatusByRowId={tableGlobalStatusByRowId}
+              getGlobalStatus={getGlobalStatus}
             />
           ) : null}
         </div>
@@ -688,6 +720,18 @@ export default function Home() {
         flowTree={selectedFlowTree}
         jornadaStatus={selectedGlobalStatus}
         pesquisaItems={pesquisaSnapshotFiltrado?.items ?? pesquisaSnapshot?.items ?? []}
+        onLeaveToPesquisaRoute={() =>
+          saveDashboardReturnState({
+            cardId: selected?.id ?? null,
+            kpiPage,
+            companySearch,
+            squadFilter,
+            tierFilter,
+            grupoEmpresaFilter,
+            responsavelFilter,
+            gestorFilter,
+          })
+        }
       />
 
       <DashboardChatSheet

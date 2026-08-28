@@ -81,6 +81,8 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <img
               src="/marca-principal-branco-small.png"
               alt="BR MED Saúde Corporativa"
+              width={220}
+              height={50}
               className="mb-8 h-11 w-auto"
             />
             <h1 className="mb-4 text-[24px] font-bold tracking-tight text-white">Entrar no Painel NR-01</h1>

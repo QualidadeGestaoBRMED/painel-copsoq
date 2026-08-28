@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { Loader2, TriangleAlert } from "lucide-react";
+import { ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 
 import { Progress } from "@/src/components/ui/progress";
 import {
@@ -46,6 +46,28 @@ function statusFromSnapshot(data: QuorumData): QuorumStatus {
 // contribui no máximo com o próprio mínimo. Vale para setor, GHE e geral.
 function considered(respostas: number, minimo: number) {
   return Math.min(respostas, minimo);
+}
+
+// `respostas_por_ghe` é um objeto, então a ordem que chega é a que o serializador
+// da API entregou — nenhuma garantia. Ordenamos na exibição.
+const rotuloCollator = new Intl.Collator("pt-BR", { numeric: true, sensitivity: "base" });
+
+function numeroDoGhe(label: string) {
+  const match = /\d+/.exec(label);
+  return match ? Number(match[0]) : null;
+}
+
+// Os GHEs vão até "GHE 29" nos dados reais, e no alfabeto "GHE 10" vem antes de
+// "GHE 2" — por isso comparamos o número extraído, não a string. Buckets sem
+// número (o "N/A" de quem ficou sem GHE) vão para o fim.
+function compareGhe(a: string, b: string) {
+  const na = numeroDoGhe(a);
+  const nb = numeroDoGhe(b);
+  if (na === null && nb === null) return rotuloCollator.compare(a, b);
+  if (na === null) return 1;
+  if (nb === null) return -1;
+  if (na !== nb) return na - nb;
+  return rotuloCollator.compare(a, b);
 }
 
 function aggregate(data: QuorumStatus) {
@@ -160,7 +182,9 @@ function QuorumBody({ data }: { data: QuorumStatus }) {
   }
 
   if (data.agrupamento === "por_ghe") {
-    const ghes = Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, QuorumGheAgregado]>;
+    const ghes = (Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, QuorumGheAgregado]>).sort(
+      ([a], [b]) => compareGhe(a, b),
+    );
     return (
       <div className="mt-3 space-y-2">
         {ghes.map(([gheName, ghe]) => (
@@ -176,22 +200,26 @@ function QuorumBody({ data }: { data: QuorumStatus }) {
     );
   }
 
-  const ghes = Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, { setores: QuorumSetor[] }]>;
+  const ghes = (Object.entries(data.respostas_por_ghe ?? {}) as Array<[string, { setores: QuorumSetor[] }]>).sort(
+    ([a], [b]) => compareGhe(a, b),
+  );
   return (
     <div className="mt-3 space-y-3">
       {ghes.map(([gheName, ghe]) => (
         <div key={gheName}>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{gheName}</p>
           <div className="mt-1.5 space-y-2">
-            {ghe.setores.map((setor) => (
-              <MetaBar
-                key={setor.setor}
-                label={setor.setor}
-                respostas={setor.respostas}
-                minimo={setor.minimo_requerido}
-                atingido={setor.quorum_atingido}
-              />
-            ))}
+            {[...(ghe.setores ?? [])]
+              .sort((a, b) => rotuloCollator.compare(a.setor, b.setor))
+              .map((setor) => (
+                <MetaBar
+                  key={setor.setor}
+                  label={setor.setor}
+                  respostas={setor.respostas}
+                  minimo={setor.minimo_requerido}
+                  atingido={setor.quorum_atingido}
+                />
+              ))}
           </div>
         </div>
       ))}
@@ -246,6 +274,12 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
   // colapsado em GHE por statusFromSnapshot para casar com a visão oficial.
   const snapshot = useMemo(() => (initialData ? statusFromSnapshot(initialData) : null), [initialData]);
 
+  // Recolhido por padrão: o modal do card já abre uma demanda sozinho
+  // (defaultOpenDemand), então montar este painel disparava uma consulta ao
+  // servidor a cada card aberto, mesmo quando o operador nunca olhava o quórum.
+  // Agora a consulta só sai quando ele expande.
+  const [open, setOpen] = useState(false);
+
   // Abre na visão oficial (por GHE).
   const [vista, setVista] = useState<QuorumVistaAlias>("ghe");
   const [data, setData] = useState<QuorumStatus | null>(snapshot);
@@ -258,8 +292,16 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
   const [reloadKey, setReloadKey] = useState(0);
   // Guarda contra corrida: só a última requisição disparada aplica seu resultado.
   const requestSeq = useRef(0);
+  // O que já veio do endpoint ao vivo. Recolher e reabrir o mesmo agrupamento não
+  // repete a consulta; trocar de agrupamento ou pedir "Tentar novamente" sim.
+  // Fallback não marca: se a API estava fora, reabrir tenta de novo.
+  const fetchKey = `${cardId}|${vista}|${reloadKey}`;
+  const fetchedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!open) return;
+    if (fetchedKeyRef.current === fetchKey) return;
+
     const seq = ++requestSeq.current;
     const controller = new AbortController();
     setLoading(true);
@@ -285,6 +327,7 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
         if (res.ok) {
           setData(payload as QuorumStatus);
           setSource("live");
+          fetchedKeyRef.current = fetchKey;
           return;
         }
         // 5xx/502 = API/serviço fora do ar → fallback. 4xx (404/422/429) são
@@ -303,7 +346,7 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
         if (seq === requestSeq.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [cardId, vista, snapshot, reloadKey]);
+  }, [open, fetchKey, snapshot]);
 
   const summary = useMemo(() => (data ? aggregate(data) : null), [data]);
   const offline = source === "fallback";
@@ -312,8 +355,19 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
     <div className="mt-4 border-t border-border pt-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
+          {/* O toggle fica dentro desta linha, mas o InfoTooltip continua fora do
+              <button>: ele é focável, e aninhar controle dentro de botão além de
+              inválido faria o "?" abrir/fechar o painel. */}
           <div className="flex items-center gap-1.5">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quórum da pesquisa</p>
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((current) => !current)}
+              className="inline-flex items-center gap-1.5 rounded text-[11px] font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            >
+              Quórum da pesquisa
+              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+            </button>
             <InfoTooltip />
             {!offline && data?.fase ? (
               <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
@@ -321,15 +375,27 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
               </span>
             ) : null}
             {loading ? <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" /> : null}
+            {/* Recolhido depois de já ter carregado: mantém o número à vista sem
+                custar outra consulta. Antes do primeiro fetch não há o que mostrar. */}
+            {!open && source && summary ? (
+              <span
+                className={cn(
+                  "text-xs font-semibold tabular-nums",
+                  data?.quorum_atingido ? "text-primary" : "text-muted-foreground",
+                )}
+              >
+                {Math.round(summary.percentual)}%
+              </span>
+            ) : null}
           </div>
-          {summary ? (
+          {open && summary ? (
             <p className="text-xs text-muted-foreground">
               {summary.consideradas} de {summary.minimo} respostas necessárias
               {data ? ` · ${data.total_respostas}/${data.total_vidas} vidas` : ""}
             </p>
           ) : null}
         </div>
-        {summary ? (
+        {open && summary ? (
           <p
             className={cn(
               "text-lg font-bold leading-none tabular-nums",
@@ -341,11 +407,13 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
         ) : null}
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Segmented options={QUORUM_VISTA_OPTIONS} value={vista} onChange={setVista} ariaLabel="Agrupamento" disabled={offline} />
-      </div>
+      {open ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <Segmented options={QUORUM_VISTA_OPTIONS} value={vista} onChange={setVista} ariaLabel="Agrupamento" disabled={offline} />
+        </div>
+      ) : null}
 
-      {offline ? (
+      {open && offline ? (
         <p className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           <TriangleAlert className="h-3 w-3 shrink-0 text-amber-500" />
           API de quórum indisponível — exibindo o último snapshot consolidado (por GHE).
@@ -359,16 +427,18 @@ export function QuorumLivePanel({ cardId, initialData }: { cardId: string; initi
         </p>
       ) : null}
 
-      {summary ? <Progress className="mt-3 h-1.5" value={Math.min(100, summary.percentual)} /> : null}
+      {open && summary ? <Progress className="mt-3 h-1.5" value={Math.min(100, summary.percentual)} /> : null}
 
-      {error ? (
-        <p className="mt-3 text-xs text-muted-foreground">{error}</p>
-      ) : data ? (
-        <div className={cn(loading && "opacity-60 transition-opacity")}>
-          <QuorumBody data={data} />
-        </div>
-      ) : loading ? (
-        <p className="mt-3 text-xs text-muted-foreground">Carregando quórum…</p>
+      {open ? (
+        error ? (
+          <p className="mt-3 text-xs text-muted-foreground">{error}</p>
+        ) : data ? (
+          <div className={cn(loading && "opacity-60 transition-opacity")}>
+            <QuorumBody data={data} />
+          </div>
+        ) : loading ? (
+          <p className="mt-3 text-xs text-muted-foreground">Carregando quórum…</p>
+        ) : null
       ) : null}
     </div>
   );

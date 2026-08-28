@@ -1,15 +1,20 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 
 import { Button } from "@/src/components/ui/button";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { HoverTooltip } from "@/src/components/ui/hover-tooltip";
 import { StatusBadge, type StatusBadgeTone } from "@/src/components/ui/status-badge";
 import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
+import type { GlobalStatusResolver } from "@/src/core/services/dashboard-global-status.service";
 import { cn } from "@/src/lib/utils";
-import type { DashboardRow } from "@/src/types/dashboard";
+import type {
+  DashboardGlobalStatusItem,
+  DashboardGlobalStatusView,
+  DashboardRow,
+} from "@/src/types/dashboard";
 
 type JornadaStatusValue = "Atrasado" | "Em dia";
 
@@ -47,21 +52,7 @@ function nextPrazoSort(current: PrazoSort): PrazoSort {
   return "none";
 }
 
-type DashboardGlobalStatusItem = {
-  key: string;
-  label: string;
-  semaforo: DashboardRow["operational"]["stepper"][number]["semaforo"];
-};
-
-export type DashboardGlobalStatusView = {
-  steps: DashboardGlobalStatusItem[];
-  currentPhaseLabel: string | null;
-  currentPhaseDays: number | null;
-  // Status binário da jornada (considera filhos quando existem; pai parado em
-  // agendamento enquanto filho corre não conta como atraso).
-  statusJornada: JornadaStatusValue;
-  statusJornadaMotivo: string;
-};
+export type { DashboardGlobalStatusView };
 
 type Props = {
   rows: DashboardRow[];
@@ -69,16 +60,19 @@ type Props = {
   semaforoClass: (color: DashboardRow["operational"]["stepper"][number]["semaforo"]) => string;
   formatDays: (value: number | null) => string;
   normalizeText: (value: string | null | undefined) => string;
-  globalStatusByRowId?: Record<string, DashboardGlobalStatusView>;
+  // Resolver, e não um mapa pronto: montar o status das 601 jornadas custava ~70 ms
+  // de JS a cada mudança de filtro, para exibir 25 linhas. Aqui pedimos só o que
+  // a página atual (ou a ordenação por prazo) realmente precisa.
+  getGlobalStatus?: GlobalStatusResolver;
 };
 
-export function DashboardTable({
+function DashboardTableComponent({
   rows,
   onOpenRow,
   semaforoClass,
   formatDays,
   normalizeText,
-  globalStatusByRowId = {},
+  getGlobalStatus,
 }: Props) {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -88,17 +82,19 @@ export function DashboardTable({
     setCurrentPage(1);
   }, [rows.length, pageSize, prazoSort]);
 
+  // Ordenar por prazo é o único caso que exige o status de TODAS as linhas; na
+  // ordem padrão resolvemos apenas as 25 da página.
   const sortedRows = useMemo(() => {
     if (prazoSort === "none") return rows;
     const dir = prazoSort === "atrasoFirst" ? 1 : -1;
     return [...rows].sort((a, b) => {
-      const pa = statusPriority(a, globalStatusByRowId[a.id]);
-      const pb = statusPriority(b, globalStatusByRowId[b.id]);
+      const pa = statusPriority(a, getGlobalStatus?.(a));
+      const pb = statusPriority(b, getGlobalStatus?.(b));
       if (pa !== pb) return (pa - pb) * dir;
       // Desempate: lead time maior aparece primeiro dentro do mesmo grupo (mais antigo no topo).
       return b.leadTimeTotalDays - a.leadTimeTotalDays;
     });
-  }, [rows, prazoSort, globalStatusByRowId]);
+  }, [rows, prazoSort, getGlobalStatus]);
 
   const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
@@ -204,7 +200,7 @@ export function DashboardTable({
                 </tr>
               ) : null}
               {pageRows.map((row) => {
-                const globalStatus = globalStatusByRowId[row.id];
+                const globalStatus = getGlobalStatus?.(row);
                 const statusSteps = globalStatus?.steps ?? row.operational.stepper;
                 const currentPhaseLabel = globalStatus?.currentPhaseLabel ?? row.faseAtual;
                 const currentPhaseDays = globalStatus ? globalStatus.currentPhaseDays : row.agingDias;
@@ -361,3 +357,7 @@ export function DashboardTable({
     </Card>
   );
 }
+
+// Memoizado: com os filtros deferidos, o commit urgente de cada tecla mantém as
+// mesmas props aqui, e sem memo o React reconciliaria a tabela inteira de novo.
+export const DashboardTable = memo(DashboardTableComponent);

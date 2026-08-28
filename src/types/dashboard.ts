@@ -281,6 +281,22 @@ export type Nr1FlowTree = {
   demands: Nr1FlowDemand[];
 };
 
+export type DashboardGlobalStatusItem = {
+  key: string;
+  label: string;
+  semaforo: StepColor;
+};
+
+export type DashboardGlobalStatusView = {
+  steps: DashboardGlobalStatusItem[];
+  currentPhaseLabel: string | null;
+  currentPhaseDays: number | null;
+  // Status binário da jornada (considera filhos quando existem; pai parado em
+  // agendamento enquanto filho corre não conta como atraso).
+  statusJornada: "Atrasado" | "Em dia";
+  statusJornadaMotivo: string;
+};
+
 export type TraceNode = {
   id: string;
   parentId?: string;

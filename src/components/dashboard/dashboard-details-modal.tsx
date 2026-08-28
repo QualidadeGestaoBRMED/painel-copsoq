@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import Link from "next/link";
 
-import { ChevronDown, Send, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, EllipsisVertical, Send, TriangleAlert, Users, X } from "lucide-react";
 
+import { QuorumLivePanel } from "@/src/components/dashboard/quorum-live-panel";
 import {
   Accordion,
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
 } from "@/src/components/ui/accordion";
-import { QuorumLivePanel } from "@/src/components/dashboard/quorum-live-panel";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
 import { NR1_SLA_DAYS } from "@/src/core/constants/pipefy.constants";
@@ -37,6 +37,8 @@ type Props = {
   flowTree: Nr1FlowTree | null;
   jornadaStatus?: JornadaStatusSummary | null;
   pesquisaItems?: PesquisaSnapshotItem[];
+  /** Chamado antes de sair para /participantes ou /reenvio: a página salva o que restaurar. */
+  onLeaveToPesquisaRoute?: () => void;
 };
 
 type JornadaStatusSummary = {
@@ -146,31 +148,183 @@ function IdLink({ label, id }: { label: string; id: string }) {
   );
 }
 
+// Mesma gramática do roadmap acima (linha vertical, marcador na linha, dias à
+// direita) num grau menor: as sub-etapas são a continuação daquela fase, e a
+// caixa cinza que elas tinham antes as lia como um bloco de outra natureza. O
+// tamanho menor é o que mantém a hierarquia visível sem trocar a linguagem.
 function CopsoqSteps({ stages }: { stages: Nr1FlowStage[] }) {
   return (
-    <div className="ml-1 mt-1.5 space-y-0.5 rounded-md bg-muted/30 p-2">
-      {stages.map((stage) => (
-        <div
-          key={stage.id}
-          className={cn(
-            "flex items-center gap-2 rounded px-2 py-1 text-xs",
-            stage.status === "current" && "bg-secondary/20",
-          )}
-        >
-          <span className={cn("h-2 w-2 shrink-0 rounded-full border", stageDotClass(stage.status))} />
-          <span className={cn("font-medium", stage.status === "pending" && "text-muted-foreground")}>
-            {stage.label}
-          </span>
-          <span className="ml-auto tabular-nums text-muted-foreground">
-            {stage.days !== null ? `${stage.days} dias` : ""}
-          </span>
-        </div>
+    <ol className="mt-1 space-y-0.5">
+      {stages.map((stage, index) => (
+        <li key={stage.id} className="relative pl-7">
+          {index < stages.length - 1 ? (
+            <span className="absolute -bottom-0.5 left-[7px] top-6 w-px bg-border" />
+          ) : null}
+          <span
+            className={cn(
+              "absolute left-1 top-[9px] h-3 w-3 rounded-full border-2",
+              stageDotClass(stage.status),
+            )}
+          />
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-2 rounded-md px-3 py-1.5 text-xs",
+              stage.status === "current" && "bg-secondary/20",
+            )}
+          >
+            <span className={cn("font-medium", stage.status === "pending" && "text-muted-foreground")}>
+              {stage.label}
+            </span>
+            <span className="ml-auto tabular-nums text-muted-foreground">
+              {stage.days !== null ? `${stage.days} dias` : ""}
+            </span>
+          </div>
+        </li>
       ))}
+    </ol>
+  );
+}
+
+// Reenvio e participantes ficam na mesma aba: as duas rotas são continuação do
+// que o operador está fazendo aqui, e o "Voltar" de lá recompõe este modal a
+// partir do snapshot que o clique grava. Ctrl/cmd+clique ainda abre em nova aba,
+// e nesse caso o snapshot salvo é só descartado no próximo retorno.
+//
+// As duas viviam soltas na linha da fase, competindo em peso visual com o nome
+// dela e com o próprio card do Pipefy. Recolhidas atrás do "...", no fim da
+// linha, a leitura da esquerda para a direita volta a ser fase → dias → ação, e
+// o menu abre alinhado pela direita porque ali a borda do card está a poucos
+// pixels.
+//
+// O ícone é o "..." vertical, e não um lápis ou uma engrenagem: nenhum dos três
+// itens edita nem configura nada — dois navegam e um expande. O "..." é o que
+// promete só o que o menu entrega, "há mais ações aqui".
+function PesquisaAcoesMenu({
+  cardId,
+  expandido,
+  onToggleExpandir,
+  onLeaveToPesquisaRoute,
+}: {
+  cardId: string;
+  expandido: boolean | null;
+  onToggleExpandir: () => void;
+  onLeaveToPesquisaRoute?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    // Escape na captura, e parando a propagação: o modal escuta a mesma tecla no
+    // window, e sem isso fechar o menu fecharia a tela inteira atrás dele.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [open]);
+
+  const itemClass =
+    "flex items-center gap-2 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:outline-none";
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Ações da pesquisa"
+        title="Ações da pesquisa"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((current) => !current);
+        }}
+        className={cn(
+          "inline-flex h-7 w-7 items-center justify-center rounded-md border border-primary text-primary transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+          open && "bg-primary/10",
+        )}
+      >
+        <EllipsisVertical className="h-3.5 w-3.5" />
+      </button>
+      {open ? (
+        <div
+          role="menu"
+          className="absolute right-0 top-full z-20 mt-1 w-[188px] overflow-hidden rounded-md border border-border bg-popover py-1 shadow-[0px_8px_20px_rgba(25,59,79,0.15)]"
+        >
+          {/* Expandir também mora aqui, separado por uma linha: quem procura o
+              que fazer com a pesquisa acha tudo num lugar. Fica em cima e à parte
+              porque é a única ação que não sai da tela — as duas de baixo levam
+              para outra rota. */}
+          {expandido === null ? null : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpen(false);
+                  onToggleExpandir();
+                }}
+                className={cn(itemClass, "w-full text-left")}
+              >
+                <ChevronDown
+                  className={cn("h-3.5 w-3.5 text-primary transition-transform", expandido && "rotate-180")}
+                />
+                {expandido ? "Recolher etapas" : "Abrir etapas"}
+              </button>
+              <span className="my-1 block h-px bg-border" />
+            </>
+          )}
+          <Link
+            role="menuitem"
+            href={`/reenvio?cardId=${cardId}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              onLeaveToPesquisaRoute?.();
+            }}
+            className={itemClass}
+          >
+            <Send className="h-3.5 w-3.5 text-primary" />
+            Reenvio em lote
+          </Link>
+          <Link
+            role="menuitem"
+            href={`/participantes?cardId=${cardId}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              onLeaveToPesquisaRoute?.();
+            }}
+            className={itemClass}
+          >
+            <Users className="h-3.5 w-3.5 text-primary" />
+            Participantes
+          </Link>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: boolean }) {
+function StageTimeline({
+  demand,
+  blocked,
+  onLeaveToPesquisaRoute,
+}: {
+  demand: Nr1FlowDemand;
+  blocked: boolean;
+  onLeaveToPesquisaRoute?: () => void;
+}) {
   const copsoqCardId = demand.copsoqCardIds[0] ?? null;
   const copsoqActive = demand.copsoqStages.some((stage) => stage.status === "current");
   // Sub-etapas do COPSOQ só abrem sozinhas quando ainda importam (bloqueio ou
@@ -200,37 +354,47 @@ function StageTimeline({ demand, blocked }: { demand: Nr1FlowDemand; blocked: bo
                 stage.status === "current" && "bg-secondary/20",
               )}
             >
-              <span className={cn("text-sm font-medium", stage.status === "pending" && "text-muted-foreground")}>
-                {stage.label}
-              </span>
-              {isPesquisa && copsoqCardId ? <IdLink label="Pesquisa" id={copsoqCardId} /> : null}
-              {stageBlocked ? <span className="text-xs font-medium text-destructive">bloqueado</span> : null}
-              {isPesquisa && copsoqCardId ? (
-                <Link
-                  href={`/reenvio?cardId=${copsoqCardId}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  title="Abrir reenvio desta pesquisa"
-                  className="inline-flex items-center gap-1 rounded-md border border-primary px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/5 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                >
-                  <Send className="h-3 w-3" />
-                  Reenviar
-                </Link>
-              ) : null}
-              <span className="ml-auto text-xs tabular-nums text-muted-foreground">
-                {stage.days !== null ? `${stage.days} dias` : ""}
-              </span>
+              {/* Quem abre as sub-etapas é o nome da fase, com a seta ao lado como
+                  sinal de que há algo embaixo — o rótulo "COPSOQ" que fazia isso
+                  antes ficava no canto oposto da linha, nomeando de novo o que a
+                  fase já nomeia, e não dizia que era ele o que expandia. Fase sem
+                  sub-etapa continua texto, não botão: não há o que abrir. */}
               {hasCopsoq ? (
                 <button
                   type="button"
                   aria-expanded={copsoqOpen}
+                  title={copsoqOpen ? "Recolher as etapas da pesquisa" : "Abrir as etapas da pesquisa"}
                   onClick={() => setCopsoqOpen((open) => !open)}
-                  className="inline-flex items-center gap-1 rounded-md text-xs font-medium text-primary transition-color  s hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-md text-sm font-medium transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+                    stage.status === "pending" && "text-muted-foreground",
+                  )}
                 >
-                  COPSOQ
-                  <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", copsoqOpen && "rotate-180")} />
+                  {stage.label}
+                  <ChevronDown
+                    className={cn(
+                      "h-3.5 w-3.5 text-muted-foreground transition-transform",
+                      copsoqOpen && "rotate-180",
+                    )}
+                  />
                 </button>
+              ) : (
+                <span className={cn("text-sm font-medium", stage.status === "pending" && "text-muted-foreground")}>
+                  {stage.label}
+                </span>
+              )}
+              {isPesquisa && copsoqCardId ? <IdLink label="Pesquisa" id={copsoqCardId} /> : null}
+              {stageBlocked ? <span className="text-xs font-medium text-destructive">bloqueado</span> : null}
+              <span className="ml-auto text-xs tabular-nums text-muted-foreground">
+                {stage.days !== null ? `${stage.days} dias` : ""}
+              </span>
+              {isPesquisa && copsoqCardId ? (
+                <PesquisaAcoesMenu
+                  cardId={copsoqCardId}
+                  expandido={hasCopsoq ? copsoqOpen : null}
+                  onToggleExpandir={() => setCopsoqOpen((open) => !open)}
+                  onLeaveToPesquisaRoute={onLeaveToPesquisaRoute}
+                />
               ) : null}
             </div>
             {hasCopsoq && copsoqOpen ? <CopsoqSteps stages={demand.copsoqStages} /> : null}
@@ -253,6 +417,7 @@ export function DashboardDetailsModal({
   flowTree,
   jornadaStatus,
   pesquisaItems = [],
+  onLeaveToPesquisaRoute,
 }: Props) {
   const quorum = selected ? quorumProgress(selected) : { value: 0, label: "-" };
   const quorumDataByCopsoqId = useMemo(() => {
@@ -400,7 +565,11 @@ export function DashboardDetailsModal({
                               </div>
                             </div>
                           ) : null}
-                          <StageTimeline demand={demand} blocked={blocked} />
+                          <StageTimeline
+                            demand={demand}
+                            blocked={blocked}
+                            onLeaveToPesquisaRoute={onLeaveToPesquisaRoute}
+                          />
                           {quorumCardId ? (
                             <QuorumLivePanel cardId={quorumCardId} initialData={demandQuorumEntry?.data ?? null} />
                           ) : null}

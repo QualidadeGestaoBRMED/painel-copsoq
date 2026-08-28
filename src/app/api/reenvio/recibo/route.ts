@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { slugify } from "@/src/core/utils/normalize";
 import { withAuthenticatedRoute } from "@/src/lib/api-route";
-import { canAccessReenvio } from "@/src/lib/reenvio-access";
+import { isNr1Operator } from "@/src/lib/nr1-access";
 import { gerarReciboPdf, type ReciboData } from "@/src/lib/reenvio-recibo";
 
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ type ReciboBody = Partial<ReciboData>;
 // reenvio (não relê nada do Pipefy/API externa) — é só a materialização em
 // documento do que já foi mostrado e registrado na auditoria.
 export const POST = withAuthenticatedRoute(async (req, { email }) => {
-  if (!canAccessReenvio(email)) {
+  if (!isNr1Operator(email)) {
     return NextResponse.json({ error: "Sem permissão para o reenvio." }, { status: 403 });
   }
 

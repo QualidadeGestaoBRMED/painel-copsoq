@@ -7,7 +7,7 @@ import { ShieldAlert } from "lucide-react";
 import { auth } from "@/auth";
 import ReenvioPageClient from "@/src/app/reenvio-page-client";
 import { Button } from "@/src/components/ui/button";
-import { canAccessReenvio } from "@/src/lib/reenvio-access";
+import { isNr1Operator } from "@/src/lib/nr1-access";
 
 export const metadata: Metadata = {
   title: "Reenvio de pesquisa | Painel NR-01",
@@ -21,7 +21,7 @@ export default async function ReenvioPage({ searchParams }: PageProps) {
   // O proxy já exige sessão; aqui aplicamos o segundo nível (allowlist).
   // A API revalida de novo — este gate é UX, não a única barreira.
   const session = await auth();
-  if (!canAccessReenvio(session?.user?.email)) {
+  if (!isNr1Operator(session?.user?.email)) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-lg border border-border bg-card p-8 text-center shadow-sm">

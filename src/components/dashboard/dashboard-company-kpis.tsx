@@ -1,5 +1,8 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
+
+import { Button } from "@/src/components/ui/button";
 import { KpiInfoTooltip } from "@/src/components/dashboard/kpi-info-tooltip";
 import { MetricCard } from "@/src/components/dashboard/metric-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/src/components/ui/card";
@@ -126,7 +129,28 @@ function PrazoSlaInfo() {
   );
 }
 
+const PAGE_SIZE_OPTIONS = [25, 50, 100, 250];
+
 export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
+  // Paginada porque o recorte cheio traz ~730 linhas × 9 colunas para dentro de uma
+  // caixa de 440 px que mostra uma dúzia. Montar tudo custava dezenas de ms de
+  // reconciliação e layout em cada mudança de filtro, sem nada em troca na tela.
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
+
+  const totalRows = metrics.companyKpis.length;
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (safeCurrentPage - 1) * pageSize;
+  const pageRows = useMemo(
+    () => metrics.companyKpis.slice(pageStartIndex, pageStartIndex + pageSize),
+    [metrics.companyKpis, pageStartIndex, pageSize],
+  );
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [totalRows, pageSize]);
+
   return (
     <div
       className={cn(
@@ -255,7 +279,7 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {metrics.companyKpis.map((item) => (
+                {pageRows.map((item) => (
                   <tr key={item.id} className="border-b">
                     <td className="px-2 py-2 font-medium">
                       <a
@@ -316,6 +340,51 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              Mostrando {totalRows === 0 ? 0 : pageStartIndex + 1}-{Math.min(pageStartIndex + pageRows.length, totalRows)} de{" "}
+              {totalRows}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2">
+                Linhas
+                <select
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm text-foreground"
+                  value={pageSize}
+                  onChange={(event) => setPageSize(Number(event.target.value))}
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span>
+                Página {safeCurrentPage} de {totalPages}
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  disabled={safeCurrentPage <= 1}
+                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                >
+                  Anterior
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  disabled={safeCurrentPage >= totalPages}
+                  onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                >
+                  Próxima
+                </Button>
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>

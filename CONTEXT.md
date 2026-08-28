@@ -77,7 +77,7 @@ Outras pastas relevantes:
    - monta cada `DashboardRow` ([`pipefy-row.service`](src/core/services/pipefy-row.service.ts));
    - calcula métricas/KPIs e snapshot de pesquisas COPSOQ.
 4. O snapshot resultante (rows + totals + pesquisaSnapshot + syncState para sync incremental) é gravado no Postgres.
-5. O cliente do dashboard lê via `GET /api/dashboard-cache` (hook [`use-dashboard-cache`](src/core/hooks/use-dashboard-cache.ts)) e renderiza em [dashboard-page-client.tsx](src/app/dashboard-page-client.tsx).
+5. O cliente do dashboard lê via `GET /api/dashboard-cache` (hook [`use-dashboard-cache`](src/core/hooks/use-dashboard-cache.ts)) e renderiza em [dashboard-page-client.tsx](src/app/dashboard-page-client.tsx). O snapshot é grande (~5 MB de JSON), então: navegar para outra rota do painel e voltar reusa a fotografia guardada em memória no módulo, conferindo antes só o carimbo via `GET /api/dashboard-cache?meta=1`; e `ensureSchema` é memoizado por processo, em vez de repetir sete DDLs a cada leitura.
 6. O usuário pode abrir o **chat** (`/api/chat-dashboard`), que classifica a pergunta (router fast/deep), chama tools sobre o snapshot compactado e responde via OpenAI.
 
 ### Sync incremental
@@ -147,4 +147,5 @@ Scripts ad hoc em [scripts/](scripts/) (Node puro) — ver cada arquivo para uso
 - [docs/regras-de-negocio.md](docs/regras-de-negocio.md) — regras de negócio detalhadas do NR-01.
 - [docs/brh-qg-po-008-fluxo-pipefy.md](docs/brh-qg-po-008-fluxo-pipefy.md) — fluxo Pipefy oficial.
 - [docs/kpis-calculo-e-campos.md](docs/kpis-calculo-e-campos.md) — definição e fórmula dos KPIs.
+- [docs/participantes-crud.md](docs/participantes-crud.md) — CRUD de participantes da pesquisa COPSOQ (contrato STC-242).
 - [README.md](README.md) — passos rápidos para rodar e configurar o cron.

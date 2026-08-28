@@ -56,8 +56,9 @@ export const GET = withAuthenticatedRoute(async (req, { email }) => {
     return NextResponse.json(data);
   } catch (error) {
     if (error instanceof QuorumRemoteError) {
-      // 401/500 da API externa são falha de configuração nossa; 404/422/429 já
-      // vêm com mensagem apresentável (ex.: "execute o webhook antes").
+      // 401/500 da API externa são falha de configuração nossa. Os demais status
+      // já chegam aqui com mensagem apresentável: o repositório traduz o `detail`
+      // técnico da API externa antes de lançar.
       const status = error.status === 401 || error.status === 500 ? 502 : error.status;
       return NextResponse.json({ error: error.message }, { status });
     }

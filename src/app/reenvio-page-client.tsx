@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import { ArrowLeft, ChevronDown, CircleCheck, Download, Search, Send, TriangleAlert } from "lucide-react";
 
@@ -13,6 +14,7 @@ import { Label } from "@/src/components/ui/label";
 import { fetchCardDetails } from "@/src/core/repositories/pipefy.repository";
 import { slugify } from "@/src/core/utils/normalize";
 import { pipefyCardUrl } from "@/src/core/utils/pipefy";
+import { hasDashboardReturnState } from "@/src/lib/dashboard-return-state";
 import { cn } from "@/src/lib/utils";
 import type { CardDetails } from "@/src/types/dashboard";
 
@@ -102,6 +104,12 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
 }
 
 export default function ReenvioPageClient({ initialCardId }: { initialCardId?: string }) {
+  const router = useRouter();
+  // Igual a /participantes: quem chegou pelo modal deixou um snapshot do painel
+  // para trás, então o voltar é history.back() e devolve a tela como estava.
+  // Chegou por URL direta/favorito, não há o que restaurar e o voltar é um link
+  // normal. Só depois de montar, para não divergir do SSR.
+  const [podeVoltarNoHistorico, setPodeVoltarNoHistorico] = useState(false);
   const [phase, setPhase] = useState<Phase>("input");
   const [cardId, setCardId] = useState(initialCardId ?? "");
   const [card, setCard] = useState<CardDetails | null>(null);
@@ -186,6 +194,10 @@ export default function ReenvioPageClient({ initialCardId }: { initialCardId?: s
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    setPodeVoltarNoHistorico(hasDashboardReturnState());
+  }, []);
 
   // Chegando com o card id na URL (atalho do modal de detalhes), pula
   // direto para a busca em vez de esperar o usuário clicar de novo.
@@ -288,15 +300,22 @@ export default function ReenvioPageClient({ initialCardId }: { initialCardId?: s
           <header className="rounded-lg border border-border bg-card p-4 shadow-sm sm:px-6">
             <div className="flex items-center justify-between gap-4">
               <div className="flex min-w-0 items-center gap-4">
-                <img src="/marca-principal-cor-small.png" alt="BR MED Saúde Corporativa" className="h-9 w-auto" />
+                <img src="/marca-principal-cor-small.png" alt="BR MED Saúde Corporativa" width={220} height={50} className="h-9 w-auto" />
                 <p className=" ml-3 truncate text-lg font-semibold text-foreground">Reenvio de pesquisa</p>
               </div>
-              <Button variant="ghost" size="sm" asChild className="shrink-0">
-                <Link href="/dashboard">
+              {podeVoltarNoHistorico ? (
+                <Button variant="ghost" size="sm" className="shrink-0" onClick={() => router.back()}>
                   <ArrowLeft className="h-4 w-4" />
                   Voltar
-                </Link>
-              </Button>
+                </Button>
+              ) : (
+                <Button variant="ghost" size="sm" asChild className="shrink-0">
+                  <Link href="/dashboard">
+                    <ArrowLeft className="h-4 w-4" />
+                    Voltar
+                  </Link>
+                </Button>
+              )}
             </div>
           </header>
 
