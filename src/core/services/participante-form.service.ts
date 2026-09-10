@@ -69,7 +69,9 @@ export function formValuesFromParticipante(participante: Participante): Particip
   return {
     name: participante.name ?? "",
     email: participante.email ?? "",
-    phone: formatTelefone(participante.phone),
+    // E.164 cru: quem masca e mostra a bandeira do país agora é o PhoneInput da
+    // tela, a partir deste mesmo valor.
+    phone: participante.phone ?? "",
     document: formatDocumento(participante.document),
     ghe: participante.ghe === null || participante.ghe === undefined ? "" : String(participante.ghe),
     sector: participante.sector ?? "",
@@ -77,8 +79,10 @@ export function formValuesFromParticipante(participante: Participante): Particip
   };
 }
 
-// Ajuda o operador em vez de deixar a API devolver 422: aceita telefone
-// digitado do jeito brasileiro ("(11) 99999-9999") e devolve E.164. Se não der
+// Rede de segurança antes da API, não a fonte da máscara: o PhoneInput da tela
+// já manda E.164 limpo, mas esta função também revalida o corpo do POST/PATCH
+// no BFF (`route.ts`), que pode vir de qualquer cliente. Aceita telefone
+// digitado do jeito brasileiro ("(11) 99999-9999") e devolve E.164; se não der
 // para reconhecer com segurança, devolve o que foi digitado — a validação
 // abaixo aponta o erro em vez de mandar um palpite para a API.
 export function normalizePhone(value: string): string {
@@ -86,9 +90,9 @@ export function normalizePhone(value: string): string {
   if (!raw) return "";
   const compact = raw.replace(/[\s()\-.]/g, "");
   if (compact.startsWith("+")) {
-    // A máscara da tela já nasce com "+55", então um número pela metade
-    // ("+55 (11) 999") chegaria aqui parecendo E.164 válido e passaria direto
-    // para a API. Número brasileiro só vale com DDD + 8 ou 9 dígitos.
+    // Um número brasileiro pela metade ("+55 (11) 999") chegaria aqui
+    // parecendo E.164 válido e passaria direto para a API. Número brasileiro
+    // só vale com DDD + 8 ou 9 dígitos.
     const brasileiro = compact.match(/^\+55(\d+)$/);
     if (brasileiro && brasileiro[1].length !== 10 && brasileiro[1].length !== 11) return raw;
     return compact;
@@ -98,37 +102,6 @@ export function normalizePhone(value: string): string {
   if (digits.length === 10 || digits.length === 11) return `+55${digits}`;
   if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) return `+${digits}`;
   return raw;
-}
-
-// Máscara de exibição do telefone: "+55 (11) 99999-9999". É **só UI** — o que
-// sai para a API é o E.164 de `normalizePhone`, que ignora a pontuação.
-//
-// DDI explícito diferente de 55 passa intocado: a máscara brasileira não serve
-// e o operador precisa poder colar um E.164 estrangeiro.
-export function formatTelefone(value: string | null | undefined): string {
-  const raw = String(value ?? "");
-  if (!raw.trim()) return "";
-  if (/^\s*\+(?!55)/.test(raw)) return raw.trim();
-
-  const digits = raw.replace(/\D/g, "");
-  // Só descarta o "55" da frente quando ele é claramente DDI: valor com "+"
-  // (a própria máscara) ou mais dígitos do que um número local cabe. Assim
-  // "55999998888" continua sendo DDD 55, não DDI + número torto.
-  const semDdi = raw.trim().startsWith("+") || digits.length > 11 ? digits.replace(/^55/, "") : digits;
-  const local = semDdi.slice(0, 11);
-  // Sem dígito nenhum devolve o que veio, senão o operador não consegue apagar
-  // o "+55 (" que a máscara acabou de escrever.
-  if (!local) return raw;
-  if (local.length <= 2) return `+55 (${local}`;
-
-  const ddd = local.slice(0, 2);
-  const numero = local.slice(2);
-  // Celular tem 9 dígitos e começa com 9; fixo tem 8. Decidir o corte pelo
-  // primeiro dígito evita o traço pular de lugar no meio da digitação.
-  const corte = numero.startsWith("9") ? 5 : 4;
-  return numero.length <= corte
-    ? `+55 (${ddd}) ${numero}`
-    : `+55 (${ddd}) ${numero.slice(0, corte)}-${numero.slice(corte)}`;
 }
 
 // `document` vai como a pessoa digitou (o contrato pede explicitamente para não

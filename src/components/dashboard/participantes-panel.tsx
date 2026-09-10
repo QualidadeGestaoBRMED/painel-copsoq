@@ -20,6 +20,11 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { getExampleNumber } from "libphonenumber-js/min";
+import examplesTelefone from "libphonenumber-js/examples.mobile.json";
+import PhoneInput, { type Country } from "react-phone-number-input";
+import ptBR from "react-phone-number-input/locale/pt-BR.json";
+import "react-phone-number-input/style.css";
 
 import { HistoricoParticipante } from "@/src/components/dashboard/participante-historico";
 import { Alert, AlertDescription, AlertTitle } from "@/src/components/ui/alert";
@@ -38,7 +43,6 @@ import {
   envioConhecido,
   filterParticipantes,
   formatDocumento,
-  formatTelefone,
   formValuesFromParticipante,
   motivoBloqueioEdicao,
   notificacoesDe,
@@ -87,6 +91,13 @@ const FILTROS: Array<{ value: ParticipanteFiltro; label: string }> = [
 ];
 
 const FILTRO_PADRAO: ParticipanteFiltro = "pendentes";
+
+// Exemplo de número nacional do próprio país — com DDD/área quando o país tiver
+// um, pela mesma metadata que já formata e limita o campo. Um placeholder fixo
+// em formato brasileiro não fazia sentido para quem seleciona outro país.
+function placeholderTelefone(country: Country | undefined): string | undefined {
+  return getExampleNumber(country ?? "BR", examplesTelefone)?.formatNational();
+}
 
 // Subfiltro de "Não Respondeu": quem já recebeu convite é cobrança de resposta;
 // quem não recebeu ainda é disparo. Só aparece sob "Não Respondeu" — nos outros
@@ -407,6 +418,9 @@ function ParticipanteForm({
   // usa em "email"/"whatsapp" — QR Code não tem notificação e nunca casa.
   const pendenciaPorCanal = new Map(causasEnvio.map((causa) => [causa.canal, causa]));
   const [values, setValues] = useState<ParticipanteFormValues>(EMPTY_PARTICIPANTE_FORM);
+  // Só para o placeholder do celular acompanhar o país escolhido — o PhoneInput
+  // já deriva o país a partir do E.164 salvo, inclusive ao abrir uma edição.
+  const [phoneCountry, setPhoneCountry] = useState<Country | undefined>("BR");
   // Dados reais vindos do GET unitário — base do diff do PATCH.
   const [original, setOriginal] = useState<Participante | null>(null);
   const [loading, setLoading] = useState(mode.kind !== "create");
@@ -634,15 +648,32 @@ function ParticipanteForm({
 
             <div>
               <Label htmlFor="participante-phone" {...rotuloProps}>Celular</Label>
-              <Input
+              {/* O DDI não é mais digitado: o operador escolhe o país (bandeira +
+                  busca no seletor) e só digita o número local — a lib monta o
+                  E.164 completo sozinha, para qualquer país, não só Brasil. */}
+              <PhoneInput
                 id="participante-phone"
-                inputMode="tel"
-                {...campoProps}
-                value={values.phone}
-                // Máscara ao vivo: o estado guarda o valor com pontuação e o
-                // E.164 é derivado só na hora de montar o payload.
-                onChange={(event) => set("phone", formatTelefone(event.target.value))}
-                placeholder="+55 (11) 99999-9999"
+                defaultCountry="BR"
+                labels={ptBR}
+                value={values.phone || undefined}
+                onChange={(value) => set("phone", value ?? "")}
+                onCountryChange={setPhoneCountry}
+                readOnly={viewing}
+                // Trava a digitação no tamanho máximo válido do país selecionado
+                // (metadata do libphonenumber-js) em vez de deixar o operador
+                // digitar dígitos a mais que a API vai recusar depois.
+                limitMaxLength
+                inputComponent={Input}
+                numberInputProps={{
+                  className:
+                    "h-full flex-1 rounded-none border-0 bg-transparent px-0 py-0 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
+                }}
+                className={cn(
+                  "copsoq-phone-input mt-1 flex h-9 items-center rounded-md border border-input bg-background px-3 text-sm text-foreground",
+                  "focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
+                  viewing && "border-input/60 bg-muted/40 text-muted-foreground",
+                )}
+                placeholder={placeholderTelefone(phoneCountry)}
               />
               <FieldError errors={fieldErrors} field="phone" />
               <AvisoCampoEsvaziado {...avisos} field="phone" />
