@@ -49,28 +49,18 @@ export type AlteracaoCampo = {
   removido?: boolean;
 };
 
-export type HistoricoEventoParticipanteView = {
-  // Chave estável para a lista. Dois eventos podem ter o mesmo instante (um
-  // disparo que saiu por e-mail e WhatsApp), então o canal e o índice entram.
-  id: string;
-  tipo: HistoricoTipo;
-  titulo: string;
-  // Quem pediu, já em nome legível — e "automático" quando não houve pessoa
-  // atrás. A linha mostra só isto, sem prefixo: `actor_id` é declarado por quem
-  // chama a API e não é identidade provada, então a tela não faz dele afirmação
-  // de autoria; é atribuição de log, como em qualquer linha do tempo.
-  autor: string;
-  // O canal cru e normalizado (`email`), null quando o evento não é de
-  // notificação. Cru porque quem desenha é a etiqueta, e ela é a MESMA do
-  // formulário de participante — escolhida por id, não por texto: amarrar a
-  // etiqueta ao rótulo faria trocar "e-mail" por "E-mail" apagar o envelope sem
-  // ninguém perceber.
-  canalId: string | null;
+// O resultado de UM canal dentro de um disparo. `situacao`/`causa`/`falhou`
+// são por transporte — o e-mail pode ter chegado enquanto o WhatsApp falhou no
+// mesmo disparo — então vivem aqui, não na linha inteira.
+export type HistoricoCanalResultado = {
+  // O canal cru e normalizado (`email`). Cru porque quem desenha é a etiqueta,
+  // e ela é a MESMA do formulário de participante — escolhida por id, não por
+  // texto: amarrar a etiqueta ao rótulo faria trocar "e-mail" por "E-mail"
+  // apagar o envelope sem ninguém perceber.
+  canalId: string;
   // "escolhido no disparo", quando o operador restringiu o envio a um canal.
   // Null = foi para todos os habilitados, que é o padrão.
   restricaoDeCanal: string | null;
-  quando: string;
-  quandoISO: string;
   // Situação da mensagem/execução, em palavras ("enviado", "entregue",
   // "concluído"). Fica **null quando há `causa`**: "falha permanente" ao lado de
   // "o endereço não existe" é a mesma notícia duas vezes, e a segunda em jargão.
@@ -79,9 +69,36 @@ export type HistoricoEventoParticipanteView = {
   situacao: string | null;
   falhou: boolean;
   // Por que não chegou, em português e com a conduta junto — as mesmas frases do
-  // formulário. Null quando o evento não falhou ou quando a API não classificou
+  // formulário. Null quando o canal não falhou ou quando a API não classificou
   // a falha.
   causa: string | null;
+};
+
+export type HistoricoEventoParticipanteView = {
+  // Chave estável para a lista.
+  id: string;
+  tipo: HistoricoTipo;
+  titulo: string;
+  // Quem pediu, já em nome legível — e "automático" quando não houve pessoa
+  // atrás. A linha mostra só isto, sem prefixo: `actor_id` é declarado por quem
+  // chama a API e não é identidade provada, então a tela não faz dele afirmação
+  // de autoria; é atribuição de log, como em qualquer linha do tempo.
+  autor: string;
+  // Um item por canal que saiu neste disparo — vazio quando o evento não é
+  // notificação. A API entrega um evento POR CANAL para o mesmo disparo (o
+  // contrato tipa `channel` como escalar, não array): um reenvio em lote por
+  // WhatsApp e e-mail chega como dois eventos cru com o mesmo instante e o
+  // mesmo `type`. `descreverHistoricoParticipante` funde esses eventos numa
+  // linha só antes de chegar aqui — sem isso a tela mostrava duas atividades
+  // idênticas ("Pesquisa reenviada em lote", "2 elegíveis" duas vezes),
+  // diferindo só no canal escondido atrás do "mostrar", e lia como duplicata
+  // o que é o mesmo disparo contado por dois transportes.
+  canais: HistoricoCanalResultado[];
+  quando: string;
+  quandoISO: string;
+  // Verdadeiro quando ALGUM canal do disparo falhou — o marcador e o título
+  // pintam a linha inteira, não só o canal que falhou.
+  falhou: boolean;
   // O que foi preenchido (criação) ou alterado (edição), na ordem do formulário.
   // Fica atrás do "mostrar" da linha: é detalhe de quem parou naquele evento, e
   // aberto de saída ele afogaria a linha do tempo — uma criação sozinha traz
@@ -665,18 +682,13 @@ function formatarData(iso: string): string | null {
   return `${dia} ${hora}`;
 }
 
-export function descreverEventoParticipante(
-  evento: ParticipanteHistoricoEvento,
-  indice = 0,
-): HistoricoEventoParticipanteView | null {
-  // Sem data não há linha do tempo: o evento não tem onde ser colocado, e uma
-  // linha com "Invalid Date" é pior que uma linha a menos.
-  const quando = formatarData(evento.at);
-  if (!quando) return null;
-
-  const tipo = classificarEvento(evento);
-  const { autor } = autorDoEvento(evento.actor_id);
-  const canalId = String(evento.channel ?? "").trim().toLowerCase() || null;
+// O resultado de um canal, a partir do evento cru que o descreve. `null`
+// quando o evento não é `kind: "notification"` — os demais kinds (cadastro,
+// avaliação, reprocessamento) nunca têm canal nem status, por contrato
+// (`channel`, `status` e os campos de falha só existem em `notification`).
+function canalResultadoDoEvento(evento: ParticipanteHistoricoEvento): HistoricoCanalResultado | null {
+  if (evento.kind !== "notification") return null;
+  const canalId = String(evento.channel ?? "").trim().toLowerCase();
   const status = String(evento.status ?? "").trim().toUpperCase();
 
   const falhou = SITUACAO_FALHA.has(status);
@@ -686,20 +698,48 @@ export function descreverEventoParticipante(
   const situacaoBase = situacaoDoEvento(evento.status);
 
   return {
-    id: `${evento.at}-${evento.kind}-${evento.type}-${evento.channel ?? ""}-${indice}`,
-    tipo,
-    titulo: tituloDoEvento(evento, tipo),
-    autor,
     canalId,
     restricaoDeCanal: restricaoDeCanal(evento),
-    quando,
-    quandoISO: evento.at,
     // Falha sem causa classificada é caso previsto no contrato (o provedor não
     // deixou motivo legível), e o texto diz isso — em vez de deixar o operador
     // procurando um "por quê" que não existe do outro lado.
     situacao: causa ? null : falhou && situacaoBase ? `${situacaoBase}, sem motivo informado` : situacaoBase,
     falhou,
     causa,
+  };
+}
+
+// Descreve UM disparo — um ou mais eventos cru que compartilham instante e
+// `type` (ver `agruparPorDisparo`). Campos que não variam por canal (título,
+// autor, alterações, detalhes) saem do primeiro evento do grupo; os que variam
+// (situação, causa, canal) viram um item de `canais` por evento do grupo.
+function descreverGrupoDeEventos(
+  grupo: ParticipanteHistoricoEvento[],
+  indice: number,
+): HistoricoEventoParticipanteView | null {
+  const [primeiro] = grupo;
+  // Sem data não há linha do tempo: o evento não tem onde ser colocado, e uma
+  // linha com "Invalid Date" é pior que uma linha a menos.
+  const quando = formatarData(primeiro.at);
+  if (!quando) return null;
+
+  const tipo = classificarEvento(primeiro);
+  const { autor } = autorDoEvento(primeiro.actor_id);
+  const canais = grupo
+    .map((evento) => canalResultadoDoEvento(evento))
+    .filter((canal): canal is HistoricoCanalResultado => canal !== null);
+
+  return {
+    id: `${primeiro.at}-${primeiro.kind}-${primeiro.type}-${indice}`,
+    tipo,
+    titulo: tituloDoEvento(primeiro, tipo),
+    autor,
+    canais,
+    quando,
+    quandoISO: primeiro.at,
+    // Verdadeiro quando ALGUM canal do disparo falhou — um WhatsApp entregue e
+    // um e-mail que falhou no mesmo disparo ainda precisam pintar a linha.
+    falhou: canais.some((canal) => canal.falhou),
     // `email`, `telefone_e164` e `documento` nunca vêm em `values` (a API não
     // repete contato nem documento), e o que fazer com eles depende do evento:
     //
@@ -708,15 +748,54 @@ export function descreverEventoParticipante(
     //    detalhe vazio.
     //  · **Criação** — saem. Todo cadastro nasce com os campos preenchidos, e
     //    "E-mail: preenchido" diz o óbvio; o que informa ali são os valores.
-    alteracoes: alteracoesDoPayload(evento.payload).filter(
+    alteracoes: alteracoesDoPayload(primeiro.payload).filter(
       (alteracao) => tipo !== "criacao" || alteracao.de !== null || alteracao.para !== null,
     ),
-    detalhes: detalhesDoPayload(evento, tipo),
+    detalhes: detalhesDoPayload(primeiro, tipo),
     // `scope: assessment` não vira marca na linha. O evento da campanha inteira
     // continua aparecendo — é o que explica um disparo que esta pessoa não
     // pediu —, mas o próprio título já diz do que se trata ("Pesquisa criada",
     // "Avaliação reprocessada"), e uma etiqueta ao lado repetia isso.
   };
+}
+
+// Descreve um evento isolado — usado quando não há grupo para montar (testes,
+// ou qualquer chamador que já tenha o evento avulso em mãos).
+export function descreverEventoParticipante(
+  evento: ParticipanteHistoricoEvento,
+  indice = 0,
+): HistoricoEventoParticipanteView | null {
+  return descreverGrupoDeEventos([evento], indice);
+}
+
+// Chave de "mesmo disparo": mesmo `kind`, mesmo `type`, mesmo instante. É o
+// que identifica duas linhas cruas como o MESMO reenvio contado por dois
+// transportes, não duas ações distintas — a API entrega um evento de
+// notificação POR CANAL (contrato: `channel` é escalar, não array), então um
+// reenvio em lote com WhatsApp e e-mail habilitados chega como dois eventos
+// com este trio idêntico, diferindo só em `channel`/`status`.
+function chaveDoDisparo(evento: ParticipanteHistoricoEvento): string {
+  return `${evento.kind} ${evento.type} ${evento.at}`;
+}
+
+// Agrupa os eventos cru que descrevem o MESMO disparo em listas próprias, na
+// ordem em que o primeiro de cada grupo apareceu. Só `kind: "notification"`
+// agrupa — é o único kind em que `channel` existe para diferenciar linhas que,
+// de resto, descreveriam a mesma ação; os demais (cadastro, avaliação) seguem
+// um evento por grupo, sem risco de colisão de chave entre eventos não
+// relacionados.
+function agruparPorDisparo(eventos: ParticipanteHistoricoEvento[]): ParticipanteHistoricoEvento[][] {
+  const grupos = new Map<string, ParticipanteHistoricoEvento[]>();
+  const ordem: string[] = [];
+  eventos.forEach((evento, indiceOriginal) => {
+    const chave = evento.kind === "notification" ? chaveDoDisparo(evento) : `_avulso_${indiceOriginal}`;
+    if (!grupos.has(chave)) {
+      grupos.set(chave, []);
+      ordem.push(chave);
+    }
+    grupos.get(chave)!.push(evento);
+  });
+  return ordem.map((chave) => grupos.get(chave)!);
 }
 
 // A lista vem da API em ordem cronológica (mais antigo primeiro) e a tela lê do
@@ -725,14 +804,17 @@ export function descreverEventoParticipante(
 export function descreverHistoricoParticipante(
   eventos: ParticipanteHistoricoEvento[],
 ): HistoricoEventoParticipanteView[] {
-  return eventos
-    // Reprocessamento (`kind: "processing"`) é da AVALIAÇÃO inteira — quórum,
-    // respostas, arquivos —, nada ali é sobre esta pessoa. Fora daqui, não do
-    // classificador: `descreverEventoParticipante` continua descrevendo o
-    // evento certinho ("Avaliação reprocessada"), para quando existir uma
-    // linha do tempo da avaliação como um todo que precise dele.
-    .filter((evento) => evento.kind !== "processing")
-    .map((evento, indice) => ({ view: descreverEventoParticipante(evento, indice), indice }))
+  return agruparPorDisparo(
+    eventos.filter(
+      // Reprocessamento (`kind: "processing"`) é da AVALIAÇÃO inteira — quórum,
+      // respostas, arquivos —, nada ali é sobre esta pessoa. Fora daqui, não do
+      // classificador: `descreverGrupoDeEventos` continua descrevendo o evento
+      // certinho ("Avaliação reprocessada"), para quando existir uma linha do
+      // tempo da avaliação como um todo que precise dele.
+      (evento) => evento.kind !== "processing",
+    ),
+  )
+    .map((grupo, indice) => ({ view: descreverGrupoDeEventos(grupo, indice), indice }))
     .filter((item): item is { view: HistoricoEventoParticipanteView; indice: number } => item.view !== null)
     // Empate de instante desempata pelo índice AO CONTRÁRIO: como a API entrega
     // do mais antigo para o mais novo, quem veio antes na lista é o mais antigo e

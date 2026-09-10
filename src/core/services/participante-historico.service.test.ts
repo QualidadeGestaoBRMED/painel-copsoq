@@ -475,12 +475,17 @@ describe("descreverEventoParticipante", () => {
       tipo: "reenvio",
       titulo: "Pesquisa reenviada",
       autor: "breno.rios",
-      canalId: "email",
       falhou: true,
-      causa: "Caixa inexistente no domínio empresa.com.br. Corrija o contato no cadastro e tente reenviar.",
-      // Com causa traduzida o status sai da tela: seria a mesma notícia de novo,
-      // em jargão.
-      situacao: null,
+      canais: [
+        {
+          canalId: "email",
+          falhou: true,
+          causa: "Caixa inexistente no domínio empresa.com.br. Corrija o contato no cadastro e tente reenviar.",
+          // Com causa traduzida o status sai da tela: seria a mesma notícia de
+          // novo, em jargão.
+          situacao: null,
+        },
+      ],
     });
   });
 
@@ -488,19 +493,14 @@ describe("descreverEventoParticipante", () => {
   // legível. O status fica, dizendo que o motivo não veio — nunca sucesso.
   it("diz que o motivo não veio quando a API não classifica a falha", () => {
     const view = descreverEventoParticipante(evento({ status: "PERMANENT_FAILURE", failure_code: null }));
-    expect(view).toMatchObject({
-      falhou: true,
-      causa: null,
-      situacao: "falha permanente, sem motivo informado",
-    });
+    expect(view?.falhou).toBe(true);
+    expect(view?.canais).toMatchObject([{ falhou: true, causa: null, situacao: "falha permanente, sem motivo informado" }]);
   });
 
   it("não põe 'sem motivo informado' em evento que deu certo", () => {
-    expect(descreverEventoParticipante(evento({ status: "SENT" }))).toMatchObject({
-      falhou: false,
-      causa: null,
-      situacao: "enviado",
-    });
+    const view = descreverEventoParticipante(evento({ status: "SENT" }));
+    expect(view?.falhou).toBe(false);
+    expect(view?.canais).toMatchObject([{ falhou: false, causa: null, situacao: "enviado" }]);
   });
 
   it("nomeia o reenvio em lote pelo que ele é", () => {
@@ -545,9 +545,7 @@ describe("descreverEventoParticipante", () => {
       tipo: "criacaoPesquisa",
       titulo: "Pesquisa criada",
       autor: "automático",
-      canalId: null,
-      situacao: null,
-      causa: null,
+      canais: [],
       falhou: false,
       alteracoes: [],
       detalhes: [],
@@ -660,11 +658,46 @@ describe("descreverHistoricoParticipante", () => {
     expect(views.map((view) => view.tipo)).toEqual(["envio"]);
   });
 
-  it("dá chave distinta a dois canais do mesmo disparo", () => {
+  // O bug que motivou o agrupamento: um reenvio em lote com WhatsApp e e-mail
+  // habilitados chega da API como dois eventos com o mesmo instante e o mesmo
+  // `type` — só o `channel`/`status` diferem. Sem agrupar, a tela mostrava
+  // "Pesquisa reenviada em lote" duas vezes, como se fossem dois reenvios.
+  it("funde os canais do mesmo disparo numa linha só, em vez de duplicar a atividade", () => {
     const views = descreverHistoricoParticipante([
-      evento({ channel: "email" }),
-      evento({ channel: "whatsapp" }),
+      evento({
+        type: "NOTIFICATION_RESEND_BULK",
+        channel: "email",
+        status: "SENT",
+        payload: { fluxo: "reenvio", elegiveis: 2 },
+      }),
+      evento({
+        type: "NOTIFICATION_RESEND_BULK",
+        channel: "whatsapp",
+        status: "DELIVERED",
+        payload: { fluxo: "reenvio", elegiveis: 2 },
+      }),
     ]);
+
+    expect(views).toHaveLength(1);
+    expect(views[0]).toMatchObject({
+      titulo: "Pesquisa reenviada em lote",
+      falhou: false,
+      detalhes: [{ rotulo: "Elegíveis no lote", valor: "2" }],
+      canais: [
+        { canalId: "email", situacao: "enviado" },
+        { canalId: "whatsapp", situacao: "entregue" },
+      ],
+    });
+  });
+
+  // Disparos de instantes ou tipos diferentes continuam linhas separadas — só
+  // o MESMO disparo (mesmo instante, mesmo type) funde.
+  it("não funde canais de disparos diferentes", () => {
+    const views = descreverHistoricoParticipante([
+      evento({ channel: "email", type: "NOTIFICATION_SEND" }),
+      evento({ channel: "whatsapp", type: "NOTIFICATION_RESEND_INDIVIDUAL" }),
+    ]);
+    expect(views).toHaveLength(2);
     expect(new Set(views.map((view) => view.id)).size).toBe(2);
   });
 

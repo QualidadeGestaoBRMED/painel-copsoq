@@ -170,20 +170,52 @@ function LinhaDetalhe({ rotulo, children }: { rotulo: string; children: React.Re
 function DetalheDoEvento({ evento }: { evento: HistoricoEventoParticipanteView }) {
   return (
     <div className="mt-1.5 space-y-1">
-      {/* Por onde saiu. Fica aqui, e não ao lado do título: o canal é detalhe do
-          disparo, e uma etiqueta em cada linha da lista disputava a leitura com
-          o que aconteceu. */}
-      {evento.canalId ? (
-        <LinhaDetalhe rotulo="Canal">
-          <EtiquetasDeCanal canais={[evento.canalId]} escopo="envio" />
-          {/* Só quando o operador restringiu o disparo. É o que separa "saiu só
-              por e-mail porque escolheram" de "saiu só por e-mail porque ela não
-              tem WhatsApp" — duas leituras opostas da mesma etiqueta. */}
-          {evento.restricaoDeCanal ? (
-            <span className="ml-1 text-muted-foreground">{evento.restricaoDeCanal}</span>
+      {/* Por onde saiu, um bloco por canal. Fica aqui, e não ao lado do título:
+          o canal é detalhe do disparo, e uma etiqueta em cada linha da lista
+          disputava a leitura com o que aconteceu. Um disparo em lote por
+          WhatsApp e e-mail vira dois blocos aqui — na MESMA linha do tempo —
+          em vez de duas linhas idênticas diferindo só no canal. */}
+      {evento.canais.map((canal, indice) => (
+        <div key={canal.canalId || indice} className="space-y-1 rounded-md bg-muted/40 px-2 py-1 text-[11px]">
+          {/* Canal vazio é caso previsto no contrato (evento de notificação sem
+              `channel` informado) — a linha de canal some, mas situação/motivo
+              seguem valendo. */}
+          {canal.canalId ? (
+            <p>
+              <span className="text-muted-foreground">Canal: </span>
+              <EtiquetasDeCanal canais={[canal.canalId]} escopo="envio" />
+              {/* Só quando o operador restringiu o disparo. É o que separa "saiu só
+                  por e-mail porque escolheram" de "saiu só por e-mail porque ela não
+                  tem WhatsApp" — duas leituras opostas da mesma etiqueta. */}
+              {canal.restricaoDeCanal ? (
+                <span className="ml-1 text-muted-foreground">{canal.restricaoDeCanal}</span>
+              ) : null}
+            </p>
           ) : null}
-        </LinhaDetalhe>
-      ) : null}
+
+          {/* A situação só aparece quando não há causa traduzida: com ela,
+              "falha permanente" seria a mesma notícia duas vezes, e a segunda
+              em jargão. */}
+          {canal.situacao ? (
+            <p>
+              <span className="text-muted-foreground">Situação: </span>
+              <span className={cn("font-medium", canal.falhou ? "text-destructive" : "text-foreground")}>
+                {canal.situacao}
+              </span>
+            </p>
+          ) : null}
+
+          {/* Por que não chegou e o que fazer, nas mesmas palavras do
+              formulário — a mesma falha não pode ser descrita de dois jeitos
+              em duas telas. */}
+          {canal.causa ? (
+            <p>
+              <span className="text-muted-foreground">Motivo: </span>
+              <span className="font-medium text-destructive">{canal.causa}</span>
+            </p>
+          ) : null}
+        </div>
+      ))}
 
       {evento.alteracoes.map((alteracao) => (
         <LinhaDetalhe key={alteracao.campo} rotulo={alteracao.rotulo}>
@@ -216,24 +248,6 @@ function DetalheDoEvento({ evento }: { evento: HistoricoEventoParticipanteView }
         </LinhaDetalhe>
       ))}
 
-      {/* A situação só aparece quando não há causa traduzida: com ela, "falha
-          permanente" seria a mesma notícia duas vezes, e a segunda em jargão. */}
-      {evento.situacao ? (
-        <LinhaDetalhe rotulo="Situação">
-          <span className={cn("font-medium", evento.falhou ? "text-destructive" : "text-foreground")}>
-            {evento.situacao}
-          </span>
-        </LinhaDetalhe>
-      ) : null}
-
-      {/* Por que não chegou e o que fazer, nas mesmas palavras do formulário —
-          a mesma falha não pode ser descrita de dois jeitos em duas telas. */}
-      {evento.causa ? (
-        <LinhaDetalhe rotulo="Motivo">
-          <span className="font-medium text-destructive">{evento.causa}</span>
-        </LinhaDetalhe>
-      ) : null}
-
       {/* O que o payload traz além dos campos: fluxo e tipo de link num
           disparo, respostas, quórum e avisos num reprocessamento. */}
       {evento.detalhes.map((detalhe) => (
@@ -255,13 +269,7 @@ function EventoLinha({ evento, ultimo }: { evento: HistoricoEventoParticipanteVi
   // Fechado por padrão: uma criação sozinha traz sete campos, e a linha do tempo
   // deixaria de ser varrível se cada evento despejasse o cadastro inteiro.
   const [detalheAberto, setDetalheAberto] = useState(false);
-  const temDetalhe = Boolean(
-    evento.alteracoes.length ||
-      evento.detalhes.length ||
-      evento.canalId ||
-      evento.situacao ||
-      evento.causa,
-  );
+  const temDetalhe = Boolean(evento.alteracoes.length || evento.detalhes.length || evento.canais.length);
   return (
     <li className="relative flex gap-2.5 pb-3">
       {/* O fio que amarra os marcadores. Não desce no último para a linha do
