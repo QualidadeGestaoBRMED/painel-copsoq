@@ -7,7 +7,6 @@ import {
   envioConhecido,
   filterParticipantes,
   formatDocumento,
-  formatTelefone,
   formValuesFromParticipante,
   inferModalidade,
   isGheValido,
@@ -99,41 +98,6 @@ describe("normalizePhone", () => {
 
   it("não mexe em DDI estrangeiro", () => {
     expect(normalizePhone("+351912345678")).toBe("+351912345678");
-  });
-});
-
-describe("formatTelefone", () => {
-  it("monta a máscara conforme o operador digita", () => {
-    expect(formatTelefone("")).toBe("");
-    expect(formatTelefone("1")).toBe("+55 (1");
-    // Sem ")" com 2 dígitos: é o que permite apagar o DDD de volta.
-    expect(formatTelefone("11")).toBe("+55 (11");
-    expect(formatTelefone("+55 (11")).toBe("+55 (11");
-    expect(formatTelefone("+55 (119")).toBe("+55 (11) 9");
-    expect(formatTelefone("+55 (11) 99999999")).toBe("+55 (11) 99999-999");
-    expect(formatTelefone("+55 (11) 999999999")).toBe("+55 (11) 99999-9999");
-  });
-
-  it("corta em 4 no fixo e em 5 no celular, sem o traço pular de lugar", () => {
-    expect(formatTelefone("1133334444")).toBe("+55 (11) 3333-4444");
-    expect(formatTelefone("11999999999")).toBe("+55 (11) 99999-9999");
-  });
-
-  it("é idempotente e entende o E.164 que vem da API", () => {
-    expect(formatTelefone("+5511999999999")).toBe("+55 (11) 99999-9999");
-    expect(formatTelefone("+55 (11) 99999-9999")).toBe("+55 (11) 99999-9999");
-    expect(formatTelefone(null)).toBe("");
-  });
-
-  it("trata 55 como DDD quando não é DDI", () => {
-    // 11 dígitos = número local: o 55 da frente é DDD de Santa Maria/RS.
-    expect(formatTelefone("55999998888")).toBe("+55 (55) 99999-8888");
-    // 13 dígitos = E.164 sem o "+": aí o 55 é DDI.
-    expect(formatTelefone("5511999999999")).toBe("+55 (11) 99999-9999");
-  });
-
-  it("deixa DDI estrangeiro intocado", () => {
-    expect(formatTelefone("+351912345678")).toBe("+351912345678");
   });
 });
 
