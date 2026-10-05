@@ -437,12 +437,14 @@ function AvisoCampoEsvaziado({
 // "view" é o mesmo formulário só de leitura: quem já respondeu não pode ser
 // editado, mas os dados reais (CPF, e-mail e celular sem máscara) continuam
 // consultáveis por quem está na allowlist.
-type FormMode =
+// Exportados para o painel do cliente (/cliente), que monta a própria lista e
+// reaproveita daqui o formulário, o envio de convite e a exclusão.
+export type FormMode =
   | { kind: "create" }
   | { kind: "edit"; item: ParticipanteListItem }
   | { kind: "view"; item: ParticipanteListItem };
 
-function ParticipanteForm({
+export function ParticipanteForm({
   cardId,
   mode,
   onClose,
@@ -908,7 +910,7 @@ function ParticipanteForm({
 // Quem o envio precisa conhecer. Não é o item da listagem de propósito: o
 // participante recém-cadastrado também é destinatário válido, e ele vem do POST
 // (contato real, sem máscara) em vez da listagem mascarada.
-type DestinatarioEnvio = {
+export type DestinatarioEnvio = {
   id: string;
   name: string | null;
   email_preview: string | null;
@@ -961,7 +963,7 @@ function destinatarioDoSalvo(
 //  · **O canal não escolhido não vira NOT_SENT.** Ele não foi recusado, não foi
 //    pedido. Então o aviso de causa ao lado dos canais não passa a acusar falha
 //    num canal que o operador deixou de fora de propósito.
-function EnvioModal({
+export function EnvioModal({
   cardId,
   item,
   origem,
@@ -1246,7 +1248,7 @@ function EnvioModal({
 // Exclusão é a desativação da API: a pessoa sai da campanha, do quórum e da
 // listagem do painel. Não existe endpoint de reativar, então a confirmação diz
 // isso em vez de sugerir que dá para voltar atrás.
-function ExclusaoModal({
+export function ExclusaoModal({
   item,
   onClose,
   onExcluido,

@@ -254,6 +254,10 @@ export type Nr1FlowStage = {
   label: string;
   status: FlowStageStatus;
   days: number | null;
+  // Primeira entrada e última saída do histórico nas fases da etapa (ISO). Fim
+  // nulo enquanto alguma dessas fases segue aberta.
+  startedAt?: string | null;
+  endedAt?: string | null;
 };
 
 export type Nr1FlowDemand = {

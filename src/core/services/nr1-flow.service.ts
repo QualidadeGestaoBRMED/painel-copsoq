@@ -118,6 +118,19 @@ function isDoneHistory(item: PhaseHistory | undefined) {
   return Boolean(item?.lastTimeOut || (item?.duration ?? 0) > 0);
 }
 
+// Janela da etapa somando todas as fases que casam com ela (Laudo cobre elaboração,
+// controle de qualidade...): entrada mais antiga e saída mais recente.
+function stageWindow(items: PhaseHistory[]) {
+  const starts = items.map((item) => item.firstTimeIn).filter((value): value is string => Boolean(value));
+  if (starts.length === 0) return { startedAt: null, endedAt: null };
+  const open = items.some((item) => item.firstTimeIn && !item.lastTimeOut);
+  const ends = items.map((item) => item.lastTimeOut).filter((value): value is string => Boolean(value));
+  return {
+    startedAt: starts.sort()[0],
+    endedAt: open || ends.length === 0 ? null : ends.sort()[ends.length - 1],
+  };
+}
+
 // O modal usa dias corridos do histórico apenas como pista visual de permanência na etapa.
 function stageDays(item: PhaseHistory | undefined) {
   if (!item?.firstTimeIn) return null;
@@ -185,6 +198,7 @@ function buildRoadmapStages(
       label: stage.label,
       status,
       days: stageDays(matching),
+      ...stageWindow(histories.filter((item) => stage.match(normalizeText(item.phase?.name)))),
     };
   });
 }
@@ -207,6 +221,7 @@ function buildCopsoqStages(type: FlowDemandType, items: PesquisaSnapshotItem[]):
       label: stage.label,
       status: isCurrent ? "current" : isDone ? "done" : "pending",
       days: stageDays(matching),
+      ...stageWindow(histories.filter((item) => stage.match(normalizeText(item.phase?.name)))),
     };
   });
 

@@ -18,6 +18,11 @@ import { formatDays } from "@/src/core/utils/dates";
 import { normalizeText } from "@/src/core/utils/normalize";
 import { saveDashboardReturnState, takeDashboardReturnState } from "@/src/lib/dashboard-return-state";
 import { buildNr1FlowTree } from "@/src/core/services/nr1-flow.service";
+import {
+  isNr1JourneyTag,
+  normalizeCompanyDisplayName,
+  uniqueRowsByRootCard,
+} from "@/src/core/services/nr1-journey.service";
 import { syncDashboardUseCase } from "@/src/core/use-cases/sync-dashboard.use-case";
 import type {
   AuditData,
@@ -46,48 +51,11 @@ type PersistedDashboardCache = {
   updatedAt: string;
 };
 
-const normalizedTags = (row: DashboardRow) =>
-  (row.etiqueta ?? "").split(/[;,|]/).map((tag) => normalizeText(tag));
-
-const isNr1RootTag = (row: DashboardRow) => normalizedTags(row).some((tag) => tag === "nr1");
-const isNr1JourneyTag = (row: DashboardRow) =>
-  normalizedTags(row).some((tag) => tag === "nr1" || tag.startsWith("nr1 "));
-
-function normalizeCompanyDisplayName(value: string) {
-  return value.replace(/\s+\(([^()]+)\)\s+\(\1\)\s*$/i, " ($1)").trim();
-}
-
 function normalizeRowDisplay(row: DashboardRow): DashboardRow {
   return {
     ...row,
     empresa: normalizeCompanyDisplayName(row.empresa),
   };
-}
-
-function uniqueRowsByRootCard(rows: DashboardRow[]) {
-  const rowsByRootCard = new Map<string, DashboardRow>();
-  rows.forEach((row) => {
-    const key = row.rootCardId || row.id;
-    const current = rowsByRootCard.get(key);
-    if (!current || tableRepresentativeScore(row) > tableRepresentativeScore(current)) {
-      rowsByRootCard.set(key, row);
-    }
-  });
-  return Array.from(rowsByRootCard.values());
-}
-
-function tableRepresentativeScore(row: DashboardRow) {
-  const normalizedPhase = normalizeText(row.faseAtual);
-  const isRelationOnlyPhase = normalizedPhase === "start form" || normalizedPhase === "ativo";
-  let score = 0;
-
-  if (row.id === row.rootCardId) score += 1000;
-  if (isNr1RootTag(row)) score += 200;
-  if (row.tipoDemanda !== "OUTROS") score += 60;
-  if (row.relatedCopsoqCardIds.length > 0) score += 30;
-  if (!isRelationOnlyPhase) score += 20;
-
-  return score;
 }
 
 // Lê a última fotografia consolidada do dashboard no Neon.

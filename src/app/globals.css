@@ -24,6 +24,9 @@
     --input: 0 0% 84%;
     --ring: 190 100% 28%;
     --radius: 0.5rem;
+    /* Escala de atenção do relatório semanal COPSOQ: precisa de reforço / crítico. */
+    --aviso: 36 74% 46%;
+    --critico: 29 69% 37%;
   }
 
   .dark {
@@ -46,6 +49,8 @@
     --border: 202 24% 30%;
     --input: 202 24% 30%;
     --ring: 190 80% 36%;
+    --aviso: 36 70% 52%;
+    --critico: 29 60% 48%;
   }
 
   * {
@@ -136,5 +141,25 @@
   100% {
     opacity: 1;
     background-position: -200% 50%;
+  }
+}
+
+/* Relatório exportado do painel do cliente: na impressão (ou "salvar como PDF")
+   só a folha do relatório sai, sem o painel por trás nem a barra de ações. */
+@media print {
+  body:has(.relatorio-cliente) > *:not(.relatorio-cliente) {
+    display: none !important;
+  }
+
+  .relatorio-cliente {
+    position: static !important;
+    overflow: visible !important;
+    background: white !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .relatorio-cliente .relatorio-acoes {
+    display: none !important;
   }
 }

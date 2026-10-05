@@ -16,6 +16,11 @@ const config: Config = {
       },
     },
     extend: {
+      fontFamily: {
+        // Work Sans no /cliente (variável definida em src/app/cliente/layout.tsx);
+        // fora dele a variável não existe e cai na pilha do sistema.
+        display: ["var(--font-display)", "ui-sans-serif", "system-ui", "sans-serif"],
+      },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
@@ -55,15 +60,35 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        aviso: "hsl(var(--aviso))",
+        critico: "hsl(var(--critico))",
       },
       keyframes: {
         shimmer: {
           "0%": { backgroundPosition: "-200% 0" },
           "100%": { backgroundPosition: "200% 0" },
         },
+        "fade-in": {
+          from: { opacity: "0" },
+          to: { opacity: "1" },
+        },
+        "fade-in-up": {
+          from: { opacity: "0", transform: "translateY(6px)" },
+          // Com fill-mode "backwards" (abaixo) nada do keyframe fica aplicado depois da
+          // entrada: um transform residual, mesmo neutro, prende descendentes
+          // `position: fixed` (botão flutuante, formulários) dentro do elemento.
+          to: { opacity: "1", transform: "none" },
+        },
+        "dialog-in": {
+          from: { opacity: "0", transform: "translateY(12px) scale(0.98)" },
+          to: { opacity: "1", transform: "none" },
+        },
       },
       animation: {
         shimmer: "shimmer 2.8s linear infinite",
+        "fade-in": "fade-in 350ms ease-out both",
+        "fade-in-up": "fade-in-up 500ms ease-out backwards",
+        "dialog-in": "dialog-in 420ms cubic-bezier(0.16, 1, 0.3, 1) backwards",
       },
     },
   },
