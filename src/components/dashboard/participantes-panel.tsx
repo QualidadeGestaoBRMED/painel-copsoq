@@ -9,6 +9,7 @@ import {
   Loader2,
   Mail,
   MessageCircle,
+  CircleHelp,
   Pencil,
   Plus,
   QrCode,
@@ -20,9 +21,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { getExampleNumber } from "libphonenumber-js/min";
-import examplesTelefone from "libphonenumber-js/examples.mobile.json";
-import PhoneInput, { type Country } from "react-phone-number-input";
+import { createPortal } from "react-dom";
+import PhoneInput from "react-phone-number-input";
 import ptBR from "react-phone-number-input/locale/pt-BR.json";
 import "react-phone-number-input/style.css";
 
@@ -90,14 +90,70 @@ const FILTROS: Array<{ value: ParticipanteFiltro; label: string }> = [
   { value: "pendentes", label: "Não Respondeu" },
 ];
 
-const FILTRO_PADRAO: ParticipanteFiltro = "pendentes";
+const AJUDA_GHE_LARGURA = 320;
 
-// Exemplo de número nacional do próprio país — com DDD/área quando o país tiver
-// um, pela mesma metadata que já formata e limita o campo. Um placeholder fixo
-// em formato brasileiro não fazia sentido para quem seleciona outro país.
-function placeholderTelefone(country: Country | undefined): string | undefined {
-  return getExampleNumber(country ?? "BR", examplesTelefone)?.formatNational();
+// Tooltip de ajuda do GHE. Sai do fluxo do formulário (portal + posição fixa)
+// para ficar acima de tudo e não ser cortada pelo bloco de participantes.
+function AjudaGhe() {
+  const [posicao, setPosicao] = useState<{ top: number; left: number } | null>(null);
+
+  const abrir = (alvo: HTMLElement) => {
+    const rect = alvo.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - AJUDA_GHE_LARGURA - 8));
+    setPosicao({ top: rect.bottom + 8, left });
+  };
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Ajuda sobre o GHE"
+        onMouseEnter={(event) => abrir(event.currentTarget)}
+        onMouseLeave={() => setPosicao(null)}
+        onFocus={(event) => abrir(event.currentTarget)}
+        onBlur={() => setPosicao(null)}
+        className="rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <CircleHelp className="h-3.5 w-3.5" />
+      </button>
+      {posicao
+        ? createPortal(
+            <div
+              role="tooltip"
+              style={{ top: posicao.top, left: posicao.left, width: AJUDA_GHE_LARGURA }}
+              className="pointer-events-none fixed z-[200] rounded-md border border-border bg-popover p-3 text-left text-xs text-popover-foreground shadow-md"
+            >
+              <p className="font-medium">Como preencher o GHE</p>
+              <p className="mt-1 text-muted-foreground">
+                Números e níveis separados por ponto, com uma letra opcional no fim. Maiúscula ou minúscula
+                tanto faz.
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                Aceitos: <strong className="text-foreground">1</strong>,{" "}
+                <strong className="text-foreground">01</strong>, <strong className="text-foreground">1.1</strong>,{" "}
+                <strong className="text-foreground">1.A</strong>, <strong className="text-foreground">1.1A</strong>,{" "}
+                <strong className="text-foreground">01.1.B</strong>.
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                Para um GHE novo, digite o código que quer criar.
+              </p>
+              <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2">
+                <p className="font-medium">Atenção ao grafar</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  Para usar um GHE que a empresa já tem, escreva igual ao cadastrado. Se a empresa tem o GHE{" "}
+                  <strong className="text-foreground">1</strong>, digite <strong className="text-foreground">1</strong>:{" "}
+                  <strong className="text-foreground">01</strong> criaria outro GHE.
+                </p>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
+  );
 }
+
+const FILTRO_PADRAO: ParticipanteFiltro = "pendentes";
 
 // Subfiltro de "Não Respondeu": quem já recebeu convite é cobrança de resposta;
 // quem não recebeu ainda é disparo. Só aparece sob "Não Respondeu" — nos outros
@@ -418,9 +474,6 @@ function ParticipanteForm({
   // usa em "email"/"whatsapp" — QR Code não tem notificação e nunca casa.
   const pendenciaPorCanal = new Map(causasEnvio.map((causa) => [causa.canal, causa]));
   const [values, setValues] = useState<ParticipanteFormValues>(EMPTY_PARTICIPANTE_FORM);
-  // Só para o placeholder do celular acompanhar o país escolhido — o PhoneInput
-  // já deriva o país a partir do E.164 salvo, inclusive ao abrir uma edição.
-  const [phoneCountry, setPhoneCountry] = useState<Country | undefined>("BR");
   // Dados reais vindos do GET unitário — base do diff do PATCH.
   const [original, setOriginal] = useState<Participante | null>(null);
   const [loading, setLoading] = useState(mode.kind !== "create");
@@ -626,7 +679,7 @@ function ParticipanteForm({
                 {...campoProps}
                 value={values.name}
                 onChange={(event) => set("name", event.target.value)}
-                placeholder="Maria Silva"
+                placeholder="Insira o nome"
               />
               <FieldError errors={fieldErrors} field="name" />
               <AvisoCampoEsvaziado {...avisos} field="name" />
@@ -640,7 +693,7 @@ function ParticipanteForm({
                 {...campoProps}
                 value={values.email}
                 onChange={(event) => set("email", event.target.value)}
-                placeholder="maria@empresa.com"
+                placeholder="Insira o e-mail"
               />
               <FieldError errors={fieldErrors} field="email" />
               <AvisoCampoEsvaziado {...avisos} field="email" />
@@ -657,7 +710,6 @@ function ParticipanteForm({
                 labels={ptBR}
                 value={values.phone || undefined}
                 onChange={(value) => set("phone", value ?? "")}
-                onCountryChange={setPhoneCountry}
                 readOnly={viewing}
                 // Trava a digitação no tamanho máximo válido do país selecionado
                 // (metadata do libphonenumber-js) em vez de deixar o operador
@@ -673,7 +725,7 @@ function ParticipanteForm({
                   "focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
                   viewing && "border-input/60 bg-muted/40 text-muted-foreground",
                 )}
-                placeholder={placeholderTelefone(phoneCountry)}
+                placeholder="Insira o celular"
               />
               <FieldError errors={fieldErrors} field="phone" />
               <AvisoCampoEsvaziado {...avisos} field="phone" />
@@ -686,24 +738,25 @@ function ParticipanteForm({
                 {...campoProps}
                 value={values.document}
                 onChange={(event) => set("document", event.target.value)}
-                placeholder="123.456.789-00"
+                placeholder="Insira o CPF ou passaporte"
               />
               <FieldError errors={fieldErrors} field="document" />
               <AvisoCampoEsvaziado {...avisos} field="document" />
             </div>
 
             <div>
-              <Label htmlFor="participante-ghe" {...rotuloGheProps}>GHE{creating ? " *" : ""}</Label>
+              <div className="flex items-center gap-1">
+                <Label htmlFor="participante-ghe" {...rotuloGheProps}>GHE{creating ? " *" : ""}</Label>
+                {viewing ? null : <AjudaGhe />}
+              </div>
               {/* Sem inputMode="numeric": o GHE aceita letra e ponto ("01.1.B"),
-                  e o teclado numérico do celular não tem nem uma nem outro. O
-                  placeholder mostra o caso mais completo — é o que ensina o
-                  formato sem precisar de texto de ajuda embaixo. */}
+                  e o teclado numérico do celular não tem nem uma nem outra. */}
               <Input
                 id="participante-ghe"
                 {...gheProps}
                 value={values.ghe}
                 onChange={(event) => set("ghe", event.target.value)}
-                placeholder="01"
+                placeholder="Insira o GHE"
               />
               <FieldError errors={fieldErrors} field="ghe" />
               <AvisoCampoEsvaziado {...avisos} field="ghe" />
@@ -716,7 +769,7 @@ function ParticipanteForm({
                 {...campoProps}
                 value={values.sector}
                 onChange={(event) => set("sector", event.target.value)}
-                placeholder="Produção"
+                placeholder="Insira o setor"
               />
               <FieldError errors={fieldErrors} field="sector" />
               <AvisoCampoEsvaziado {...avisos} field="sector" />
@@ -729,7 +782,7 @@ function ParticipanteForm({
                 {...campoProps}
                 value={values.role}
                 onChange={(event) => set("role", event.target.value)}
-                placeholder="Operadora"
+                placeholder="Insira a função"
               />
               <FieldError errors={fieldErrors} field="role" />
               <AvisoCampoEsvaziado {...avisos} field="role" />
