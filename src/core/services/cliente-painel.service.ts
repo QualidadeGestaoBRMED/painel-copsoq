@@ -39,13 +39,19 @@ const ETAPA_LABELS: Record<string, string> = {
   pgr: "Entrega do PGR",
 };
 
-const PESQUISA_ETAPA_LABELS: Record<string, string> = {
-  "em-pesquisa": "Coleta de respostas",
-  checklist: "Conferência das respostas",
-  avaliacao: "Análise dos resultados",
-  laudo: "Relatório da pesquisa",
-  finalizado: "Encerramento",
-};
+// Etapas da pesquisa na ótica do cliente, lidas da fase do card no pipe COPSOQ:
+//   coleta de respostas      → card em Em Pesquisa (ou Checklist)
+//   conferência das respostas → entrou em Avaliação
+//   análise dos resultados   → entrou em Laudo
+//   relatório da pesquisa    → o laudo foi anexado (ainda na fase Laudo)
+//   encerramento             → entrou em Finalizado
+const PESQUISA_ETAPAS = [
+  { id: "em-pesquisa", label: "Coleta de respostas", fase: (nome: string) => nome.includes("pesquisa") || nome.includes("checklist") },
+  { id: "conferencia", label: "Conferência das respostas", fase: (nome: string) => nome.includes("avali") },
+  { id: "analise", label: "Análise dos resultados", fase: (nome: string) => nome.includes("laudo") },
+  { id: "relatorio", label: "Relatório da pesquisa", fase: null },
+  { id: "finalizado", label: "Encerramento", fase: (nome: string) => nome.includes("final") },
+] as const;
 
 const SERVICO_LABELS: Partial<Record<FlowDemandType, { label: string; sigla: string }>> = {
   AEP: { label: "Avaliação Ergonômica Preliminar", sigla: "AEP" },
@@ -124,6 +130,49 @@ function toEtapa(stage: Nr1FlowStage, label: string): ClienteEtapa {
   };
 }
 
+// Índice da etapa em que a pesquisa está; igual ao total quando já finalizou, -1 sem fase reconhecida.
+function posicaoDaPesquisa(item: PesquisaSnapshotItem) {
+  const fase = normalizeText(item.faseAtual);
+  if (fase.includes("final")) return PESQUISA_ETAPAS.length;
+  if (fase.includes("laudo")) return item.laudoAnexado ? 3 : 2;
+  if (fase.includes("avali")) return 1;
+  if (fase.includes("pesquisa") || fase.includes("checklist")) return 0;
+  return -1;
+}
+
+// Entrada mais antiga e saída mais recente nas fases do pipe que casam com a etapa.
+function janelaDaFase(item: PesquisaSnapshotItem, fase: ((nome: string) => boolean) | null) {
+  const passagens = fase
+    ? (item.phasesHistory ?? []).filter((passagem) => passagem.firstTimeIn && fase(normalizeText(passagem.phase?.name)))
+    : [];
+  if (passagens.length === 0) return { inicio: null, fim: null };
+  const inicio = passagens.map((passagem) => passagem.firstTimeIn as string).sort()[0];
+  const aberta = passagens.some((passagem) => !passagem.lastTimeOut);
+  const saidas = passagens.map((passagem) => passagem.lastTimeOut).filter((valor): valor is string => Boolean(valor));
+  return { inicio, fim: aberta || saidas.length === 0 ? null : saidas.sort()[saidas.length - 1] };
+}
+
+function etapasDaPesquisa(item: PesquisaSnapshotItem): ClienteEtapa[] {
+  const posicao = posicaoDaPesquisa(item);
+  const finalizada = posicao >= PESQUISA_ETAPAS.length;
+  const entradaFinal = janelaDaFase(item, PESQUISA_ETAPAS[PESQUISA_ETAPAS.length - 1].fase).inicio;
+
+  return PESQUISA_ETAPAS.map((etapa, index): ClienteEtapa => {
+    const status: ClienteEtapaStatus = finalizada || index < posicao ? "concluida" : index === posicao ? "atual" : "pendente";
+    const janela = janelaDaFase(item, etapa.fase);
+    // O relatório não é uma fase: começa quando o laudo é anexado (sem data no Pipefy) e
+    // termina quando o card entra em Finalizado.
+    const fim = etapa.id === "relatorio" ? entradaFinal : janela.fim;
+    return {
+      id: etapa.id,
+      label: etapa.label,
+      status,
+      inicio: status === "pendente" ? null : janela.inicio,
+      fim: status === "concluida" ? fim : null,
+    };
+  });
+}
+
 function buildPesquisa(demand: Nr1FlowDemand, itemsById: Map<string, PesquisaSnapshotItem>): ClientePesquisa | null {
   const items = demand.copsoqCardIds
     .map((id) => itemsById.get(id))
@@ -131,9 +180,9 @@ function buildPesquisa(demand: Nr1FlowDemand, itemsById: Map<string, PesquisaSna
   if (items.length === 0) return null;
 
   const item = items.find((candidate) => candidate.isEmAndamento) ?? items[0];
-  const etapas = demand.copsoqStages.map((stage) => toEtapa(stage, PESQUISA_ETAPA_LABELS[stage.id] ?? stage.label));
+  const etapas = etapasDaPesquisa(item);
   const atual = etapas.find((etapa) => etapa.status === "atual");
-  const concluida = etapas.length > 0 && etapas.every((etapa) => etapa.status === "concluida");
+  const concluida = etapas.every((etapa) => etapa.status === "concluida");
   const quorumItem = items.find((candidate) => candidate.quorumData) ?? null;
 
   return {

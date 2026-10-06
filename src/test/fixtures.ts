@@ -74,6 +74,7 @@ export function makePesquisa(
     isColetaAtiva: false,
     isEmAndamento: true,
     isLaudoEmElaboracao: false,
+    laudoAnexado: false,
     tipo: "AEP",
     faseAtual: "Em Pesquisa",
     quorumAtingido: null,

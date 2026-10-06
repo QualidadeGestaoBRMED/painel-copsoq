@@ -223,17 +223,17 @@ const DESCRICOES: Record<string, Record<ClienteEtapa["status"], (etapa: ClienteE
     atual: (e) => (fmt(e.inicio) ? `Colaboradores respondendo desde ${fmt(e.inicio)}.` : "Colaboradores respondendo."),
     pendente: () => "Envio dos convites e abertura da coleta.",
   },
-  checklist: {
+  conferencia: {
     concluida: () => "Respostas conferidas.",
     atual: () => "Conferência das respostas recebidas.",
     pendente: () => "Conferência da base de respostas.",
   },
-  avaliacao: {
+  analise: {
     concluida: (e) => (fmt(e.fim) ? `Resultados analisados até ${fmt(e.fim)}.` : "Resultados analisados."),
     atual: (e) => (fmt(e.inicio) ? `Análise por grupo em andamento desde ${fmt(e.inicio)}.` : "Análise por grupo em andamento."),
     pendente: () => "Análise dos resultados por grupo.",
   },
-  laudo: {
+  relatorio: {
     concluida: () => "Relatório elaborado.",
     atual: (e) => (fmt(e.inicio) ? `Relatório em elaboração desde ${fmt(e.inicio)}.` : "Relatório em elaboração."),
     pendente: () => "Elaboração do relatório da pesquisa.",

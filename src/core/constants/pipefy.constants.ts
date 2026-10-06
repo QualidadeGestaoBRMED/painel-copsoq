@@ -97,6 +97,8 @@ export const FIELD_IDS = {
     "responsavel_tecnico",
   ],
   pgrAprovado: ["documento_aprovado_st_2", "documento_aprovado"],
+  // Laudo da pesquisa anexado no card COPSOQ (fase Laudo).
+  laudoCopsoq: ["anexar_laudo", "anexar_laudo_aet"],
   ativosAdm: ["n_de_fun_es_administrativas", "quantidade_de_ativos_adm", "quantidade_de_ativos_administrativos"],
   ativosOp: ["n_de_fun_es_operacionais", "quantidade_de_ativos_op", "quantidade_de_ativos_operacionais"],
   tipoAnalise: ["objetivo_da_an_lise", "tipo_de_analise", "tipo_analise", "tipo_de_an_lise"],

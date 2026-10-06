@@ -3,6 +3,7 @@ import { inferCopsoqTipoDemanda, resolveDemandTypeFromExecutionCard } from "@/sr
 import { pickFieldById, parseFieldMap } from "@/src/core/services/pipefy-field-resolver.service";
 import { extractGroupName } from "@/src/core/services/row-builder/field-extractors";
 import { toBoolLike } from "@/src/core/utils/booleans";
+import { isFilled } from "@/src/core/utils/values";
 import { normalizeText } from "@/src/core/utils/normalize";
 import type { Nr1CaseGraph } from "@/src/core/services/nr1-case-graph.service";
 import type { CardNode, FlowDemandType, PesquisaSnapshotPayload, PesquisaTipo, PhaseHistory, QuorumData } from "@/src/types/dashboard";
@@ -220,6 +221,7 @@ async function buildCopsoqItem({
     isColetaAtiva: isCopsoqColetaAtiva(card.current_phase?.name ?? null),
     isEmAndamento: isCopsoqEmAndamento(card.current_phase?.name ?? null),
     isLaudoEmElaboracao: isCopsoqLaudoEmElaboracao(card.current_phase?.name ?? null),
+    laudoAnexado: (FIELD_IDS.laudoCopsoq as readonly string[]).some((id) => isFilled(childMap[id])),
     tipo,
     faseAtual: card.current_phase?.name ?? null,
     quorumAtingido: toBoolLike(quorumRaw ?? null),

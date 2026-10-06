@@ -218,6 +218,9 @@ export type PesquisaSnapshotItem = {
   isColetaAtiva: boolean;
   isEmAndamento: boolean;
   isLaudoEmElaboracao: boolean;
+  // Campo "Anexar laudo" preenchido: o relatório da pesquisa já foi entregue ao card.
+  // Opcional porque snapshots antigos não o trazem.
+  laudoAnexado?: boolean;
   tipo: PesquisaTipo;
   faseAtual: string | null;
   quorumAtingido: boolean | null;
