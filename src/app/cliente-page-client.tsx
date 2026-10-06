@@ -14,6 +14,7 @@ import { ClienteUnidadeDetalhe } from "@/src/components/cliente/cliente-unidade-
 import { ClienteMobileHome, type ResumoGrupo } from "@/src/components/cliente/mobile/cliente-mobile-home";
 import { ClienteMobileUnidade } from "@/src/components/cliente/mobile/cliente-mobile-unidade";
 import { useIsMobile } from "@/src/components/cliente/use-mobile";
+import { FAIXAS, type Faixa } from "@/src/components/cliente/cliente-faixas";
 import { ClienteKanban } from "@/src/components/cliente/cliente-kanban";
 import { ClienteUnidadesTable } from "@/src/components/cliente/cliente-unidades-table";
 import { Card, CardContent } from "@/src/components/ui/card";
@@ -38,16 +39,6 @@ const ABAS: Array<{ id: Aba; label: string; situacoes: PesquisaSituacao[] | null
 const numero = new Intl.NumberFormat("pt-BR");
 
 type UnidadeComPesquisa = { unidade: ClienteUnidade; situacao: PesquisaSituacao; percentual: number };
-
-// Faixas do quórum (participação mínima) (escala do relatório semanal). Também viram filtro da lista.
-type Faixa = "atingiu" | "70" | "40" | "0";
-
-const FAIXAS: Array<{ id: Faixa; label: string; cor: string }> = [
-  { id: "atingiu", label: "100%", cor: "#00667C" },
-  { id: "70", label: "70%\u00a0a\u00a099%", cor: "#3E98AD" },
-  { id: "40", label: "40%\u00a0a\u00a069%", cor: "#8FB1BB" },
-  { id: "0", label: "Até\u00a039%", cor: "bg-border" },
-];
 
 function faixaDe(unidade: ClienteUnidade): Faixa | null {
   const quorum = pesquisasDaUnidade(unidade)[0]?.pesquisa.quorum;

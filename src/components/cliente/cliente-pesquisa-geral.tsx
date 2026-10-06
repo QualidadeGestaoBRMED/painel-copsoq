@@ -5,12 +5,17 @@ import { Check, ClipboardList } from "lucide-react";
 import { useEntrada } from "@/src/components/cliente/cliente-motion";
 import { PesquisaEvolucao, temEvolucao } from "@/src/components/cliente/cliente-pesquisa-evolucao";
 import {
-  ESCALA_LEGENDA,
   ParticipacaoRing,
   QuorumExplicacao,
   QuorumGhes,
   QuorumResumoNumeros,
 } from "@/src/components/cliente/cliente-quorum";
+import {
+  FaixaPonto,
+  FaixasLegenda,
+  faixaPorId,
+  type Faixa,
+} from "@/src/components/cliente/cliente-faixas";
 import { etapaDataLabel } from "@/src/components/cliente/cliente-status";
 import { reforcoPorSeveridade, type ReforcoAgrupado } from "@/src/core/services/cliente-narrativa.service";
 import { normalizeText } from "@/src/core/utils/normalize";
@@ -93,11 +98,8 @@ function Secao({ title, description, aside, children }: { title: string; descrip
   );
 }
 
-const SEVERIDADE: Record<ReforcoAgrupado["severidade"], { label: string; text: string; bg: string }> = {
-  critico: { label: "Crítico", text: "text-critico", bg: "bg-critico/10" },
-  prioridade: { label: "Precisa de reforço", text: "text-aviso", bg: "bg-aviso/10" },
-  atencao: { label: "Atenção", text: "text-primary", bg: "bg-primary/10" },
-};
+// A urgência do reforço é dita pela faixa do quórum em que o grupo está, não por um rótulo à parte.
+const FAIXA_DO_REFORCO: Record<ReforcoAgrupado["severidade"], Faixa> = { critico: "0", prioridade: "40", atencao: "70" };
 
 // Ideia do relatório semanal: além de mostrar quem está atrás, dizer o que fazer com cada grupo.
 function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
@@ -110,7 +112,7 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
     >
       <ul className="divide-y divide-border/70">
         {grupos.map((grupo) => {
-          const meta = SEVERIDADE[grupo.severidade];
+          const faixa = faixaPorId(FAIXA_DO_REFORCO[grupo.severidade]);
           const setores = Array.from(
             new Set(
               grupo.ghes.flatMap((ghe) => ghe.setores.filter((setor) => normalizeText(setor) !== normalizeText(ghe.nome))),
@@ -119,8 +121,9 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
           return (
             <li key={grupo.severidade} className="grid gap-3 py-3.5 md:grid-cols-[minmax(0,240px)_minmax(0,1fr)_minmax(0,1fr)] md:gap-6">
               <div className="min-w-0">
-                <span className={cn("inline-flex rounded-md px-2 py-0.5 text-xs font-semibold", meta.bg, meta.text)}>
-                  {meta.label}
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-xs font-semibold">
+                  <FaixaPonto cor={faixa.cor} />
+                  {faixa.label}
                 </span>
                 <p className="mt-1.5 text-sm font-medium">{grupo.ghes.map((ghe) => ghe.nome).join(", ")}</p>
                 {setores.length > 0 ? <p className="truncate text-xs text-muted-foreground">{setores.join(" · ")}</p> : null}
@@ -179,7 +182,7 @@ export function PesquisaGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
               ? "Os grupos com respostas pendentes aparecem primeiro. O quórum fecha por grupo, nunca pela média geral."
               : "Como cada grupo terminou a coleta."
           }
-          aside={pesquisa.coletaAberta ? <ESCALA_LEGENDA /> : null}
+          aside={pesquisa.coletaAberta ? <FaixasLegenda /> : null}
         >
           <QuorumGhes quorum={quorum} coletaAberta={pesquisa.coletaAberta} />
         </Secao>

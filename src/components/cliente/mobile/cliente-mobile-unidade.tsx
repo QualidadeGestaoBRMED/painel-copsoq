@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { Check, ChevronLeft, ClipboardList, FileDown } from "lucide-react";
 
+import { FaixaPonto, faixaDoGhe, faixaPorId, type Faixa } from "@/src/components/cliente/cliente-faixas";
 import { BarraAnimada, Contagem } from "@/src/components/cliente/cliente-motion";
 import { PesquisaStepper } from "@/src/components/cliente/cliente-pesquisa-geral";
 import { PesquisaEvolucao, temEvolucao } from "@/src/components/cliente/cliente-pesquisa-evolucao";
@@ -20,18 +21,13 @@ import { Chip, ChipRow, SecaoMobile } from "@/src/components/cliente/mobile/mobi
 import {
   percentualGhe,
   reforcoPorSeveridade,
-  severidadeGhe,
   type ReforcoAgrupado,
 } from "@/src/core/services/cliente-narrativa.service";
 import { cn } from "@/src/lib/utils";
 import type { ClientePesquisa, ClienteUnidade } from "@/src/types/cliente";
 
-const COR_SEVERIDADE = { ok: "bg-primary", atencao: "bg-primary", prioridade: "bg-aviso", critico: "bg-critico" } as const;
-const SELO_REFORCO: Record<ReforcoAgrupado["severidade"], { label: string; classe: string }> = {
-  critico: { label: "Crítico", classe: "bg-critico/10 text-critico" },
-  prioridade: { label: "Precisa de reforço", classe: "bg-aviso/10 text-aviso" },
-  atencao: { label: "Atenção", classe: "bg-primary/10 text-primary" },
-};
+// A urgência do reforço é dita pela faixa do quórum em que o grupo está.
+const FAIXA_DO_REFORCO: Record<ReforcoAgrupado["severidade"], Faixa> = { critico: "0", prioridade: "40", atencao: "70" };
 
 function Destaque({ pesquisa }: { pesquisa: ClientePesquisa }) {
   const quorum = pesquisa.quorum;
@@ -93,7 +89,7 @@ function Grupos({ pesquisa }: { pesquisa: ClientePesquisa }) {
     >
       <ul className="divide-y divide-border/70 rounded-2xl border border-border bg-card">
         {visiveis.map((ghe, index) => {
-          const severidade = pesquisa.coletaAberta ? severidadeGhe(ghe) : "ok";
+          const faixa = faixaPorId(pesquisa.coletaAberta ? faixaDoGhe(ghe) : "atingiu");
           const faltam = Math.max(0, ghe.meta - ghe.respostas);
           return (
             <li key={ghe.nome} className="px-4 py-3">
@@ -105,7 +101,7 @@ function Grupos({ pesquisa }: { pesquisa: ClientePesquisa }) {
                       <Check className="h-3 w-3" strokeWidth={3} /> Completo
                     </span>
                   ) : pesquisa.coletaAberta ? (
-                    <span className={cn("font-semibold", severidade === "critico" ? "text-critico" : severidade === "prioridade" ? "text-aviso" : "")}>
+                    <span className={cn("font-semibold", faixa.texto)}>
                       Faltam {faltam}
                     </span>
                   ) : (
@@ -119,7 +115,7 @@ function Grupos({ pesquisa }: { pesquisa: ClientePesquisa }) {
                 className="mt-2 h-1.5"
                 value={percentualGhe(ghe)}
                 atraso={200 + index * 60}
-                indicatorClassName={COR_SEVERIDADE[severidade]}
+                indicatorClassName={faixa.barra}
               />
             </li>
           );
@@ -145,8 +141,9 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
         {grupos.map((grupo) => (
           <li key={grupo.severidade} className="rounded-2xl border border-border bg-card p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", SELO_REFORCO[grupo.severidade].classe)}>
-                {SELO_REFORCO[grupo.severidade].label}
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-0.5 text-xs font-semibold">
+                <FaixaPonto cor={faixaPorId(FAIXA_DO_REFORCO[grupo.severidade]).cor} />
+                {faixaPorId(FAIXA_DO_REFORCO[grupo.severidade]).label}
               </span>
               <span className="text-xs text-muted-foreground">
                 Faltam {grupo.faltam} {grupo.faltam === 1 ? "resposta" : "respostas"}

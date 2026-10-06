@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  FaixaPonto,
+  FaixasLegenda,
+  faixaDoGhe,
+  faixaPorId,
+  type Faixa,
+} from "@/src/components/cliente/cliente-faixas";
 import { Contagem, useEntrada } from "@/src/components/cliente/cliente-motion";
 import { PesquisaEvolucao, temEvolucao } from "@/src/components/cliente/cliente-pesquisa-evolucao";
 import {
@@ -11,7 +18,6 @@ import {
   reforcoPorSeveridade,
   proximaAcao,
   proximaVirada,
-  severidadeGhe,
   sintese,
   type Frase,
   type Severidade,
@@ -24,12 +30,8 @@ import type { ClientePesquisa, ClienteQuorumGhe } from "@/src/types/cliente";
 // única, seções separadas por fio, cada uma com o que o número significa e o
 // que fazer com ele.
 
-const SEVERIDADE: Record<Severidade, { label: string; bar: string; text: string }> = {
-  ok: { label: "Ritmo adequado", bar: "bg-primary", text: "text-primary" },
-  atencao: { label: "Atenção", bar: "bg-primary", text: "text-primary" },
-  prioridade: { label: "Prioridade", bar: "bg-aviso", text: "text-aviso" },
-  critico: { label: "Crítico", bar: "bg-critico", text: "text-critico" },
-};
+// A urgência do reforço é dita pela faixa do quórum em que o grupo está, não por um rótulo à parte.
+const FAIXA_DO_REFORCO: Record<Exclude<Severidade, "ok">, Faixa> = { critico: "0", prioridade: "40", atencao: "70" };
 
 function Kicker({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
@@ -126,7 +128,7 @@ function AdesaoPorGhe({ ghes, coletaAberta }: { ghes: ClienteQuorumGhe[]; coleta
       </div>
       <div role="img" aria-label="Participação por GHE, em percentual do mínimo" className="mt-3">
         {ordenados.map((ghe, index) => {
-          const severidade = coletaAberta ? severidadeGhe(ghe) : "ok";
+          const faixa = faixaPorId(coletaAberta ? faixaDoGhe(ghe) : "atingiu");
           const percentual = percentualGhe(ghe);
           return (
             <div key={ghe.nome} className="grid grid-cols-[minmax(0,210px)_minmax(0,1fr)_76px] items-center gap-6 py-3">
@@ -140,7 +142,7 @@ function AdesaoPorGhe({ ghes, coletaAberta }: { ghes: ClienteQuorumGhe[]; coleta
                     : `${ghe.colaboradores} ${ghe.colaboradores === 1 ? "colaborador" : "colaboradores"}`}
                 </p>
               </div>
-              <BarraRelatorio percentual={percentual} cor={SEVERIDADE[severidade].bar} atraso={150 + index * 90} />
+              <BarraRelatorio percentual={percentual} cor={faixa.barra} atraso={150 + index * 90} />
               <div className="text-right">
                 <p className="font-display text-[0.90625rem] font-medium tabular-nums">{percentual}%</p>
                 <p className="text-[0.6875rem] tabular-nums text-muted-foreground">
@@ -152,17 +154,7 @@ function AdesaoPorGhe({ ghes, coletaAberta }: { ghes: ClienteQuorumGhe[]; coleta
         })}
       </div>
       {coletaAberta ? (
-        <div className="mt-4 flex flex-wrap gap-5 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-2">
-            <i className="h-2 w-2 rounded-full bg-primary" /> Ritmo adequado
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <i className="h-2 w-2 rounded-full bg-aviso" /> Precisa de reforço
-          </span>
-          <span className="inline-flex items-center gap-2">
-            <i className="h-2 w-2 rounded-full bg-critico" /> Crítico
-          </span>
-        </div>
+        <FaixasLegenda className="mt-4 gap-x-5 text-xs" />
       ) : null}
     </>
   );
@@ -185,14 +177,9 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
             className="grid gap-3 border-b border-border py-5 md:grid-cols-[220px_minmax(0,1fr)_minmax(0,1fr)] md:gap-7"
           >
             <div>
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1.5 font-display text-[0.6875rem] font-medium uppercase tracking-[0.14em]",
-                  SEVERIDADE[grupo.severidade].text,
-                )}
-              >
-                <i className="h-[0.4375rem] w-[0.4375rem] rounded-full bg-current" />
-                {SEVERIDADE[grupo.severidade].label}
+              <span className="inline-flex items-center gap-1.5 font-display text-[0.6875rem] font-medium uppercase tracking-[0.14em] text-foreground">
+                <FaixaPonto cor={faixaPorId(FAIXA_DO_REFORCO[grupo.severidade]).cor} />
+                {faixaPorId(FAIXA_DO_REFORCO[grupo.severidade]).label}
               </span>
               <b className="mt-1.5 block font-display text-[0.9375rem] font-medium leading-snug">
                 {grupo.ghes.map((ghe) => ghe.nome).join(", ")}

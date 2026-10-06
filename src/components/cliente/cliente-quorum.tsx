@@ -4,7 +4,7 @@ import { Check, Info } from "lucide-react";
 
 import { BarraAnimada, Contagem, useContagem, useEntrada } from "@/src/components/cliente/cliente-motion";
 import { plural } from "@/src/components/cliente/cliente-status";
-import { severidadeGhe } from "@/src/core/services/cliente-narrativa.service";
+import { faixaDoGhe, faixaPorId } from "@/src/components/cliente/cliente-faixas";
 import { cn } from "@/src/lib/utils";
 import type { ClienteQuorum } from "@/src/types/cliente";
 
@@ -120,26 +120,6 @@ export function QuorumExplicacao({ quorum, coletaAberta }: { quorum: ClienteQuor
   );
 }
 
-// Escala do relatório semanal COPSOQ, aplicada às barras de GHE com a coleta aberta.
-const COR_SEVERIDADE = { ok: "bg-primary", atencao: "bg-primary", prioridade: "bg-aviso", critico: "bg-critico" } as const;
-const TEXTO_SEVERIDADE = { ok: "text-primary", atencao: "text-foreground", prioridade: "text-aviso", critico: "text-critico" } as const;
-
-export function ESCALA_LEGENDA() {
-  return (
-    <div className="flex flex-wrap gap-4 text-[0.6875rem] text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-2 w-2 rounded-full bg-primary" /> Ritmo adequado
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-2 w-2 rounded-full bg-aviso" /> Precisa de reforço
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-2 w-2 rounded-full bg-critico" /> Crítico
-      </span>
-    </div>
-  );
-}
-
 // Com a coleta aberta, GHEs com pendência primeiro: é onde o cliente precisa agir.
 // Encerrada, a ordem volta a ser a dos grupos e a coluna só registra como ficou.
 export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; coletaAberta: boolean }) {
@@ -151,11 +131,13 @@ export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; co
     : quorum.ghes;
 
   return (
+    // Com a coleta aberta cada GHE cai numa faixa do quórum (mesma escala e cores do card do
+    // topo); encerrada, todos aparecem na cor de quem concluiu.
     <ul className="grid gap-x-10 lg:grid-cols-2">
       {ghes.map((ghe, index) => {
         const faltam = Math.max(0, ghe.meta - ghe.respostas);
         const percentual = ghe.meta > 0 ? (Math.min(ghe.respostas, ghe.meta) / ghe.meta) * 100 : 100;
-        const severidade = coletaAberta ? severidadeGhe(ghe) : "ok";
+        const faixa = faixaPorId(coletaAberta ? faixaDoGhe(ghe) : "atingiu");
         return (
           <li
             key={ghe.nome}
@@ -174,7 +156,7 @@ export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; co
               className="col-span-2 row-start-2 h-1.5 sm:col-span-1 sm:row-start-auto"
               value={percentual}
               atraso={300 + index * 80}
-              indicatorClassName={COR_SEVERIDADE[severidade]}
+              indicatorClassName={faixa.barra}
             />
             <div className="w-28 text-right text-xs">
               {ghe.atingido ? (
@@ -183,7 +165,7 @@ export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; co
                   Completo
                 </span>
               ) : coletaAberta ? (
-                <span className={cn("font-semibold", TEXTO_SEVERIDADE[severidade])}>Faltam {faltam}</span>
+                <span className={cn("font-semibold", faixa.texto)}>Faltam {faltam}</span>
               ) : (
                 <span className="font-semibold">{numero.format(ghe.respostas)} {ghe.respostas === 1 ? "resposta" : "respostas"}</span>
               )}
