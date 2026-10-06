@@ -4,28 +4,33 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 
 import { useRouter } from "next/navigation";
 
-import { Eye, Search, X } from "lucide-react";
+import { Columns3, Eye, List, Search, X } from "lucide-react";
 
 import { LogoutButton } from "@/src/components/auth/logout-button";
-import { BarraEmpilhada, ORDINAL_TEAL } from "@/src/components/cliente/cliente-graficos";
-import { BarraAnimada, Contagem } from "@/src/components/cliente/cliente-motion";
+import { BarraEmpilhada, ORDINAL_TEAL, Rosca, Zonas } from "@/src/components/cliente/cliente-graficos";
+import { Contagem } from "@/src/components/cliente/cliente-motion";
 import { SITUACAO_META, pesquisasDaUnidade, situacaoDaPesquisa, type PesquisaSituacao } from "@/src/components/cliente/cliente-status";
 import { ClienteUnidadeDetalhe } from "@/src/components/cliente/cliente-unidade-detalhe";
 import { ClienteMobileHome, type ResumoGrupo } from "@/src/components/cliente/mobile/cliente-mobile-home";
 import { ClienteMobileUnidade } from "@/src/components/cliente/mobile/cliente-mobile-unidade";
 import { useIsMobile } from "@/src/components/cliente/use-mobile";
+import { ClienteKanban } from "@/src/components/cliente/cliente-kanban";
 import { ClienteUnidadesTable } from "@/src/components/cliente/cliente-unidades-table";
 import { Card, CardContent } from "@/src/components/ui/card";
 import { normalizeText } from "@/src/core/utils/normalize";
 import { cn } from "@/src/lib/utils";
 import type { ClientePainel, ClienteUnidade } from "@/src/types/cliente";
 
-type Aba = "em_analise" | "concluida" | "todas";
+type Visao = "lista" | "kanban";
+const VISAO_STORAGE_KEY = "cliente-visao";
 
-// "Em análise" é toda pesquisa aberta e ainda não concluída — da coleta ao relatório.
+type Aba = "em_coleta" | "em_analise" | "concluida" | "todas";
+
+// Na ordem da jornada: coleta de respostas, análise dos resultados, concluída.
 // Pesquisa não iniciada só aparece em "Todas".
 const ABAS: Array<{ id: Aba; label: string; situacoes: PesquisaSituacao[] | null }> = [
-  { id: "em_analise", label: "Em análise", situacoes: ["precisa_respostas", "minimo_atingido", "em_analise"] },
+  { id: "em_coleta", label: "Em coleta", situacoes: ["precisa_respostas", "minimo_atingido"] },
+  { id: "em_analise", label: "Em análise", situacoes: ["em_analise"] },
   { id: "concluida", label: "Concluídas", situacoes: ["concluida"] },
   { id: "todas", label: "Todas", situacoes: null },
 ];
@@ -34,14 +39,14 @@ const numero = new Intl.NumberFormat("pt-BR");
 
 type UnidadeComPesquisa = { unidade: ClienteUnidade; situacao: PesquisaSituacao; percentual: number };
 
-// Faixas da participação mínima (escala do relatório semanal). Também viram filtro da lista.
+// Faixas do quórum (participação mínima) (escala do relatório semanal). Também viram filtro da lista.
 type Faixa = "atingiu" | "70" | "40" | "0";
 
 const FAIXAS: Array<{ id: Faixa; label: string; cor: string }> = [
-  { id: "atingiu", label: "Atingiram", cor: "#00667C" },
-  { id: "70", label: "70% a 99%", cor: "#3E98AD" },
-  { id: "40", label: "40% a 69%", cor: "bg-aviso" },
-  { id: "0", label: "Abaixo de 40%", cor: "bg-critico" },
+  { id: "atingiu", label: "100%", cor: "#00667C" },
+  { id: "70", label: "70%\u00a0a\u00a099%", cor: "#3E98AD" },
+  { id: "40", label: "40%\u00a0a\u00a069%", cor: "#8FB1BB" },
+  { id: "0", label: "Até\u00a039%", cor: "bg-border" },
 ];
 
 function faixaDe(unidade: ClienteUnidade): Faixa | null {
@@ -120,12 +125,14 @@ function ResumoPesquisa({
   onFiltrar,
   onFiltrarFaixa,
   faixaAtiva,
+  abaAtiva,
 }: {
   itens: UnidadeComPesquisa[];
   loading: boolean;
   onFiltrar: (aba: Aba) => void;
   onFiltrarFaixa: (faixa: Faixa) => void;
   faixaAtiva: Faixa | null;
+  abaAtiva: Aba;
 }) {
   const carrosselRef = useRef<HTMLDivElement>(null);
   const [pagina, setPagina] = useState(0);
@@ -153,7 +160,7 @@ function ResumoPesquisa({
   const abaDoSegmento: Record<string, Aba> = {
     concluida: "concluida",
     em_analise: "em_analise",
-    coleta: "em_analise",
+    coleta: "em_coleta",
     nao_iniciada: "todas",
   };
 
@@ -173,31 +180,32 @@ function ResumoPesquisa({
   );
 
   return (
-    <Card>
-      <CardContent
+    <div>
+      {/* Três cards de mesma largura e altura. No celular viram carrossel. */}
+      <div
         ref={carrosselRef}
         onScroll={atualizarPagina}
-        className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain p-0 [scrollbar-width:none] lg:grid lg:snap-none lg:overflow-visible lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.2fr)_minmax(0,1.35fr)] [&::-webkit-scrollbar]:hidden"
+        className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto overscroll-x-contain px-1 pb-1 [scrollbar-width:none] lg:mx-0 lg:grid lg:snap-none lg:grid-cols-3 lg:gap-4 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"
       >
-        <div className="w-[86%] shrink-0 snap-start px-5 py-5 lg:w-auto lg:shrink lg:px-6">
+        <Card className="w-[86%] shrink-0 snap-start p-5 lg:w-auto lg:shrink lg:p-6">
           <Rotulo>Respostas recebidas</Rotulo>
           {loading ? (
             <Esqueleto />
           ) : (
-            <>
-              <p className="mt-1.5 text-3xl font-bold leading-none tracking-tight">
-                <Contagem valor={respostas} />
-                <span className="ml-1.5 text-base font-medium text-muted-foreground">/ {numero.format(convidados)}</span>
-              </p>
-              <p className="mt-1.5 truncate text-xs text-muted-foreground">
-                {taxa}% dos convidados já responderam
-              </p>
-              <BarraAnimada className="mt-4 h-2.5" value={taxa} indicatorClassName="bg-[#00667C]" />
-            </>
+            <div className="mt-1.5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-[2.1375rem] font-bold leading-none tracking-tight">
+                  <Contagem valor={respostas} />
+                  <span className="ml-1.5 text-[1.1875rem] font-medium text-muted-foreground">/ {numero.format(convidados)}</span>
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground">dos convidados já responderam</p>
+              </div>
+              <Rosca valor={taxa} ariaLabel={`${taxa}% dos convidados já responderam`} />
+            </div>
           )}
-        </div>
+        </Card>
 
-        <div className="w-[86%] shrink-0 snap-start border-l border-border px-5 py-5 lg:w-auto lg:shrink lg:px-6">
+        <Card className="w-[86%] shrink-0 snap-start p-5 lg:w-auto lg:shrink lg:p-6">
           <Rotulo>Situação das pesquisas</Rotulo>
           {loading ? (
             <Esqueleto />
@@ -211,16 +219,18 @@ function ResumoPesquisa({
               <div className="mt-4">
                 <BarraEmpilhada
                   ariaLabel="Unidades por situação da pesquisa"
+                  variante="horizontal"
+                  selecionados={faixaAtiva ? [] : Object.keys(abaDoSegmento).filter((id) => abaDoSegmento[id] === abaAtiva && abaAtiva !== "todas")}
                   segmentos={segmentos}
                   onSelect={(id) => onFiltrar(abaDoSegmento[id] ?? "todas")}
                 />
               </div>
             </>
           )}
-        </div>
+        </Card>
 
-        <div className="w-[86%] shrink-0 snap-start border-l border-border px-5 py-5 lg:w-auto lg:shrink lg:px-6">
-          <Rotulo>Participação mínima por unidade</Rotulo>
+        <Card className="w-[86%] shrink-0 snap-start p-5 lg:w-auto lg:shrink lg:p-6">
+          <Rotulo>Quórum de participação</Rotulo>
           {loading ? (
             <Esqueleto />
           ) : (
@@ -228,24 +238,25 @@ function ResumoPesquisa({
               <p className="mt-1.5 text-3xl font-bold leading-none tracking-tight">
                 <Contagem valor={comMinimo} />
                 <span className="ml-1.5 text-base font-medium text-muted-foreground">
-                  de {comQuorum.length} {comQuorum.length === 1 ? "atingiu" : "atingiram"}
+                  de {comQuorum.length} {comQuorum.length === 1 ? "atingiu" : "atingiram"} o quórum
                 </span>
               </p>
-              <p className="mt-1.5 truncate text-xs text-muted-foreground">Unidades por faixa do mínimo. Clique para filtrar.</p>
+              <p className="mt-1.5 truncate text-xs text-muted-foreground">Unidades por faixa de participação. Clique para filtrar.</p>
               <div className="mt-4">
-                <BarraEmpilhada
-                  ariaLabel="Unidades por faixa de participação mínima"
-                  segmentos={faixas}
-                  selecionado={faixaAtiva}
+                <Zonas
+                  ariaLabel="Unidades por faixa de participação no quórum"
+                  // Da zona mais distante do mínimo à que já atingiu 100%, na ordem de leitura.
+                  zonas={[...faixas].reverse()}
+                  selecionada={faixaAtiva}
                   onSelect={(id) => onFiltrarFaixa(id as Faixa)}
                 />
               </div>
             </>
           )}
-        </div>
-      </CardContent>
+        </Card>
+      </div>
       {/* Celular: os três indicadores viram carrossel; os pontos dizem qual está à vista. */}
-      <div className="flex justify-center gap-1.5 pb-3 lg:hidden" aria-hidden="true">
+      <div className="flex justify-center gap-1.5 pt-3 lg:hidden" aria-hidden="true">
         {[0, 1, 2].map((index) => (
           <span
             key={index}
@@ -253,7 +264,7 @@ function ResumoPesquisa({
           />
         ))}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -290,6 +301,31 @@ function ListSkeleton() {
   );
 }
 
+// Troca de conteúdo sem corte: o antigo some em fade e o novo entra em fade. Enquanto a
+// `chave` não muda (ex.: digitar na busca) o conteúdo atualiza na hora, sem animar.
+function Transicao({ chave, children }: { chave: string; children: React.ReactNode }) {
+  const [atual, setAtual] = useState(chave);
+  const [saindo, setSaindo] = useState(false);
+  const retido = useRef(children);
+  if (chave === atual) retido.current = children;
+
+  useEffect(() => {
+    if (chave === atual) return;
+    setSaindo(true);
+    const timer = setTimeout(() => {
+      setAtual(chave);
+      setSaindo(false);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [chave, atual]);
+
+  return (
+    <div className={cn("transition-opacity ease-out motion-reduce:transition-none", saindo ? "opacity-0 duration-150" : "opacity-100 duration-300")}>
+      {retido.current}
+    </div>
+  );
+}
+
 export default function ClientePageClient({ initialGrupo }: { initialGrupo?: string }) {
   const router = useRouter();
   const [grupos, setGrupos] = useState<string[]>([]);
@@ -297,11 +333,33 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
   const [painel, setPainel] = useState<ClientePainel | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [aba, setAba] = useState<Aba>("em_analise");
+  const [aba, setAba] = useState<Aba>("em_coleta");
   const [faixa, setFaixa] = useState<Faixa | null>(null);
   const [busca, setBusca] = useState("");
   const [aberta, setAberta] = useState<ClienteUnidade | null>(null);
   const buscaAplicada = useDeferredValue(busca);
+  const [visao, setVisao] = useState<Visao>("lista");
+
+  // A escolha da visão é do usuário e vale nas próximas visitas.
+  useEffect(() => {
+    try {
+      const salva = window.localStorage.getItem(VISAO_STORAGE_KEY);
+      if (salva === "lista" || salva === "kanban") setVisao(salva);
+    } catch {
+      // sem storage: fica na lista
+    }
+  }, []);
+
+  const trocarVisao = (proxima: Visao) => {
+    setVisao(proxima);
+    // O kanban já separa por etapa: abre com todas as colunas, não só a da aba em uso.
+    if (proxima === "kanban") setAba("todas");
+    try {
+      window.localStorage.setItem(VISAO_STORAGE_KEY, proxima);
+    } catch {
+      // sem storage: vale só nesta visita
+    }
+  };
 
   useEffect(() => {
     fetchJson<{ grupos: string[] }>("/api/cliente/painel")
@@ -339,7 +397,7 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
   const trocarGrupo = useCallback(
     (proximo: string) => {
       setGrupo(proximo);
-      setAba("em_analise");
+      setAba("em_coleta");
       setFaixa(null);
       setBusca("");
       setAberta(null);
@@ -446,6 +504,7 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
               setFaixa(null);
             }}
             faixaAtiva={faixa}
+            abaAtiva={aba}
             onFiltrarFaixa={(proxima) => {
               // A faixa vale para qualquer situação: a lista abre em "Todas" com o recorte.
               setAba("todas");
@@ -455,7 +514,7 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
 
           <div className="mt-2 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div
-              className="grid grid-cols-3 gap-1 rounded-lg border border-border bg-card p-1 md:-mx-1 md:flex md:overflow-x-auto md:rounded-none md:border-0 md:bg-transparent md:px-1 md:pb-1 md:pt-0"
+              className="grid grid-cols-4 gap-1 rounded-lg border border-border bg-card p-1 md:-mx-1 md:flex md:overflow-x-auto md:rounded-none md:border-0 md:bg-transparent md:px-1 md:pb-1 md:pt-0"
               role="tablist"
               aria-label="Situação da pesquisa"
             >
@@ -481,9 +540,9 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
                 );
               })}
               {faixaAtual ? (
-                <div className="col-span-3 mt-1 inline-flex animate-fade-in items-center justify-between gap-2 rounded-full border border-border bg-card py-1 pl-3 pr-1 text-sm shadow-sm md:col-span-1 md:ml-2 md:mt-0 md:shrink-0 md:justify-start">
+                <div className="col-span-4 mt-1 inline-flex animate-fade-in items-center justify-between gap-2 rounded-full border border-border bg-card py-1 pl-3 pr-1 text-sm shadow-sm md:col-span-1 md:ml-2 md:mt-0 md:shrink-0 md:justify-start">
                   <span className="inline-flex min-w-0 items-center gap-2">
-                    <span className="text-muted-foreground">Participação</span>
+                    <span className="text-muted-foreground">Quórum</span>
                     <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
                       <span
                         className={cn("h-2 w-2 shrink-0 rounded-full", !faixaAtual.cor.startsWith("#") && faixaAtual.cor)}
@@ -507,7 +566,30 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
                 </div>
               ) : null}
             </div>
-            <label className="relative block md:w-72">
+            <div className="flex items-center gap-2">
+              <div className="inline-flex shrink-0 rounded-md border border-border bg-card p-0.5" role="group" aria-label="Visualização">
+                {(
+                  [
+                    { id: "lista", label: "Lista", Icone: List },
+                    { id: "kanban", label: "Kanban", Icone: Columns3 },
+                  ] as const
+                ).map(({ id, label, Icone }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={visao === id}
+                    onClick={() => trocarVisao(id)}
+                    className={cn(
+                      "inline-flex h-9 items-center gap-1.5 rounded px-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      visao === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    <Icone className="h-4 w-4" />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                ))}
+              </div>
+            <label className="relative block min-w-0 flex-1 md:w-72 md:flex-none">
               <span className="sr-only">Buscar unidade</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -527,8 +609,10 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
                 </button>
               ) : null}
             </label>
+            </div>
           </div>
 
+          <Transicao chave={`${error ? "erro" : loading ? "carregando" : "pronto"}-${visao}-${aba}-${faixa}`}>
           {error ? (
             <Card>
               <CardContent className="py-10 text-center">
@@ -538,9 +622,12 @@ export default function ClientePageClient({ initialGrupo }: { initialGrupo?: str
             </Card>
           ) : loading ? (
             <ListSkeleton />
+          ) : visao === "kanban" ? (
+            <ClienteKanban unidades={visiveis} onOpen={setAberta} />
           ) : (
             <ClienteUnidadesTable unidades={visiveis} onOpen={setAberta} />
           )}
+          </Transicao>
         </div>
       </div>
 
