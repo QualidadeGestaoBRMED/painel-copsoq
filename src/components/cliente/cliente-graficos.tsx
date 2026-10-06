@@ -28,13 +28,18 @@ export function BarraEmpilhada({
   segmentos,
   onSelect,
   selecionado = null,
+  selecionados = [],
   ariaLabel,
+  variante = "barra",
 }: {
   segmentos: Segmento[];
   onSelect?: (id: string) => void;
   // Segmento que está filtrando a tela: fica em destaque enquanto o filtro valer.
   selecionado?: string | null;
+  // Variante horizontal: segmentos que a aba/filtro em uso está marcando.
+  selecionados?: string[];
   ariaLabel: string;
+  variante?: "barra" | "horizontal";
 }) {
   const entrou = useEntrada();
   const [hover, setHover] = useState<string | null>(null);
@@ -43,6 +48,72 @@ export function BarraEmpilhada({
   const visiveis = segmentos.filter((item) => item.valor > 0);
 
   const corDe = (item: Segmento) => (isHex(item.cor) ? { backgroundColor: item.cor } : undefined);
+
+  const ativo = (id: string) => foco === id || selecionados.includes(id);
+
+  if (variante === "horizontal") {
+    return (
+      <ul role="img" aria-label={ariaLabel} className="space-y-2">
+        {segmentos.map((item, index) => {
+          const percentual = total > 0 ? Math.round((item.valor / total) * 100) : 0;
+          const linha = (
+            <>
+              <span
+                className={cn(
+                  "w-28 shrink-0 truncate text-left text-xs text-muted-foreground transition-colors",
+                  ativo(item.id) && "font-semibold text-foreground",
+                )}
+              >
+                {item.label}
+              </span>
+              <span
+                className={cn(
+                  "h-3 min-w-0 flex-1 overflow-hidden rounded-full bg-muted transition-shadow",
+                  ativo(item.id) && "ring-2 ring-primary/40",
+                )}
+              >
+                <span
+                  className={cn(
+                    "block h-full rounded-full transition-[width] duration-[1200ms] ease-out motion-reduce:transition-none",
+                    !isHex(item.cor) && item.cor,
+                  )}
+                  style={{
+                    ...corDe(item),
+                    width: `${entrou ? percentual : 0}%`,
+                    transitionDelay: `${150 + index * 120}ms`,
+                  }}
+                />
+              </span>
+              <span className="w-14 shrink-0 text-right text-xs">
+                <span className="font-semibold text-foreground">{item.valor}</span>
+                <span className="ml-1 text-muted-foreground">{percentual}%</span>
+              </span>
+            </>
+          );
+          const classe = cn(
+            "flex w-full items-center gap-2 rounded px-1 py-0.5 transition-colors",
+            ativo(item.id) && "bg-muted/70",
+            item.valor === 0 && "opacity-50",
+          );
+          return (
+            <li key={item.id} onMouseEnter={() => setHover(item.id)} onMouseLeave={() => setHover(null)}>
+              {onSelect && item.valor > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => onSelect(item.id)}
+                  className={cn(classe, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40")}
+                >
+                  {linha}
+                </button>
+              ) : (
+                <div className={classe}>{linha}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
 
   return (
     <div>
@@ -109,5 +180,84 @@ export function BarraEmpilhada({
         })}
       </ul>
     </div>
+  );
+}
+
+// Rosca de um valor só (0-100) com o percentual no centro. O arco cresce na entrada.
+export function Rosca({ valor, ariaLabel, cor = "#00667C" }: { valor: number; ariaLabel: string; cor?: string }) {
+  const entrou = useEntrada();
+  const raio = 40;
+  const circunferencia = 2 * Math.PI * raio;
+  const preenchido = (Math.min(100, Math.max(0, valor)) / 100) * circunferencia;
+
+  return (
+    <div role="img" aria-label={ariaLabel} className="relative h-40 w-40 shrink-0">
+      <svg viewBox="0 0 100 100" className="h-full w-full -rotate-90" aria-hidden="true">
+        <circle cx="50" cy="50" r={raio} fill="none" strokeWidth="12" className="stroke-muted" />
+        <circle
+          cx="50"
+          cy="50"
+          r={raio}
+          fill="none"
+          strokeWidth="12"
+          strokeLinecap="round"
+          stroke={cor}
+          strokeDasharray={`${entrou ? preenchido : 0} ${circunferencia}`}
+          className="transition-[stroke-dasharray] duration-[1200ms] ease-out motion-reduce:transition-none"
+        />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-4xl font-bold tabular-nums text-primary">{valor}%</span>
+    </div>
+  );
+}
+
+export type Zona = {
+  id: string;
+  label: string;
+  valor: number;
+  cor: string;
+};
+
+// Quantas unidades caem em cada zona de uma escala, da pior à melhor, lado a lado.
+// A faixa colorida no topo de cada zona dá a cor; a contagem é o dado. Clicar filtra.
+export function Zonas({
+  zonas,
+  selecionada = null,
+  onSelect,
+  ariaLabel,
+}: {
+  zonas: Zona[];
+  selecionada?: string | null;
+  onSelect?: (id: string) => void;
+  ariaLabel: string;
+}) {
+  return (
+    <ul role="group" aria-label={ariaLabel} className="grid grid-cols-4 gap-1.5">
+      {zonas.map((zona) => {
+        const ativa = selecionada === zona.id;
+        return (
+          <li key={zona.id} className="min-w-0">
+            <button
+              type="button"
+              aria-pressed={ativa}
+              disabled={!onSelect || zona.valor === 0}
+              onClick={() => onSelect?.(zona.id)}
+              className={cn(
+                "flex w-full flex-col items-center rounded-lg px-1.5 pb-2.5 pt-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 enabled:hover:bg-muted/70",
+                ativa ? "bg-muted/70 ring-2 ring-primary/40" : "bg-muted/30",
+                zona.valor === 0 && "opacity-50",
+              )}
+            >
+              <span
+                className={cn("h-1.5 w-full rounded-full", !isHex(zona.cor) && zona.cor)}
+                style={isHex(zona.cor) ? { backgroundColor: zona.cor } : undefined}
+              />
+              <span className="mt-2 text-2xl font-bold leading-none tabular-nums">{zona.valor}</span>
+              <span className="mt-1.5 text-balance text-[0.6875rem] leading-tight text-muted-foreground">{zona.label}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
