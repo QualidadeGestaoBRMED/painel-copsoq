@@ -146,13 +146,11 @@ function ResumoPesquisa({
     { id: "concluida", label: "Concluídas", valor: conta("concluida"), cor: ORDINAL_TEAL[2] },
     { id: "em_analise", label: "Em análise", valor: conta("em_analise"), cor: ORDINAL_TEAL[1] },
     { id: "coleta", label: "Em coleta", valor: conta("precisa_respostas", "minimo_atingido"), cor: ORDINAL_TEAL[0] },
-    { id: "nao_iniciada", label: "Não iniciadas", valor: conta("nao_iniciada"), cor: "bg-border" },
   ];
   const abaDoSegmento: Record<string, Aba> = {
     concluida: "concluida",
     em_analise: "em_analise",
     coleta: "em_coleta",
-    nao_iniciada: "todas",
   };
 
   const faixas = FAIXAS.map((faixa) => ({
@@ -203,7 +201,7 @@ function ResumoPesquisa({
           ) : (
             <>
               <p className="mt-1.5 text-3xl font-bold leading-none tracking-tight">
-                <Contagem valor={itens.length} />
+                <Contagem valor={segmentos.reduce((acc, item) => acc + item.valor, 0)} />
                 <span className="ml-1.5 text-base font-medium text-muted-foreground">unidades</span>
               </p>
               <p className="mt-1.5 truncate text-xs text-muted-foreground">Unidades por etapa da pesquisa. Clique para filtrar.</p>

@@ -43,12 +43,6 @@ const COLUNAS: Array<{
     situacoes: ["concluida"],
     cor: "#00667C",
   },
-  {
-    id: "nao_iniciada",
-    label: "Não iniciadas",
-    situacoes: ["nao_iniciada"],
-    cor: "hsl(var(--border))",
-  },
 ];
 
 function UnidadeCard({
@@ -123,7 +117,7 @@ function ClienteKanbanComponent({
   );
 
   return (
-    <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2 lg:grid lg:snap-none lg:grid-cols-4 lg:overflow-visible">
+    <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2 lg:grid lg:snap-none lg:grid-cols-3 lg:overflow-visible">
       {colunas.map((coluna) => (
         <section
           key={coluna.id}
