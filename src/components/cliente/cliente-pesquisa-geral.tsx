@@ -3,6 +3,7 @@
 import { Check, ClipboardList } from "lucide-react";
 
 import { useEntrada } from "@/src/components/cliente/cliente-motion";
+import { QuandoRespondem } from "@/src/components/cliente/cliente-quando-respondem";
 import { PesquisaEvolucao, temEvolucao } from "@/src/components/cliente/cliente-pesquisa-evolucao";
 import {
   ParticipacaoRing,
@@ -189,6 +190,8 @@ export function PesquisaGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
       ) : null}
 
       <OndeReforcar pesquisa={pesquisa} />
+
+      <QuandoRespondem totalRespostas={quorum?.totalRespostas ?? null} />
 
       {temEvolucao(pesquisa) ? (
         <Secao

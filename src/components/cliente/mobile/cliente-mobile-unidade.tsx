@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronLeft, ClipboardList, FileDown } from "lucide-react";
 
 import { FaixaPonto, faixaDoGhe, faixaPorId, type Faixa } from "@/src/components/cliente/cliente-faixas";
+import { QuandoRespondem } from "@/src/components/cliente/cliente-quando-respondem";
 import { BarraAnimada, Contagem } from "@/src/components/cliente/cliente-motion";
 import { PesquisaStepper } from "@/src/components/cliente/cliente-pesquisa-geral";
 import { PesquisaEvolucao, temEvolucao } from "@/src/components/cliente/cliente-pesquisa-evolucao";
@@ -172,6 +173,7 @@ function VisaoGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
       </SecaoMobile>
       <Grupos pesquisa={pesquisa} />
       <OndeReforcar pesquisa={pesquisa} />
+      <QuandoRespondem totalRespostas={pesquisa.quorum?.totalRespostas ?? null} />
       {temEvolucao(pesquisa) ? (
         <SecaoMobile titulo="Evolução" descricao="Quanto tempo cada etapa levou.">
           <div className="rounded-2xl border border-border bg-card p-4">
