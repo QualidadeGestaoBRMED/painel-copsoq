@@ -4,7 +4,6 @@ import { Check, Info } from "lucide-react";
 
 import { BarraAnimada, Contagem, useContagem, useEntrada } from "@/src/components/cliente/cliente-motion";
 import { plural } from "@/src/components/cliente/cliente-status";
-import { faixaDoGhe, faixaPorId } from "@/src/components/cliente/cliente-faixas";
 import { cn } from "@/src/lib/utils";
 import type { ClienteQuorum } from "@/src/types/cliente";
 
@@ -17,9 +16,9 @@ export function ParticipacaoRing({ percentual, atingido }: { percentual: number;
   const circunferencia = 2 * Math.PI * raio;
   const preenchido = (Math.min(100, Math.max(0, percentual)) / 100) * circunferencia;
   return (
-    <div className="relative h-24 w-24 shrink-0 self-center sm:h-36 sm:w-36 md:self-auto">
+    <div className="relative h-24 w-24 shrink-0 self-center sm:h-[8.75rem] sm:w-[8.75rem] md:self-auto">
       <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
-        <circle cx="60" cy="60" r={raio} fill="none" strokeWidth="10" className="stroke-muted" />
+        <circle cx="60" cy="60" r={raio} fill="none" strokeWidth="10" className="stroke-[#eceff1]" />
         <circle
           cx="60"
           cy="60"
@@ -30,33 +29,49 @@ export function ParticipacaoRing({ percentual, atingido }: { percentual: number;
           strokeDasharray={`${entrou ? preenchido : 0} ${circunferencia}`}
           className={cn(
             "transition-[stroke-dasharray] duration-[1800ms] ease-out motion-reduce:transition-none",
-            atingido ? "stroke-primary" : "stroke-secondary",
+            "stroke-primary",
           )}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className={cn("text-2xl font-bold leading-none tabular-nums sm:text-3xl", atingido ? "text-primary" : "text-foreground")}>
+        <span className="font-display text-2xl font-bold leading-none tabular-nums text-primary sm:text-[1.875rem]">
           {exibido}%
         </span>
         <span className="mt-1 text-[0.625rem] leading-tight text-muted-foreground sm:text-[0.6875rem]">
-          da participação
+          do quórum de
           <br />
-          mínima
+          participação
         </span>
       </div>
     </div>
   );
 }
 
+// Texto de apoio num ícone: aparece no hover e no foco do teclado.
+export function Dica({ texto, rotulo }: { texto: React.ReactNode; rotulo?: string }) {
+  return (
+    <span className="group relative inline-flex cursor-help text-muted-foreground/70" tabIndex={0} aria-label={rotulo ?? (typeof texto === "string" ? texto : undefined)}>
+      <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute bottom-[calc(100%+0.5rem)] left-1/2 z-10 w-60 -translate-x-1/2 rounded-lg bg-foreground px-3 py-2 text-xs font-normal normal-case leading-snug tracking-normal text-background opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100"
+      >
+        {texto}
+      </span>
+    </span>
+  );
+}
+
 export function QuorumResumoNumeros({ quorum }: { quorum: ClienteQuorum }) {
   const taxa = quorum.totalColaboradores > 0 ? Math.round((quorum.totalRespostas / quorum.totalColaboradores) * 100) : 0;
   const ghesOk = quorum.ghes.filter((ghe) => ghe.atingido).length;
-  const itens = [
+  const itens: Array<{ label: string; value: React.ReactNode; dica?: string }> = [
     { label: "Respostas recebidas", value: <Contagem valor={quorum.totalRespostas} /> },
     { label: "Colaboradores convidados", value: <Contagem valor={quorum.totalColaboradores} /> },
     { label: "Taxa de resposta", value: <Contagem valor={taxa} sufixo="%" /> },
     {
-      label: "GHEs completos",
+      label: "GHEs com quórum atingido",
+      dica: "GHE (Grupo Homogêneo de Exposição): grupo de colaboradores expostos a riscos semelhantes.",
       value: (
         <>
           <Contagem valor={ghesOk} /> de {quorum.ghes.length}
@@ -68,8 +83,11 @@ export function QuorumResumoNumeros({ quorum }: { quorum: ClienteQuorum }) {
     <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-4">
       {itens.map((item) => (
         <div key={item.label}>
-          <dt className="text-[0.6875rem] font-semibold uppercase tracking-wide text-muted-foreground">{item.label}</dt>
-          <dd className="mt-1 text-xl font-bold leading-none tabular-nums">{item.value}</dd>
+          <dt className="flex items-center gap-1 text-[0.6875rem] font-medium uppercase tracking-wide text-muted-foreground">
+            {item.label}
+            {item.dica ? <Dica texto={item.dica} /> : null}
+          </dt>
+          <dd className="mt-1 font-display text-[1.3125rem] font-semibold leading-none tabular-nums">{item.value}</dd>
         </div>
       ))}
     </dl>
@@ -94,13 +112,13 @@ export function QuorumExplicacao({ quorum, coletaAberta }: { quorum: ClienteQuor
       )}
       <p>
         {quorum.atingido ? (
-          "Todos os grupos atingiram a participação mínima. A pesquisa teve respostas suficientes para a análise."
+          "Todos os grupos atingiram o quórum de participação. A pesquisa teve respostas suficientes para a análise."
         ) : !coletaAberta ? (
           <>
-            <strong className="font-semibold">Coleta encerrada.</strong>{" "}
+            <strong className="font-semibold">Coleta finalizada.</strong>{" "}
             <span className="text-muted-foreground">
               A pesquisa recebeu {plural(quorum.totalRespostas, "resposta", "respostas")} de{" "}
-              {plural(quorum.totalColaboradores, "colaborador convidado", "colaboradores convidados")} e seguiu para as
+              {plural(quorum.totalColaboradores, "colaborador convidado", "colaboradores convidados")} e seguiu às
               próximas etapas.
             </span>
           </>
@@ -120,8 +138,8 @@ export function QuorumExplicacao({ quorum, coletaAberta }: { quorum: ClienteQuor
   );
 }
 
+// Um grupo por linha: nome, barra de respostas sobre convidados, contagem e o estado do quórum.
 // Com a coleta aberta, GHEs com pendência primeiro: é onde o cliente precisa agir.
-// Encerrada, a ordem volta a ser a dos grupos e a coluna só registra como ficou.
 export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; coletaAberta: boolean }) {
   const ghes = coletaAberta
     ? [...quorum.ghes].sort((a, b) => {
@@ -131,48 +149,30 @@ export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; co
     : quorum.ghes;
 
   return (
-    // Com a coleta aberta cada GHE cai numa faixa do quórum (mesma escala e cores do card do
-    // topo); encerrada, todos aparecem na cor de quem concluiu.
-    <ul className="grid gap-x-10 lg:grid-cols-2">
+    <ul className="grid gap-3">
       {ghes.map((ghe, index) => {
-        const faltam = Math.max(0, ghe.meta - ghe.respostas);
-        const percentual = ghe.meta > 0 ? (Math.min(ghe.respostas, ghe.meta) / ghe.meta) * 100 : 100;
-        const faixa = faixaPorId(coletaAberta ? faixaDoGhe(ghe) : "atingiu");
+        const percentual = ghe.colaboradores > 0 ? Math.min(100, (ghe.respostas / ghe.colaboradores) * 100) : 0;
         return (
           <li
             key={ghe.nome}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-b border-border/70 py-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:gap-4"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-[0.8125rem] sm:grid-cols-[minmax(0,150px)_minmax(0,1fr)_60px_120px] sm:gap-3"
           >
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium" title={ghe.nome}>
-                {ghe.nome}
-              </p>
-              <p className="text-[0.6875rem] text-muted-foreground">
-                {plural(ghe.colaboradores, "colaborador", "colaboradores")}
-              </p>
-            </div>
+            <span className="truncate" title={ghe.nome}>
+              {ghe.nome}
+            </span>
             {/* No celular a barra desce para a linha de baixo, de ponta a ponta. */}
             <BarraAnimada
-              className="col-span-2 row-start-2 h-1.5 sm:col-span-1 sm:row-start-auto"
+              className="col-span-2 row-start-2 h-2 sm:col-span-1 sm:row-start-auto"
               value={percentual}
               atraso={300 + index * 80}
-              indicatorClassName={faixa.barra}
+              indicatorClassName={ghe.atingido ? "bg-primary" : "bg-[#9bbcc4]"}
             />
-            <div className="w-28 text-right text-xs">
-              {ghe.atingido ? (
-                <span className="inline-flex items-center gap-1 font-semibold text-primary">
-                  <Check className="h-3 w-3" strokeWidth={3} />
-                  Completo
-                </span>
-              ) : coletaAberta ? (
-                <span className={cn("font-semibold", faixa.texto)}>Faltam {faltam}</span>
-              ) : (
-                <span className="font-semibold">{numero.format(ghe.respostas)} {ghe.respostas === 1 ? "resposta" : "respostas"}</span>
-              )}
-              <p className="tabular-nums text-muted-foreground">
-                {numero.format(ghe.respostas)} de {numero.format(ghe.meta)} mín.
-              </p>
-            </div>
+            <span className="text-right tabular-nums text-muted-foreground">
+              {numero.format(ghe.respostas)} / {numero.format(ghe.colaboradores)}
+            </span>
+            <span className={cn("text-right text-xs sm:text-left", ghe.atingido ? "font-medium text-primary" : "text-muted-foreground")}>
+              {ghe.atingido ? "Quórum atingido" : "Abaixo do quórum"}
+            </span>
           </li>
         );
       })}

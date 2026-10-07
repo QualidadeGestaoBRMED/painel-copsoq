@@ -68,26 +68,27 @@ export function ClienteUnidadeDetalhe({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex animate-fade-in items-center justify-center bg-background/70 p-0 backdrop-blur-sm sm:p-4"
+      className="fixed inset-x-0 bottom-0 top-14 z-40 flex animate-fade-in items-center justify-center bg-foreground/20 p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
+        data-modal-unidade
         aria-modal="true"
         aria-label={`Pesquisa de ${unidade.nome}`}
-        className="h-[100dvh] w-full max-w-7xl animate-dialog-in overflow-y-auto overscroll-contain bg-background text-card-foreground shadow-lg motion-reduce:animate-none sm:h-auto sm:max-h-[94vh] sm:rounded-lg sm:border sm:border-border"
+        className="h-full w-full animate-dialog-in overflow-y-auto overscroll-contain bg-[#fafbfb] text-card-foreground shadow-lg motion-reduce:animate-none sm:h-auto sm:max-h-[min(94vh,calc(100dvh-5rem))] sm:max-w-7xl sm:rounded-xl sm:border sm:border-border"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="sticky top-0 z-20 border-b border-border bg-card px-4 pt-3 sm:px-6 sm:pt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="max-w-full truncate text-lg font-semibold leading-tight sm:overflow-visible sm:whitespace-normal sm:text-xl sm:leading-7">
+                <h2 className="max-w-full truncate font-display text-lg font-semibold leading-tight sm:overflow-visible sm:whitespace-normal sm:text-[1.375rem] sm:leading-7">
                   {unidade.nome}
                 </h2>
-                <StatusBadge tone={SITUACAO_TONE[situacao]} className="hidden sm:inline-flex">
+                <span className={cn("hidden rounded-md px-2 py-0.5 text-xs font-medium sm:inline-flex", situacao === "concluida" ? "bg-[#e9edef] text-foreground" : "bg-primary/10 text-primary")}>
                   {SITUACAO_META[situacao].label}
-                </StatusBadge>
+                </span>
               </div>
               {/* Celular: selo, pesquisa e data numa linha só (o grupo o cliente já sabe);
                   do sm em diante, a linha de sempre. */}
@@ -120,12 +121,13 @@ export function ClienteUnidadeDetalhe({
                   variant="outline"
                   size="sm"
                   onClick={() => setRelatorio(true)}
-                  aria-label="Exportar relatório"
-                  title="Exportar relatório"
-                  className="h-9 w-9 px-0 sm:h-9 sm:w-auto sm:px-3"
+                  data-tour="modal-exportar"
+                  aria-label="Exportar informativo"
+                  title="Exportar informativo"
+                  className="h-9 w-9 border-primary px-0 text-primary hover:bg-primary/10 hover:text-primary sm:h-9 sm:w-auto sm:px-3.5"
                 >
                   <FileDown className="h-4 w-4" />
-                  <span className="hidden sm:inline">Exportar relatório</span>
+                  <span className="hidden sm:inline">Exportar informativo</span>
                 </Button>
               ) : null}
               <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar detalhes">
@@ -135,7 +137,7 @@ export function ClienteUnidadeDetalhe({
           </div>
 
           <div className="mt-2 flex flex-wrap items-end justify-between gap-3 sm:mt-3">
-            <div role="tablist" aria-label="Conteúdo" className="-mb-px flex w-full gap-0 sm:w-auto sm:gap-6">
+            <div data-tour="modal-abas" role="tablist" aria-label="Conteúdo" className="-mb-px flex w-full gap-0 sm:w-auto sm:gap-6">
               {(
                 [
                   { id: "geral", label: "Visão geral", icon: LayoutDashboard },

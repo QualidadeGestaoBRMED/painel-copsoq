@@ -13,7 +13,7 @@ type Barra = {
   status: "concluida" | "atual" | "pendente";
   inicio: number;
   fim: number;
-  // "Pesquisa concluída" é um instante, não um período: vira marco na linha.
+  // "Pesquisa finalizada" é um instante, não um período: vira marco na linha.
   marco: boolean;
 };
 
@@ -55,12 +55,16 @@ export function PesquisaEvolucao({ pesquisa, agora = Date.now() }: { pesquisa: C
     <div>
       <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm">
-          <span className="font-semibold">{concluida ? "Concluída em " : "Aberta há "}{plural(totalDias, "dia", "dias")}</span>
-          <span className="text-muted-foreground"> · desde {formatData(new Date(inicioDominio).toISOString())}</span>
+          <span className="font-semibold">{concluida ? `Finalizada em ${formatData(new Date(fimDados).toISOString())}` : `Iniciada há ${plural(totalDias, "dia", "dias")}`}</span>
+          <span className="text-muted-foreground">
+            {concluida
+              ? ` · duração total de ${plural(totalDias, "dia", "dias")}`
+              : ` · desde ${formatData(new Date(inicioDominio).toISOString())}`}
+          </span>
         </p>
         <div className="flex items-center gap-4 text-[0.6875rem] text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-4 rounded-sm bg-primary" /> Concluída
+            <span className="h-2 w-4 rounded-sm bg-primary" /> Finalizada
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-4 rounded-sm bg-secondary" /> Em andamento
@@ -169,7 +173,7 @@ export function PesquisaEvolucao({ pesquisa, agora = Date.now() }: { pesquisa: C
                       entrou ? "scale-100 opacity-100" : "scale-0 opacity-0",
                     )}
                     style={{ marginLeft: `${pos(barra.inicio)}%`, ...atraso }}
-                    title={`Concluída em ${formatData(new Date(barra.inicio).toISOString())}`}
+                    title={`Finalizada em ${formatData(new Date(barra.inicio).toISOString())}`}
                   />
                 ) : (
                   <span

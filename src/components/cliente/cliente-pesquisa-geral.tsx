@@ -3,7 +3,8 @@
 import { Check, ClipboardList } from "lucide-react";
 
 import { useEntrada } from "@/src/components/cliente/cliente-motion";
-import { QuandoRespondem } from "@/src/components/cliente/cliente-quando-respondem";
+import { Secao } from "@/src/components/cliente/cliente-secao";
+import { RespostasSemana } from "@/src/components/cliente/cliente-respostas-semana";
 import { PesquisaEvolucao, temEvolucao } from "@/src/components/cliente/cliente-pesquisa-evolucao";
 import {
   ParticipacaoRing,
@@ -13,7 +14,6 @@ import {
 } from "@/src/components/cliente/cliente-quorum";
 import {
   FaixaPonto,
-  FaixasLegenda,
   faixaPorId,
   type Faixa,
 } from "@/src/components/cliente/cliente-faixas";
@@ -84,22 +84,31 @@ export function PesquisaStepper({ etapas }: { etapas: ClienteEtapa[] }) {
   );
 }
 
-function Secao({ title, description, aside, children }: { title: string; description?: string; aside?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className="rounded-lg border border-border bg-card">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
-        <div>
-          <h3 className="text-sm font-semibold">{title}</h3>
-          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
-        </div>
-        {aside}
-      </header>
-      <div className="px-4 py-4 sm:px-6">{children}</div>
-    </section>
-  );
-}
-
 // A urgência do reforço é dita pela faixa do quórum em que o grupo está, não por um rótulo à parte.
+// Legenda das faixas do reforço: a tag como aparece na lista e o que ela pede, em uma linha.
+const LEGENDA_DAS_FAIXAS: Array<{ faixa: Faixa; texto: string }> = [
+  { faixa: "0", texto: "Urgente: reforçar já" },
+  { faixa: "40", texto: "Prioridade de reforço" },
+  { faixa: "70", texto: "Falta pouco: um lembrete resolve" },
+];
+
+const EXPLICACAO_DAS_FAIXAS = (
+  <>
+    <span className="block">Quanto do mínimo de respostas de cada grupo já chegou:</span>
+    <span className="mt-2 grid gap-1.5">
+      {LEGENDA_DAS_FAIXAS.map(({ faixa, texto }) => (
+        <span key={faixa} className="grid grid-cols-[5.25rem_minmax(0,1fr)] items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded bg-white/15 px-1.5 py-0.5 font-semibold">
+            <FaixaPonto cor={faixaPorId(faixa).cor} />
+            {faixaPorId(faixa).label}
+          </span>
+          {texto}
+        </span>
+      ))}
+    </span>
+  </>
+);
+
 const FAIXA_DO_REFORCO: Record<ReforcoAgrupado["severidade"], Faixa> = { critico: "0", prioridade: "40", atencao: "70" };
 
 // Ideia do relatório semanal: além de mostrar quem está atrás, dizer o que fazer com cada grupo.
@@ -108,7 +117,9 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
   if (grupos.length === 0) return null;
   return (
     <Secao
+      tour="modal-reforco"
       title="Onde reforçar a comunicação"
+      dica={EXPLICACAO_DAS_FAIXAS}
       description="Do mais urgente ao menos. O reforço é de mobilização dos grupos, não de cobrança individual."
     >
       <ul className="divide-y divide-border/70">
@@ -148,12 +159,21 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
   );
 }
 
+// Intervalo da coleta, da abertura até hoje (ou até a finalização).
+function intervaloDaPesquisa(pesquisa: ClientePesquisa) {
+  const agora = Date.now();
+  const inicio = pesquisa.inicioColeta ? new Date(pesquisa.inicioColeta).getTime() : agora - 6 * 86_400_000;
+  const fins = pesquisa.etapas.map((etapa) => (etapa.fim ? new Date(etapa.fim).getTime() : 0));
+  const fim = pesquisa.status === "concluida" ? Math.max(...fins, inicio) : agora;
+  return { inicio, fim: Math.max(fim, inicio + 86_400_000) };
+}
+
 export function PesquisaGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
   const quorum = pesquisa.quorum;
   return (
     <div className="space-y-4">
-      <section className="rounded-lg border border-border bg-card">
-        <div className="bg-muted/30 p-4 sm:p-6">
+      <section data-tour="modal-resumo" className="rounded-xl border border-border bg-card">
+        <div className="p-4 sm:p-5">
           {quorum ? (
             <div className="flex flex-col gap-5 sm:gap-8 md:flex-row md:items-center">
               <ParticipacaoRing percentual={quorum.percentual} atingido={quorum.atingido || !pesquisa.coletaAberta} />
@@ -169,21 +189,17 @@ export function PesquisaGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
             </div>
           )}
         </div>
-        <div className="border-t border-border px-4 py-5 sm:px-6">
-          <p className="mb-4 text-[0.6875rem] font-semibold uppercase tracking-wide text-muted-foreground">Etapas da pesquisa</p>
+        <div data-tour="modal-etapas" className="border-t border-border/70 px-4 pb-5 pt-4 sm:px-5">
           <PesquisaStepper etapas={pesquisa.etapas} />
         </div>
       </section>
 
       {quorum && quorum.ghes.length > 0 ? (
         <Secao
+          tour="modal-ghe"
           title="Participação por grupo (GHE)"
-          description={
-            pesquisa.coletaAberta
-              ? "Os grupos com respostas pendentes aparecem primeiro. O quórum fecha por grupo, nunca pela média geral."
-              : "Como cada grupo terminou a coleta."
-          }
-          aside={pesquisa.coletaAberta ? <FaixasLegenda /> : null}
+          dica="GHE (Grupo Homogêneo de Exposição): grupo de colaboradores expostos a riscos semelhantes."
+          description="Respostas recebidas sobre colaboradores convidados em cada grupo."
         >
           <QuorumGhes quorum={quorum} coletaAberta={pesquisa.coletaAberta} />
         </Secao>
@@ -191,12 +207,13 @@ export function PesquisaGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
 
       <OndeReforcar pesquisa={pesquisa} />
 
-      <QuandoRespondem totalRespostas={quorum?.totalRespostas ?? null} />
+      <RespostasSemana {...intervaloDaPesquisa(pesquisa)} totalRespostas={quorum?.totalRespostas ?? null} />
 
       {temEvolucao(pesquisa) ? (
         <Secao
+          tour="modal-evolucao"
           title="Evolução da pesquisa"
-          description={`Quanto tempo cada etapa levou, da abertura até ${pesquisa.status === "concluida" ? "a conclusão" : "hoje"}.`}
+          description={`Quanto tempo cada etapa levou, da abertura até ${pesquisa.status === "concluida" ? "a finalização" : "hoje"}.`}
         >
           <PesquisaEvolucao pesquisa={pesquisa} />
         </Secao>

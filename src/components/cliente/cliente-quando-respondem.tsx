@@ -299,9 +299,6 @@ export function QuandoRespondem({
         </div>
       </div>
 
-      <p className="mt-6 border-t border-border pt-3 text-[0.6875rem] text-muted-foreground">
-        Dados de exemplo: o horário das respostas ainda não vem da pesquisa.
-      </p>
     </section>
   );
 }
