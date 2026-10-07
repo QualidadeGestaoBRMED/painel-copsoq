@@ -189,7 +189,7 @@ function buildPesquisa(demand: Nr1FlowDemand, itemsById: Map<string, PesquisaSna
     id: item.id,
     tipo: item.tipo,
     status: concluida ? "concluida" : atual ? "atual" : "pendente",
-    faseLabel: atual?.label ?? (concluida ? "Pesquisa concluída" : "Aguardando início"),
+    faseLabel: atual?.label ?? (concluida ? "Pesquisa finalizada" : "Aguardando início"),
     coletaAberta: atual?.id === "em-pesquisa",
     inicioColeta: etapas.find((etapa) => etapa.id === "em-pesquisa")?.inicio ?? null,
     etapas,

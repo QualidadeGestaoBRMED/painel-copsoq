@@ -16,9 +16,9 @@ export const FAIXAS: Array<{
   barra: string;
   texto: string;
 }> = [
-  { id: "atingiu", label: "100%", cor: "#00667C", barra: "bg-[#00667C]", texto: "text-primary" },
-  { id: "70", label: "70% a 99%", cor: "#3E98AD", barra: "bg-[#3E98AD]", texto: "text-primary" },
-  { id: "40", label: "40% a 69%", cor: "#8FB1BB", barra: "bg-[#8FB1BB]", texto: "text-foreground" },
+  { id: "atingiu", label: "Quórum atingido", cor: "#00667C", barra: "bg-[#00667C]", texto: "text-primary" },
+  { id: "70", label: "70–99%", cor: "#3E98AD", barra: "bg-[#3E98AD]", texto: "text-primary" },
+  { id: "40", label: "40–69%", cor: "#8FB1BB", barra: "bg-[#8FB1BB]", texto: "text-foreground" },
   { id: "0", label: "Até 39%", cor: "bg-border", barra: "bg-border", texto: "text-foreground" },
 ];
 

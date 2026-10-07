@@ -1,6 +1,6 @@
 import type { ClienteEtapa, ClienteEtapaStatus, ClientePesquisa, ClienteServico, ClienteUnidade } from "@/src/types/cliente";
 
-// Mesma gramática de cor do painel interno: verde (primary) concluído, ciano
+// Mesma gramática de cor do painel interno: verde (primary) finalizado, ciano
 // claro (secondary) em andamento, cinza pendente.
 export const ETAPA_DOT: Record<ClienteEtapaStatus, string> = {
   concluida: "border-primary bg-primary",
@@ -16,7 +16,7 @@ export const SITUACAO_META: Record<PesquisaSituacao, { label: string; ordem: num
   precisa_respostas: { label: "Recebendo respostas", ordem: 0 },
   minimo_atingido: { label: "Mínimo atingido", ordem: 1 },
   em_analise: { label: "Analisando resultados", ordem: 2 },
-  concluida: { label: "Concluída", ordem: 3 },
+  concluida: { label: "Finalizada", ordem: 3 },
   nao_iniciada: { label: "Não iniciada", ordem: 4 },
 };
 
@@ -64,7 +64,7 @@ export function formatDataCurta(iso: string | null | undefined) {
 export function etapaDataLabel(etapa: ClienteEtapa) {
   if (etapa.status === "concluida") {
     const fim = formatData(etapa.fim);
-    return fim ? `Concluída em ${fim}` : "Concluída";
+    return fim ? `Finalizada em ${fim}` : "Finalizada";
   }
   if (etapa.status === "atual") {
     const inicio = formatData(etapa.inicio);

@@ -49,7 +49,7 @@ function Destaque({ pesquisa }: { pesquisa: ClientePesquisa }) {
   ];
   return (
     <div className="rounded-2xl border border-border bg-card p-5">
-      <p className="text-sm text-muted-foreground">Participação mínima</p>
+      <p className="text-sm text-muted-foreground">Quórum de participação</p>
       <p className={cn("mt-1 text-5xl font-bold leading-none tracking-tight", quorum.atingido && "text-primary")}>
         <Contagem valor={quorum.percentual} sufixo="%" />
       </p>
@@ -250,7 +250,7 @@ export function ClienteMobileUnidade({
             <button
               type="button"
               onClick={() => setRelatorio(true)}
-              aria-label="Exportar relatório"
+              aria-label="Exportar informativo"
               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-primary active:bg-muted"
             >
               <FileDown className="h-5 w-5" />

@@ -366,7 +366,7 @@ export function PesquisaVisaoGeral({ pesquisa }: { pesquisa: ClientePesquisa }) 
           <Secao
             kicker="Linha do tempo"
             titulo={{ texto: "Quanto tempo", destaque: "cada etapa levou" }}
-            nota="Da abertura da coleta até hoje (ou até a conclusão)."
+            nota="Da abertura da coleta até hoje (ou até a finalização)."
           >
             <div className="mt-8">
               <PesquisaEvolucao pesquisa={pesquisa} />

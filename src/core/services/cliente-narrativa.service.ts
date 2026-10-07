@@ -115,21 +115,21 @@ export function sintese(pesquisa: ClientePesquisa): Frase & { lead: string } {
   if (pesquisa.status === "concluida") {
     return {
       texto: "A pesquisa foi",
-      destaque: "concluída.",
-      lead: "Todas as etapas foram encerradas. Os resultados seguem no relatório entregue pela BR MED.",
+      destaque: "finalizada.",
+      lead: "Todas as etapas foram finalizadas. Os resultados seguem no relatório entregue pela BR MED.",
     };
   }
   if (!pesquisa.coletaAberta) {
     if (etapa?.id === "laudo") {
       return {
-        texto: "A coleta foi encerrada e o",
+        texto: "A coleta foi finalizada e o",
         destaque: "relatório está em elaboração.",
         lead: "As respostas já foram analisadas. A próxima entrega é o relatório da pesquisa.",
       };
     }
     if (etapa) {
       return {
-        texto: "A coleta foi encerrada e os resultados",
+        texto: "A coleta foi finalizada e os resultados",
         destaque: "estão em análise.",
         lead: "As respostas recebidas estão sendo conferidas e analisadas por grupo.",
       };
@@ -190,7 +190,7 @@ export function emUmaFrase(pesquisa: ClientePesquisa): string | null {
 export function proximaAcao(pesquisa: ClientePesquisa): Frase {
   const quorum = pesquisa.quorum;
   if (pesquisa.status === "concluida") {
-    return { texto: "Pesquisa concluída.", destaque: "Nenhuma ação pendente do seu lado." };
+    return { texto: "Pesquisa finalizada.", destaque: "Nenhuma ação pendente do seu lado." };
   }
   if (!pesquisa.coletaAberta) {
     return {
@@ -219,7 +219,7 @@ export function proximaAcao(pesquisa: ClientePesquisa): Frase {
 
 const DESCRICOES: Record<string, Record<ClienteEtapa["status"], (etapa: ClienteEtapa) => string>> = {
   "em-pesquisa": {
-    concluida: (e) => (fmt(e.fim) ? `Coleta encerrada em ${fmt(e.fim)}.` : "Coleta encerrada."),
+    concluida: (e) => (fmt(e.fim) ? `Coleta finalizada em ${fmt(e.fim)}.` : "Coleta finalizada."),
     atual: (e) => (fmt(e.inicio) ? `Colaboradores respondendo desde ${fmt(e.inicio)}.` : "Colaboradores respondendo."),
     pendente: () => "Envio dos convites e abertura da coleta.",
   },
@@ -239,7 +239,7 @@ const DESCRICOES: Record<string, Record<ClienteEtapa["status"], (etapa: ClienteE
     pendente: () => "Elaboração do relatório da pesquisa.",
   },
   finalizado: {
-    concluida: (e) => (fmt(e.inicio) ? `Pesquisa encerrada em ${fmt(e.inicio)}.` : "Pesquisa encerrada."),
+    concluida: (e) => (fmt(e.inicio) ? `Pesquisa finalizada em ${fmt(e.inicio)}.` : "Pesquisa finalizada."),
     atual: () => "Encerramento da pesquisa.",
     pendente: () => "Entrega dos resultados e encerramento.",
   },
@@ -253,7 +253,7 @@ export function etapasNarradas(pesquisa: ClientePesquisa): EtapaNarrada[] {
 }
 
 export function proximaVirada(pesquisa: ClientePesquisa): string {
-  if (pesquisa.status === "concluida") return "Todas as etapas foram concluídas.";
+  if (pesquisa.status === "concluida") return "Todas as etapas foram finalizadas.";
   if (pesquisa.coletaAberta) {
     return pesquisa.quorum?.atingido
       ? "Com o mínimo atingido, a coleta pode ser encerrada e a análise começa."

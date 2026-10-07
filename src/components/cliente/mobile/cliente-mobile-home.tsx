@@ -26,7 +26,7 @@ function legendaDaUnidade(unidade: ClienteUnidade) {
   if (!pesquisa) return { pesquisa, texto: "Pesquisa ainda não aberta" };
   const quorum = pesquisa.quorum;
   if (!quorum) return { pesquisa, texto: pesquisa.coletaAberta ? "Aguardando as primeiras respostas" : "Sem dados de participação" };
-  if (quorum.atingido) return { pesquisa, texto: "Participação mínima atingida" };
+  if (quorum.atingido) return { pesquisa, texto: "Quórum atingido" };
   const faltam = respostasFaltando(pesquisa);
   // Coleta encerrada: o que interessa é como terminou, não repetir "encerrada" em todo cartão.
   return {
@@ -114,7 +114,7 @@ export function ClienteMobileHome({
         <div className="pt-3">{previewBar}</div>
 
         <section className="pt-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Pesquisa NR-01 · Riscos psicossociais</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Pesquisa NR-1 · Riscos Psicossociais</p>
           <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight">{grupo ?? " "}</h1>
         </section>
 
@@ -147,7 +147,7 @@ export function ClienteMobileHome({
                 {loading ? "–" : resumo.concluidas}
                 <span className="text-sm font-normal text-white/60"> / {loading ? "–" : resumo.total}</span>
               </p>
-              <p className="mt-1.5 text-xs leading-snug text-white/70">pesquisas concluídas</p>
+              <p className="mt-1.5 text-xs leading-snug text-white/70">pesquisas finalizadas</p>
             </div>
           </div>
         </section>
