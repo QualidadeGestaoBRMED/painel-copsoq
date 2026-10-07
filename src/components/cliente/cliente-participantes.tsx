@@ -15,7 +15,6 @@ import {
   type FormMode,
 } from "@/src/components/dashboard/participantes-panel";
 import { Button } from "@/src/components/ui/button";
-import { StatusBadge } from "@/src/components/ui/status-badge";
 import { conviteDoParticipante } from "@/src/core/services/cliente-participantes.service";
 import { motivoBloqueioEdicao } from "@/src/core/services/participante-form.service";
 import { normalizeText } from "@/src/core/utils/normalize";
@@ -51,14 +50,6 @@ const FILTROS_CONVITE: Array<{ value: FiltroConvite; label: string }> = [
   { value: "nao-entregue", label: "Não entregue" },
   { value: "nao-enviado", label: "Não enviado" },
 ];
-
-const CONVITE: Record<NonNullable<ClienteConvite> | "desconhecido", { label: string; dot: string }> = {
-  recebido: { label: "Convite recebido", dot: "bg-primary" },
-  nao_entregue: { label: "Convite não entregue", dot: "bg-critico" },
-  nao_enviado: { label: "Convite não enviado", dot: "bg-muted-foreground/50" },
-  desconhecido: { label: "Convite enviado", dot: "bg-secondary" },
-};
-
 
 const SELECT_CLASS =
   "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -483,7 +474,6 @@ export function ClienteParticipantes({ pesquisaId, coletaAberta }: { pesquisaId:
         ) : (
           <ul key={`${filtro}-${filtroConvite}-${ghe}-${safePage}`} className="animate-fade-in divide-y divide-border/70">
             {pageRows.map((item) => {
-              const convite = CONVITE[conviteDoParticipante(item) ?? "desconhecido"];
               const lotacao = [item.ghe ? `GHE ${item.ghe}` : null, item.sector, item.role].filter(Boolean).join(" · ");
               const bloqueio = motivoBloqueioEdicao(item);
               return (
@@ -495,17 +485,6 @@ export function ClienteParticipantes({ pesquisaId, coletaAberta }: { pesquisaId:
                     <p className="truncate text-sm font-medium">{item.name || "Sem nome cadastrado"}</p>
                     {lotacao ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{lotacao}</p> : null}
                   </div>
-                  {/* No celular, convite e resposta dividem a segunda linha; do sm em diante o
-                      invólucro some (`contents`) e os dois voltam a ser colunas da linha. */}
-                  <div className="col-start-1 flex flex-wrap items-center gap-x-3 gap-y-1 sm:contents">
-                    <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground sm:w-44">
-                      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", convite.dot)} />
-                      {convite.label}
-                    </span>
-                    <StatusBadge tone={item.responded ? "success" : "muted"} className="justify-center sm:w-28">
-                      {item.responded ? "Respondeu" : "Não respondeu"}
-                    </StatusBadge>
-                  </div>
                   {podeGerenciar ? (
                     <button
                       type="button"
@@ -515,7 +494,7 @@ export function ClienteParticipantes({ pesquisaId, coletaAberta }: { pesquisaId:
                       }}
                       title={bloqueio ? `${bloqueio} Você ainda pode ver os dados e as atividades.` : "Alterar cadastro e ver atividades"}
                       aria-label={bloqueio ? "Ver participante" : "Editar participante"}
-                      className="col-start-2 row-span-2 row-start-1 inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-8 sm:w-8"
+                      className="col-start-2 row-start-1 inline-flex h-9 w-9 items-center justify-center rounded-md border border-border text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 sm:h-8 sm:w-8"
                     >
                       {bloqueio ? <IdCard className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
                     </button>
