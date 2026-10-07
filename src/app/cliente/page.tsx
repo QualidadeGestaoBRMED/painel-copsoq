@@ -21,5 +21,7 @@ export default async function ClientePage({ searchParams }: PageProps) {
 
   const params = await searchParams;
   const grupo = Array.isArray(params.grupo) ? params.grupo[0] : params.grupo;
-  return <ClientePageClient initialGrupo={grupo?.trim() || undefined} />;
+  // Login mostrado no topo: a parte do e-mail antes do @.
+  const usuario = session.user?.email?.split("@")[0];
+  return <ClientePageClient initialGrupo={grupo?.trim() || undefined} usuario={usuario} />;
 }

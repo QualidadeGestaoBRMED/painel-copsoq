@@ -93,7 +93,7 @@ function ClienteUnidadesTableComponent({
       >
         <span>Unidade</span>
         <span>Etapa da pesquisa</span>
-        <span>Participação mínima</span>
+        <span>Quórum de participação</span>
         <span className="text-right">Respostas</span>
         <span />
       </div>

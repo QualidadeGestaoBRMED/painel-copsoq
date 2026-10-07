@@ -219,7 +219,7 @@ export type Zona = {
 };
 
 // Quantas unidades caem em cada zona de uma escala, da pior à melhor, lado a lado.
-// A faixa colorida no topo de cada zona dá a cor; a contagem é o dado. Clicar filtra.
+// A faixa colorida no topo de cada zona dá a cor; a contagem é o dado. Com `onSelect`, clicar filtra.
 export function Zonas({
   zonas,
   selecionada = null,
@@ -235,26 +235,32 @@ export function Zonas({
     <ul role="group" aria-label={ariaLabel} className="grid grid-cols-4 gap-1.5">
       {zonas.map((zona) => {
         const ativa = selecionada === zona.id;
+        const classe = cn("flex w-full flex-col items-center rounded-lg px-1.5 pb-2.5 pt-2 text-center transition-colors", zona.valor === 0 && "opacity-50");
+        const conteudo = (
+          <>
+            <span
+              className={cn("h-1.5 w-full rounded-full", !isHex(zona.cor) && zona.cor)}
+              style={isHex(zona.cor) ? { backgroundColor: zona.cor } : undefined}
+            />
+            <span className="mt-2 text-2xl font-bold leading-none tabular-nums">{zona.valor}</span>
+            <span className="mt-1.5 text-balance text-[0.6875rem] leading-tight text-muted-foreground">{zona.label}</span>
+          </>
+        );
         return (
           <li key={zona.id} className="min-w-0">
-            <button
-              type="button"
-              aria-pressed={ativa}
-              disabled={!onSelect || zona.valor === 0}
-              onClick={() => onSelect?.(zona.id)}
-              className={cn(
-                "flex w-full flex-col items-center rounded-lg px-1.5 pb-2.5 pt-2 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 enabled:hover:bg-muted/70",
-                ativa ? "bg-muted/70 ring-2 ring-primary/40" : "bg-muted/30",
-                zona.valor === 0 && "opacity-50",
-              )}
-            >
-              <span
-                className={cn("h-1.5 w-full rounded-full", !isHex(zona.cor) && zona.cor)}
-                style={isHex(zona.cor) ? { backgroundColor: zona.cor } : undefined}
-              />
-              <span className="mt-2 text-2xl font-bold leading-none tabular-nums">{zona.valor}</span>
-              <span className="mt-1.5 text-balance text-[0.6875rem] leading-tight text-muted-foreground">{zona.label}</span>
-            </button>
+            {onSelect ? (
+              <button
+                type="button"
+                aria-pressed={ativa}
+                disabled={zona.valor === 0}
+                onClick={() => onSelect(zona.id)}
+                className={cn(classe, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 enabled:hover:bg-muted/70", ativa ? "bg-muted/70 ring-2 ring-primary/40" : "bg-muted/30")}
+              >
+                {conteudo}
+              </button>
+            ) : (
+              <div className={cn(classe, "bg-muted/30")}>{conteudo}</div>
+            )}
           </li>
         );
       })}
