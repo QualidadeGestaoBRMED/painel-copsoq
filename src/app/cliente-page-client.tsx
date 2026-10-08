@@ -57,6 +57,12 @@ async function fetchJson<T>(url: string): Promise<T> {
   return payload;
 }
 
+// Painéis já baixados nesta aba, por grupo. Sobrevive a sair e voltar da rota (o módulo continua vivo).
+const painelEmMemoria: {
+  padrao: string | null;
+  porGrupo: Map<string, { grupos: string[]; painel: ClientePainel | null; buscadoEm: number }>;
+} = { padrao: null, porGrupo: new Map() };
+
 // Pré-visualização interna: enquanto não existe login de cliente, quem é da BR
 // MED escolhe o grupo aqui. Sai quando o grupo passar a vir da sessão.
 function PreviewBar({ grupos, grupo, onChange }: { grupos: string[]; grupo: string | null; onChange: (grupo: string) => void }) {
@@ -438,34 +444,48 @@ export default function ClientePageClient({ initialGrupo, usuario }: { initialGr
     }
   };
 
+  // Uma chamada traz a lista de grupos e o painel. Voltar à tela ou a um grupo já visto mostra o
+  // que está na memória na hora e só confere o carimbo do snapshot (bytes) antes de rebaixar.
   useEffect(() => {
-    fetchJson<{ grupos: string[] }>("/api/cliente/painel")
-      .then(({ grupos: lista }) => {
-        setGrupos(lista);
-        setGrupo((atual) => (atual && lista.includes(atual) ? atual : (lista[0] ?? null)));
-        if (lista.length === 0) setLoading(false);
-      })
-      .catch((err: Error) => {
-        setError(err.message);
-        setLoading(false);
-      });
-  }, []);
-
-  useEffect(() => {
-    if (!grupo) return;
     let cancelado = false;
-    setLoading(true);
-    setError(null);
-    fetchJson<{ painel: ClientePainel }>(`/api/cliente/painel?grupo=${encodeURIComponent(grupo)}`)
-      .then(({ painel: proximo }) => {
-        if (!cancelado) setPainel(proximo);
-      })
-      .catch((err: Error) => {
-        if (!cancelado) setError(err.message);
-      })
-      .finally(() => {
-        if (!cancelado) setLoading(false);
-      });
+    const chave = grupo ?? painelEmMemoria.padrao;
+    const guardado = chave ? painelEmMemoria.porGrupo.get(chave) : undefined;
+
+    const aplicar = (dados: { grupos: string[]; painel: ClientePainel | null }) => {
+      if (cancelado) return;
+      setGrupos(dados.grupos);
+      setPainel(dados.painel);
+      if (dados.painel) setGrupo(dados.painel.grupo);
+      setError(null);
+      setLoading(false);
+    };
+    const baixar = async () => {
+      const url = grupo ? `/api/cliente/painel?grupo=${encodeURIComponent(grupo)}` : "/api/cliente/painel";
+      const dados = await fetchJson<{ grupos: string[]; painel: ClientePainel | null }>(url);
+      if (dados.painel) painelEmMemoria.porGrupo.set(dados.painel.grupo, { ...dados, buscadoEm: Date.now() });
+      if (!grupo) painelEmMemoria.padrao = dados.painel?.grupo ?? null;
+      aplicar(dados);
+    };
+    const falhar = (err: Error) => {
+      if (cancelado) return;
+      setError(err.message);
+      setLoading(false);
+    };
+
+    if (guardado) {
+      aplicar(guardado);
+      // Acabou de ser baixado (ex.: o grupo padrão virou `grupo`): não há o que conferir.
+      if (Date.now() - guardado.buscadoEm > 5_000) {
+        fetchJson<{ atualizadoEm: string | null }>("/api/cliente/painel?meta=1")
+          .then(({ atualizadoEm }) => {
+            if (atualizadoEm !== guardado.painel?.atualizadoEm) return baixar();
+          })
+          .catch(() => undefined);
+      }
+    } else {
+      setLoading(true);
+      baixar().catch(falhar);
+    }
     return () => {
       cancelado = true;
     };
