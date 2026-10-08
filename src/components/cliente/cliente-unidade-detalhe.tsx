@@ -76,10 +76,10 @@ export function ClienteUnidadeDetalhe({
         data-modal-unidade
         aria-modal="true"
         aria-label={`Pesquisa de ${unidade.nome}`}
-        className="h-full w-full animate-dialog-in overflow-y-auto overscroll-contain bg-[#fafbfb] text-card-foreground shadow-lg motion-reduce:animate-none sm:h-auto sm:max-h-[min(94vh,calc(100dvh-5rem))] sm:max-w-7xl sm:rounded-xl sm:border sm:border-border"
+        className="h-full w-full animate-dialog-in overflow-y-auto overscroll-contain bg-[#fafbfb] text-card-foreground shadow-lg motion-reduce:animate-none sm:h-auto sm:max-h-[min(94vh,calc(100dvh-5rem))] sm:max-w-[76rem] sm:rounded-xl sm:border sm:border-border"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="sticky top-0 z-20 border-b border-border bg-card px-4 pt-3 sm:px-6 sm:pt-4">
+        <header className="sticky top-0 z-20 border-b border-border bg-card px-4 pt-3 sm:px-8 sm:pt-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -189,7 +189,7 @@ export function ClienteUnidadeDetalhe({
 
         <div
           key={`${abaAtiva}-${selecionada}`}
-          className="animate-fade-in-up space-y-4 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] motion-reduce:animate-none sm:p-6"
+          className="animate-fade-in-up space-y-4 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] motion-reduce:animate-none sm:p-8"
         >
           {!atual ? (
             <section className="rounded-lg border border-dashed border-border bg-card px-6 py-10 text-center">
