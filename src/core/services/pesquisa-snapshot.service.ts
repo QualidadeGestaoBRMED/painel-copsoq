@@ -10,6 +10,8 @@ import type { CardNode, FlowDemandType, PesquisaSnapshotPayload, PesquisaTipo, P
 
 type FetchHistory = (cardId: string) => Promise<{ title: string; phases_history: PhaseHistory[] } | null>;
 
+const HISTORY_CONCURRENCY = 4;
+
 // Média simples usada pelos KPIs COPSOQ já consolidados.
 function avgNumbers(values: Array<number | null | undefined>) {
   const valid = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
@@ -187,7 +189,18 @@ async function buildCopsoqItem({
   fetchHistory: FetchHistory;
 }) {
   const shouldFetchHistory = shouldFetchHistoryForCopsoq(card.current_phase?.name ?? null);
-  const history = shouldFetchHistory ? await fetchHistory(card.id).catch(() => null) : null;
+  const history = shouldFetchHistory
+    ? await fetchHistory(card.id).catch((error: unknown) => {
+        console.warn(
+          JSON.stringify({
+            event: "pesquisa_history_failed",
+            cardId: card.id,
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+        return null;
+      })
+    : null;
   const tempoNaFaseAtualDias = calcTempoNaFaseAtualDias(history?.phases_history ?? null);
   const sortedPhases = [...(history?.phases_history ?? [])]
     .filter((phase) => phase.firstTimeIn)
@@ -257,19 +270,24 @@ export async function buildPesquisaSnapshot({
     });
   });
 
-  const items = (
-    await Promise.all(
-      Array.from(copsoqCards.values()).map((card) => {
-        const linked = linkedByCopsoqId.get(card.id);
-        return buildCopsoqItem({
-          card,
-          rootCard: linked?.rootCard,
-          executionCard: linked?.executionCard,
-          fetchHistory,
-        });
-      }),
-    )
-  ).flat();
+  // Poucos pedidos de histórico por vez: disparar todos juntos estoura o limite da API Pipefy.
+  const pending = Array.from(copsoqCards.values());
+  const items: Awaited<ReturnType<typeof buildCopsoqItem>>[] = new Array(pending.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < pending.length) {
+      const index = next++;
+      const card = pending[index];
+      const linked = linkedByCopsoqId.get(card.id);
+      items[index] = await buildCopsoqItem({
+        card,
+        rootCard: linked?.rootCard,
+        executionCard: linked?.executionCard,
+        fetchHistory,
+      });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(HISTORY_CONCURRENCY, pending.length) }, worker));
 
   return {
     status: "ready",

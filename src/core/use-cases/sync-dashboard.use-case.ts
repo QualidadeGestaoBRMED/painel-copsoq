@@ -429,7 +429,12 @@ export async function syncDashboardUseCase(params: SyncDashboardParams) {
           const currentUpdatedAt = currentUpdatedAtById.get(cardId);
           const previousUpdatedAt = previousUpdatedAtById.get(cardId);
           if (cached && (!currentUpdatedAt || previousUpdatedAt === currentUpdatedAt)) return cached;
-          const history = await fetchCardHistory(cardId);
+          // Se a API falhar (limite de requisições), o histórico antigo ainda serve: a fase mudou
+          // pouco desde o último sync e é melhor que o card ficar sem histórico no painel.
+          const history = await fetchCardHistory(cardId).catch((error: unknown) => {
+            if (cached) return cached;
+            throw error;
+          });
           if (history) copsoqHistoryById.set(cardId, history);
           return history;
         },

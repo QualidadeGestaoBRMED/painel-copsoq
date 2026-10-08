@@ -11,6 +11,8 @@ import type { CardDetails, CardNode, PhaseHistory } from "@/src/types/dashboard"
 
 const PIPEFY_API_URL = "https://api.pipefy.com/graphql";
 
+const MAX_RETRIES_429 = 6;
+
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -29,11 +31,14 @@ async function gqlRequest<T>({
 
   while (attempt <= retries) {
     try {
-      const { status, payload } = await callPipefy(query, variables);
+      const { status, payload, retryAfterMs } = await callPipefy(query, variables);
 
-      const retryable = status >= 500 || status === 429;
-      if (retryable && attempt < retries) {
-        await sleep(400 * 2 ** attempt);
+      // 429 é o limite de requisições (volta como HTML do Cloudflare): espera o que a API pede
+      // e tenta mais vezes que nos erros 5xx, que costumam passar em segundos.
+      const limitado = status === 429;
+      const retryable = status >= 500 || limitado;
+      if (retryable && attempt < (limitado ? Math.max(retries, MAX_RETRIES_429) : retries)) {
+        await sleep(limitado ? Math.max(retryAfterMs ?? 0, Math.min(2000 * 2 ** attempt, 30_000)) : 400 * 2 ** attempt);
         attempt += 1;
         continue;
       }
@@ -57,7 +62,13 @@ async function gqlRequest<T>({
 }
 
 // Cron/server chamam o Pipefy direto; browser passa pela API interna autenticada.
-async function callPipefy(query: string, variables?: Record<string, unknown>) {
+type PipefyResponse = {
+  status: number;
+  payload: { data?: unknown; errors?: Array<{ message?: string }> };
+  retryAfterMs?: number | null;
+};
+
+async function callPipefy(query: string, variables?: Record<string, unknown>): Promise<PipefyResponse> {
   if (typeof window === "undefined") {
     const token = process.env.PIPEFY_TOKEN || "";
     if (!token) {
@@ -85,7 +96,8 @@ async function callPipefy(query: string, variables?: Record<string, unknown>) {
       payload = { errors: [{ message: "Resposta inválida da API Pipefy." }] };
     }
 
-    return { status: upstream.status, payload };
+    const retryAfter = Number(upstream.headers.get("retry-after"));
+    return { status: upstream.status, payload, retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : null };
   }
 
   const response = await fetch("/api/pipefy", {
@@ -94,7 +106,7 @@ async function callPipefy(query: string, variables?: Record<string, unknown>) {
     body: JSON.stringify({ query, variables }),
   });
   const payload = (await response.json()) as { data?: unknown; errors?: Array<{ message?: string }> };
-  return { status: response.status, payload };
+  return { status: response.status, payload, retryAfterMs: null };
 }
 
 export async function healthCheck() {
