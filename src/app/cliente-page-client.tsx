@@ -93,7 +93,7 @@ function PreviewBar({ grupos, grupo, onChange }: { grupos: string[]; grupo: stri
 function ClienteTopbar({ usuario }: { usuario?: string }) {
   return (
     <header data-topbar className="sticky top-0 z-50 flex h-14 items-center gap-7 bg-[#273b4b] px-4 text-white shadow-[0_1px_0_rgba(0,0,0,0.2)] sm:px-5">
-      <img src="/marca-principal-branco-small.png" alt="BR MED Saúde Corporativa" width={220} height={50} className="h-[1.375rem] w-auto" />
+      <img src="/marca-br-med-branco.png" alt="BR MED Saúde Corporativa" width={220} height={41} className="h-[1.375rem] w-auto" />
       {/* Atalhos do BR NET, como no protótipo: só a partir de telas largas. */}
       <nav aria-label="Menu do BR NET" className="hidden items-center gap-5 text-[0.8125rem] font-medium lg:flex">
         {["Menu", "eSocial"].map((item) => (
@@ -127,7 +127,7 @@ function ClienteTitulo({ grupo }: { grupo: string | null }) {
   return (
     <div className="mb-1 mt-1">
       <h1 className="font-display text-xl font-semibold leading-tight tracking-tight sm:text-[1.625rem]">
-        Pesquisa NR-1 · Riscos Psicossociais
+        Gestor de Riscos Psicossociais
       </h1>
       <p className="mt-1 truncate text-[0.9375rem] font-medium text-muted-foreground">{grupo ?? " "}</p>
     </div>

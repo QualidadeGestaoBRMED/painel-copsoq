@@ -114,7 +114,7 @@ export function ClienteMobileHome({
         <div className="pt-3">{previewBar}</div>
 
         <section className="pt-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Pesquisa NR-1 · Riscos Psicossociais</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Gestor de Riscos Psicossociais</p>
           <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight">{grupo ?? " "}</h1>
         </section>
 
