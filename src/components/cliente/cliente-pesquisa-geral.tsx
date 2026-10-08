@@ -160,7 +160,7 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
 }
 
 // Intervalo da coleta, da abertura até hoje (ou até a finalização).
-function intervaloDaPesquisa(pesquisa: ClientePesquisa) {
+export function intervaloDaPesquisa(pesquisa: ClientePesquisa) {
   const agora = Date.now();
   const inicio = pesquisa.inicioColeta ? new Date(pesquisa.inicioColeta).getTime() : agora - 6 * 86_400_000;
   const fins = pesquisa.etapas.map((etapa) => (etapa.fim ? new Date(etapa.fim).getTime() : 0));

@@ -2,12 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { Check, ChevronLeft, ClipboardList, FileDown } from "lucide-react";
+import { ChevronLeft, ClipboardList, FileDown } from "lucide-react";
 
-import { FaixaPonto, faixaDoGhe, faixaPorId, type Faixa } from "@/src/components/cliente/cliente-faixas";
-import { QuandoRespondem } from "@/src/components/cliente/cliente-quando-respondem";
+import { FaixaPonto, faixaPorId, type Faixa } from "@/src/components/cliente/cliente-faixas";
+import { RespostasSemana } from "@/src/components/cliente/cliente-respostas-semana";
 import { BarraAnimada, Contagem } from "@/src/components/cliente/cliente-motion";
-import { PesquisaStepper } from "@/src/components/cliente/cliente-pesquisa-geral";
+import { PesquisaStepper, intervaloDaPesquisa } from "@/src/components/cliente/cliente-pesquisa-geral";
 import { PesquisaEvolucao, temEvolucao } from "@/src/components/cliente/cliente-pesquisa-evolucao";
 import { QuorumExplicacao } from "@/src/components/cliente/cliente-quorum";
 import { ClienteRelatorio } from "@/src/components/cliente/cliente-relatorio";
@@ -45,18 +45,18 @@ function Destaque({ pesquisa }: { pesquisa: ClientePesquisa }) {
   const indicadores = [
     { label: "Respostas", valor: `${quorum.totalRespostas}/${quorum.totalColaboradores}` },
     { label: "Taxa", valor: `${taxa}%` },
-    { label: "GHEs ok", valor: `${ghesOk}/${quorum.ghes.length}` },
+    { label: "GHEs com quórum atingido", valor: `${ghesOk}/${quorum.ghes.length}` },
   ];
   return (
     <div className="rounded-2xl border border-border bg-card p-5">
-      <p className="text-sm text-muted-foreground">Quórum de participação</p>
+      <p className="text-sm text-muted-foreground">do quórum de participação</p>
       <p className={cn("mt-1 text-5xl font-bold leading-none tracking-tight", quorum.atingido && "text-primary")}>
         <Contagem valor={quorum.percentual} sufixo="%" />
       </p>
       <BarraAnimada
         className="mt-4 h-2"
         value={quorum.percentual}
-        indicatorClassName={quorum.atingido || !pesquisa.coletaAberta ? "bg-primary" : "bg-[#3E98AD]"}
+        indicatorClassName="bg-primary"
       />
       <dl className="mt-4 grid grid-cols-3 divide-x divide-border rounded-xl bg-muted/50 py-3">
         {indicadores.map((item) => (
@@ -77,6 +77,7 @@ function Grupos({ pesquisa }: { pesquisa: ClientePesquisa }) {
   const quorum = pesquisa.quorum;
   const [todos, setTodos] = useState(false);
   if (!quorum || quorum.ghes.length === 0) return null;
+  // Com a coleta aberta, quem tem pendência vem primeiro: é onde o cliente precisa agir.
   const ordenados = pesquisa.coletaAberta
     ? [...quorum.ghes].sort((a, b) => Number(a.atingido) - Number(b.atingido) || percentualGhe(a) - percentualGhe(b))
     : quorum.ghes;
@@ -84,40 +85,27 @@ function Grupos({ pesquisa }: { pesquisa: ClientePesquisa }) {
   const visiveis = todos ? ordenados : ordenados.slice(0, LIMITE);
 
   return (
-    <SecaoMobile
-      titulo="Participação por GHE"
-      descricao={pesquisa.coletaAberta ? "Quem mais precisa de respostas aparece primeiro." : "Como cada grupo terminou a coleta."}
-    >
+    <SecaoMobile titulo="Participação por grupo (GHE)" descricao="Respostas recebidas sobre o mínimo necessário em cada grupo.">
       <ul className="divide-y divide-border/70 rounded-2xl border border-border bg-card">
         {visiveis.map((ghe, index) => {
-          const faixa = faixaPorId(pesquisa.coletaAberta ? faixaDoGhe(ghe) : "atingiu");
-          const faltam = Math.max(0, ghe.meta - ghe.respostas);
+          const percentual = ghe.meta > 0 ? Math.min(100, (ghe.respostas / ghe.meta) * 100) : 0;
           return (
             <li key={ghe.nome} className="px-4 py-3">
               <div className="flex items-baseline justify-between gap-3">
                 <p className="min-w-0 truncate text-sm font-medium">{ghe.nome}</p>
-                <p className="shrink-0 text-xs tabular-nums">
-                  {ghe.atingido ? (
-                    <span className="inline-flex items-center gap-1 font-semibold text-primary">
-                      <Check className="h-3 w-3" strokeWidth={3} /> Completo
-                    </span>
-                  ) : pesquisa.coletaAberta ? (
-                    <span className={cn("font-semibold", faixa.texto)}>
-                      Faltam {faltam}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {ghe.respostas} de {ghe.meta}
-                    </span>
-                  )}
+                <p className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                  {ghe.respostas} / {ghe.meta} mín.
                 </p>
               </div>
               <BarraAnimada
-                className="mt-2 h-1.5"
-                value={percentualGhe(ghe)}
+                className="mt-2 h-2"
+                value={percentual}
                 atraso={200 + index * 60}
-                indicatorClassName={faixa.barra}
+                indicatorClassName={ghe.atingido ? "bg-primary" : "bg-[#9bbcc4]"}
               />
+              <p className={cn("mt-1.5 text-xs", ghe.atingido ? "font-medium text-primary" : "text-muted-foreground")}>
+                {ghe.atingido ? "Quórum atingido" : "Abaixo do quórum"}
+              </p>
             </li>
           );
         })}
@@ -137,7 +125,7 @@ function OndeReforcar({ pesquisa }: { pesquisa: ClientePesquisa }) {
   const grupos = reforcoPorSeveridade(pesquisa);
   if (grupos.length === 0) return null;
   return (
-    <SecaoMobile titulo="Onde reforçar a comunicação" descricao="Mobilização dos grupos, não cobrança individual.">
+    <SecaoMobile titulo="Onde reforçar a comunicação" descricao="Do mais urgente ao menos. O reforço é de mobilização dos grupos, não de cobrança individual.">
       <ul className="space-y-2.5">
         {grupos.map((grupo) => (
           <li key={grupo.severidade} className="rounded-2xl border border-border bg-card p-4">
@@ -173,9 +161,9 @@ function VisaoGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
       </SecaoMobile>
       <Grupos pesquisa={pesquisa} />
       <OndeReforcar pesquisa={pesquisa} />
-      <QuandoRespondem totalRespostas={pesquisa.quorum?.totalRespostas ?? null} />
+      <RespostasSemana {...intervaloDaPesquisa(pesquisa)} totalRespostas={pesquisa.quorum?.totalRespostas ?? null} />
       {temEvolucao(pesquisa) ? (
-        <SecaoMobile titulo="Evolução" descricao="Quanto tempo cada etapa levou.">
+        <SecaoMobile titulo="Evolução da pesquisa" descricao={`Quanto tempo cada etapa levou, da abertura até ${pesquisa.status === "concluida" ? "a finalização" : "hoje"}.`}>
           <div className="rounded-2xl border border-border bg-card p-4">
             <PesquisaEvolucao pesquisa={pesquisa} />
           </div>
