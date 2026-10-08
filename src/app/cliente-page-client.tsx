@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, Columns3, Eye, Filter, List, Search, X } from "lucide-react";
 
 import { AjudaLink, GuiaBotao } from "@/src/components/cliente/cliente-ajuda";
-import { LogoutButton } from "@/src/components/auth/logout-button";
 import { BarraEmpilhada, ORDINAL_TEAL, Rosca, Zonas } from "@/src/components/cliente/cliente-graficos";
 import { Contagem } from "@/src/components/cliente/cliente-motion";
 import { SITUACAO_META, pesquisasDaUnidade, situacaoDaPesquisa, type PesquisaSituacao } from "@/src/components/cliente/cliente-status";
@@ -114,12 +113,11 @@ function ClienteTopbar({ usuario }: { usuario?: string }) {
           className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-white/75 px-3 py-1.5 text-[0.8125rem] font-medium transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Voltar ao BR NET
+          Voltar
         </a>
         <span className="hidden h-8 w-px bg-white/35 sm:block" aria-hidden="true" />
         <GuiaBotao />
         <AjudaLink />
-        <LogoutButton variant="topo" />
       </div>
     </header>
   );

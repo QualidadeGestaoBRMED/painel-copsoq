@@ -290,23 +290,44 @@ export function AjudaLink() {
   );
 }
 
-// Lâmpada: abre o guia com foco. Com o detalhe de uma unidade aberto, o guia explica o
+// Lâmpada flutuante no canto inferior direito: abre o guia com foco. Com o detalhe de uma unidade aberto, o guia explica o
 // modal; fora dele, explica a página.
 export function GuiaBotao() {
   const [passos, setPassos] = useState<Passo[] | null>(null);
+  const [montado, setMontado] = useState(false);
   const fechar = useCallback(() => setPassos(null), []);
-  return (
+  const [modalAberto, setModalAberto] = useState(false);
+  useEffect(() => setMontado(true), []);
+  // O modal da unidade escurece a página; a lâmpada ganha destaque enquanto ele está aberto.
+  useEffect(() => {
+    const atualizar = () => setModalAberto(Boolean(document.querySelector("[data-modal-unidade]")));
+    atualizar();
+    const observer = new MutationObserver(atualizar);
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+  if (!montado) return null;
+  // Portal no body: fora da barra do topo (que tem contexto de empilhamento próprio) e acima do
+  // modal da unidade (z-40), para a lâmpada nunca parecer atrás dele. O guia aberto (z-60) cobre os dois.
+  return createPortal(
     <>
       <button
         type="button"
         onClick={() => setPassos(document.querySelector("[data-modal-unidade]") ? PASSOS_MODAL : PASSOS_PAGINA)}
-        title="Guia do painel: como ler esta tela"
         aria-label="Abrir o guia do painel"
-        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/75 text-white transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+        className={cn(
+          "group fixed bottom-4 right-4 z-[55] inline-flex h-11 items-center justify-center overflow-hidden rounded-full px-[0.8125rem] bg-primary text-primary-foreground shadow-lg transition-all hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          modalAberto && "h-12 px-[0.9375rem] ring-4 ring-white shadow-[0_8px_24px_rgba(25,59,79,0.45)]",
+        )}
       >
-        <Lightbulb className="h-4 w-4" />
+        {/* Ancorado à direita: ao revelar o texto o botão cresce para a esquerda e a lâmpada acompanha. */}
+        <span className="max-w-0 overflow-hidden whitespace-nowrap pr-0 text-[0.8125rem] font-medium leading-none opacity-0 transition-[max-width,opacity,padding] duration-300 ease-out group-hover:max-w-[18rem] group-hover:pr-3 group-hover:opacity-100 group-focus-visible:max-w-[18rem] group-focus-visible:pr-3 group-focus-visible:opacity-100">
+          Guia do painel: como ler esta tela
+        </span>
+        <Lightbulb className={cn("h-4 w-4 shrink-0", modalAberto && "h-5 w-5")} />
       </button>
       {passos ? <Guia passos={passos} onClose={fechar} /> : null}
-    </>
+    </>,
+    document.body,
   );
 }
