@@ -47,7 +47,7 @@ const PASSOS_PAGINA: Passo[] = [
     alvo: "visao",
     titulo: "Lista ou Kanban",
     texto:
-      "Lista mostra uma unidade por linha. Kanban separa em colunas por situação, com 5 unidades por coluna e \"Ver mais\" para o restante. As abas valem para os dois.",
+      "Lista mostra uma unidade por linha. Kanban separa em colunas por situação, com 5 unidades por coluna e \"Ver mais\" para o restante. As abas de situação aparecem só na Lista.",
   },
   {
     alvo: "conteudo",

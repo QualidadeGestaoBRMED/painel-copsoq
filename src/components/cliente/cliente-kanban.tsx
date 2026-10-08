@@ -77,9 +77,6 @@ function UnidadeCard({
 
       {pesquisa ? (
         <div className="mt-3 space-y-3">
-          <span className="inline-block max-w-full truncate rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-            {pesquisa.faseLabel}
-          </span>
           <ParticipacaoCelula pesquisa={pesquisa} />
           {pesquisa.quorum ? (
             <p className="text-xs tabular-nums text-muted-foreground">

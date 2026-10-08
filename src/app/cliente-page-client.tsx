@@ -593,35 +593,38 @@ export default function ClientePageClient({ initialGrupo, usuario }: { initialGr
           <ResumoPesquisa itens={itens} loading={loading} />
 
           <div className="mt-2 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div
-              data-tour="abas"
-              className="grid grid-cols-4 gap-1 rounded-lg border border-border bg-card p-1 md:-mx-1 md:flex md:overflow-x-auto md:rounded-none md:border-0 md:bg-transparent md:px-1 md:pb-1 md:pt-0"
-              role="tablist"
-              aria-label="Situação da pesquisa"
-            >
-              {ABAS.map((item) => {
-                const ativa = aba === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={ativa}
-                    onClick={() => setAba(item.id)}
-                    className={cn(
-                      "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[0.8125rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:justify-start md:gap-2 md:px-3 md:text-sm",
-                      ativa ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-card hover:text-foreground",
-                    )}
-                  >
-                    {item.label}
-                    <span className={cn("rounded px-1.5 text-xs tabular-nums", ativa ? "bg-primary-foreground/20" : "bg-muted")}>
-                      {loading ? "–" : contagem[item.id]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+            {/* No Kanban as colunas já separam por situação: sem abas, e o guia pula esse passo (data-tour ausente). */}
+            {visao === "lista" ? (
+              <div
+                data-tour="abas"
+                className="grid grid-cols-4 gap-1 rounded-lg border border-border bg-card p-1 md:-mx-1 md:flex md:overflow-x-auto md:rounded-none md:border-0 md:bg-transparent md:px-1 md:pb-1 md:pt-0"
+                role="tablist"
+                aria-label="Situação da pesquisa"
+              >
+                {ABAS.map((item) => {
+                  const ativa = aba === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={ativa}
+                      onClick={() => setAba(item.id)}
+                      className={cn(
+                        "inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[0.8125rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:justify-start md:gap-2 md:px-3 md:text-sm",
+                        ativa ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-card hover:text-foreground",
+                      )}
+                    >
+                      {item.label}
+                      <span className={cn("rounded px-1.5 text-xs tabular-nums", ativa ? "bg-primary-foreground/20" : "bg-muted")}>
+                        {loading ? "–" : contagem[item.id]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            <div className="flex flex-wrap items-center gap-2 md:ml-auto">
               <FiltroQuorum selecionadas={faixas} contagem={contagemFaixas} onChange={setFaixas} />
               <div data-tour="visao" className="inline-flex shrink-0 rounded-md border border-border bg-card p-0.5" role="group" aria-label="Visualização">
                 {(
