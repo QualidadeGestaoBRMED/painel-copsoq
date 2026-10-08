@@ -151,11 +151,11 @@ export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; co
   return (
     <ul className="grid gap-3">
       {ghes.map((ghe, index) => {
-        const percentual = ghe.colaboradores > 0 ? Math.min(100, (ghe.respostas / ghe.colaboradores) * 100) : 0;
+        const percentual = ghe.meta > 0 ? Math.min(100, (ghe.respostas / ghe.meta) * 100) : 0;
         return (
           <li
             key={ghe.nome}
-            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-[0.8125rem] sm:grid-cols-[minmax(0,150px)_minmax(0,1fr)_60px_120px] sm:gap-3"
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 text-[0.8125rem] sm:grid-cols-[minmax(0,150px)_minmax(0,1fr)_88px_120px] sm:gap-3"
           >
             <span className="truncate" title={ghe.nome}>
               {ghe.nome}
@@ -168,7 +168,7 @@ export function QuorumGhes({ quorum, coletaAberta }: { quorum: ClienteQuorum; co
               indicatorClassName={ghe.atingido ? "bg-primary" : "bg-[#9bbcc4]"}
             />
             <span className="text-right tabular-nums text-muted-foreground">
-              {numero.format(ghe.respostas)} / {numero.format(ghe.colaboradores)}
+              {numero.format(ghe.respostas)} / {numero.format(ghe.meta)} mín.
             </span>
             <span className={cn("text-right text-xs sm:text-left", ghe.atingido ? "font-medium text-primary" : "text-muted-foreground")}>
               {ghe.atingido ? "Quórum atingido" : "Abaixo do quórum"}

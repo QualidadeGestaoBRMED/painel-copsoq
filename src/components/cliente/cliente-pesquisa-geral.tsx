@@ -198,8 +198,8 @@ export function PesquisaGeral({ pesquisa }: { pesquisa: ClientePesquisa }) {
         <Secao
           tour="modal-ghe"
           title="Participação por grupo (GHE)"
-          dica="GHE (Grupo Homogêneo de Exposição): grupo de colaboradores expostos a riscos semelhantes."
-          description="Respostas recebidas sobre colaboradores convidados em cada grupo."
+          dica="Cada grupo mostra as respostas recebidas sobre o mínimo necessário para o quórum, e não sobre o total de convidados. Ao chegar no mínimo, o grupo atinge o quórum, mesmo que nem todos os convidados tenham respondido."
+          description="Respostas recebidas sobre o mínimo necessário em cada grupo."
         >
           <QuorumGhes quorum={quorum} coletaAberta={pesquisa.coletaAberta} />
         </Secao>
