@@ -19,6 +19,8 @@ import type {
 
 async function main() {
   const startedAt = Date.now();
+  // --full repagina também a fase ARQUIVO (lento) em vez de revisá-la só pelos IDs em cache.
+  const forceFullSync = process.argv.includes("--full");
 
   // Local: carrega o .env (o Next faz isso sozinho, o tsx não). Em CI o arquivo
   // não existe e as variáveis chegam pelos secrets — por isso o erro é ignorado.
@@ -77,6 +79,7 @@ async function main() {
     // Único jeito de saber quais pesquisas COPSOQ ainda existem; sem isso, card
     // excluído nunca some do painel. Ver fix das pesquisas fantasma.
     useGlobalCopsoqScan: true,
+    forceArchiveSeed: forceFullSync,
     knownRoadmapCardIds: previousCache?.syncState
       ? []
       : Array.from(
@@ -99,6 +102,7 @@ async function main() {
     JSON.stringify({
       event: "run_sync_finished",
       ts: new Date().toISOString(),
+      mode: forceFullSync ? "full" : "incremental",
       tookMs: Date.now() - startedAt,
       timings,
       rows: rows.length,
