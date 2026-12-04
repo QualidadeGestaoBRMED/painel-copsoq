@@ -110,7 +110,7 @@ async function callParticipanteApi({ method, path, body, operatorEmail }: Reques
       throw new ParticipanteRemoteError({
         status: 403,
         message:
-          "A chave da API de participantes não tem escopo para esta operação. Peça ao time COPSOQ uma chave com participants:read/create/update/delete.",
+          "A chave da API de participantes não tem escopo para esta operação. Peça ao time responsável pela API uma chave com participants:read/create/update/delete.",
         fieldErrors: [],
       });
     }

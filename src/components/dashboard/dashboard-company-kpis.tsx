@@ -184,7 +184,7 @@ export function DashboardCompanyKpis({ metrics, animating = false }: Props) {
             Laudo emitido
             <Sheet2Info
               title="Laudo emitido"
-              description='Campos "Anexar relatório", "Laudo COPSOQ AEP" e/ou "Laudo COPSOQ AET" preenchidos.'
+              description='Campos "Anexar relatório", "Laudo do questionário AEP" e/ou "Laudo do questionário AET" preenchidos.'
             />
           </MetricCard.Title>
           <MetricCard.Value>{metrics.companyTotals.laudoEmitido}</MetricCard.Value>

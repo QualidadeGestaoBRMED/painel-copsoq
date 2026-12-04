@@ -46,7 +46,7 @@ function toolHumanLabel(name: string): string {
     case "listar_demandas":
       return "Listando demandas...";
     case "listar_pesquisas":
-      return "Listando pesquisas COPSOQ...";
+      return "Listando questionários...";
     default:
       return "Consultando snapshot...";
   }

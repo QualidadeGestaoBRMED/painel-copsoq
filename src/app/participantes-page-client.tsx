@@ -86,7 +86,7 @@ export default function ParticipantesPageClient({ initialCardId }: { initialCard
                 <div>
                   <p className="text-base font-semibold">De qual pesquisa você quer ver os participantes?</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Informe o card id da pesquisa COPSOQ no Pipefy. Cadastrar aqui não dispara convite.
+                    Informe o card id do questionário no Pipefy. Cadastrar aqui não dispara convite.
                   </p>
                 </div>
                 <form

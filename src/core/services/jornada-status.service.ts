@@ -174,7 +174,7 @@ export function computeJornadaStatus(
       const copsoqHist = piorOverrun(findHistoricalCopsoqOverruns(copsoq.item.phasesHistory));
       if (copsoqHist) {
         motivos.push(
-          `${row.tipoDemanda}: COPSOQ ficou ${copsoqHist.dias}d em "${copsoqHist.fase}" (SLA ${copsoqHist.sla}d)`,
+          `${row.tipoDemanda}: Questionário ficou ${copsoqHist.dias}d em "${copsoqHist.fase}" (SLA ${copsoqHist.sla}d)`,
         );
         continue;
       }
@@ -184,7 +184,7 @@ export function computeJornadaStatus(
       // Ciclo avançou: Roadmap parado é processual. Atraso vem do tempo na fase técnica.
       if (copsoq.tempoDias !== null && copsoq.tempoDias > NR1_SLA_DAYS.elaboracao) {
         motivos.push(
-          `${row.tipoDemanda}: COPSOQ em "${copsoq.faseAtual}" há ${copsoq.tempoDias}d (SLA ${NR1_SLA_DAYS.elaboracao}d)`,
+          `${row.tipoDemanda}: Questionário em "${copsoq.faseAtual}" há ${copsoq.tempoDias}d (SLA ${NR1_SLA_DAYS.elaboracao}d)`,
         );
       }
       continue;
@@ -193,7 +193,7 @@ export function computeJornadaStatus(
     if (copsoq.kind === "coleta") {
       if (copsoq.tempoDias !== null && copsoq.tempoDias > NR1_SLA_DAYS.copsoqResposta) {
         motivos.push(
-          `${row.tipoDemanda}: COPSOQ em coleta há ${copsoq.tempoDias}d (SLA ${NR1_SLA_DAYS.copsoqResposta}d)`,
+          `${row.tipoDemanda}: Questionário em coleta há ${copsoq.tempoDias}d (SLA ${NR1_SLA_DAYS.copsoqResposta}d)`,
         );
       }
       continue;

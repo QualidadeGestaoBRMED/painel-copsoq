@@ -164,7 +164,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                 cursor={false}
                 content={
                   <ChartTooltipContent
-                    labelFormatter={() => "COPSOQ ativo"}
+                    labelFormatter={() => "Questionário ativo"}
                     formatter={(value, _name, item) => [
                       `${value.toLocaleString("pt-BR")} cards`,
                       String(item.payload?.tipo ?? "Tipo"),
@@ -249,7 +249,7 @@ export function DashboardMainKpis({ metrics, viewModel }: Props) {
                 cursor={false}
                 content={
                   <ChartTooltipContent
-                    labelFormatter={() => "Quórum sobre total COPSOQ"}
+                    labelFormatter={() => "Quórum sobre total de questionários"}
                     formatter={(value, _name, item) => [
                       `${value.toLocaleString("pt-BR")} cards`,
                       String(item.payload?.name ?? "Quantidade"),

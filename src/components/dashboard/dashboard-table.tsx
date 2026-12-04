@@ -22,7 +22,7 @@ type JornadaStatusValue = "Atrasado" | "Em dia";
 const SLA_REFERENCIA: Array<{ etapa: string; dias: string }> = [
   { etapa: "Agendamento de visita externa", dias: `${NR1_SLA_DAYS.visita} dias úteis` },
   { etapa: "Agendamento AET fora do RJ", dias: `${NR1_SLA_DAYS.agendamentoAetForaRj} dias úteis` },
-  { etapa: "COPSOQ — coleta/quórum", dias: `${NR1_SLA_DAYS.copsoqResposta} dias úteis` },
+  { etapa: "Questionário — coleta/quórum", dias: `${NR1_SLA_DAYS.copsoqResposta} dias úteis` },
   { etapa: "Elaboração do laudo (AEP/AET)", dias: `${NR1_SLA_DAYS.elaboracao} dias úteis` },
   { etapa: "Apresentação ao cliente", dias: `${NR1_SLA_DAYS.apresentacao} dias úteis` },
   { etapa: "Aprovação cliente", dias: `${NR1_SLA_DAYS.aprovacaoCliente} dias úteis` },
@@ -284,7 +284,7 @@ function DashboardTableComponent({
                         {row.quorumAtingido === null ? "-" : row.quorumAtingido ? "Atingido" : "Pendente"}
                       </StatusBadge>
                       <p className="mt-2 text-xs text-muted-foreground">
-                        COPSOQ: {row.statusCopsoq || "Sem vínculo"}
+                        Questionário: {row.statusCopsoq || "Sem vínculo"}
                       </p>
                     </td>
                     <td className="px-4 py-3 align-top">

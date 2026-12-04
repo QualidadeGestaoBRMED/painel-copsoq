@@ -129,8 +129,8 @@ function isCopsoqBlocking(demand: Nr1FlowDemand) {
 function demandSummary(demand: Nr1FlowDemand) {
   const roadmap = demand.currentRoadmapPhase ?? "sem fase Roadmap atual";
   if (!demand.roadmapStages.some((stage) => stage.id === "pesquisa")) return `Roadmap: ${roadmap}`;
-  const copsoq = demand.copsoqCount > 0 ? (demand.currentCopsoqPhase ?? "sem fase atual") : "sem card COPSOQ";
-  return `Roadmap: ${roadmap} · COPSOQ: ${copsoq}`;
+  const copsoq = demand.copsoqCount > 0 ? (demand.currentCopsoqPhase ?? "sem fase atual") : "sem card de questionário";
+  return `Roadmap: ${roadmap} · Questionário: ${copsoq}`;
 }
 
 function IdLink({ label, id }: { label: string; id: string }) {
@@ -477,7 +477,7 @@ export function DashboardDetailsModal({
               {rootCardId ? <IdLink label="Card" id={rootCardId} /> : null}
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} · Roadmap NR-01 + COPSOQ
+              Grupo: {flowTree?.group ?? selected.grupoEmpresa ?? "-"} · Roadmap NR-01 + Questionário
             </p>
           </div>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar detalhes">
@@ -514,7 +514,7 @@ export function DashboardDetailsModal({
                     .find((entry): entry is { id: string; data: QuorumData } => Boolean(entry.data));
                   const quorumCardId = demandQuorumEntry?.id ?? demand.copsoqCardIds[0] ?? null;
                   const status = blocked
-                    ? { dot: "bg-destructive", text: "text-destructive", label: "COPSOQ bloqueando" }
+                    ? { dot: "bg-destructive", text: "text-destructive", label: "Questionário bloqueando" }
                     : delayed
                       ? {
                           dot: "bg-destructive",
@@ -554,13 +554,13 @@ export function DashboardDetailsModal({
                                     ? demand.status === "done"
                                       ? "Concluído com atraso"
                                       : "Atrasado"
-                                    : "COPSOQ segurando o avanço"}
+                                    : "Questionário segurando o avanço"}
                                 </p>
                                 {delayReasons.map((reason) => (
                                   <p key={reason}>{shortPhase(formatDelayReason(reason))}</p>
                                 ))}
                                 {blocked ? (
-                                  <p>A pesquisa COPSOQ ainda segura o avanço do Roadmap. {quorum.label}.</p>
+                                  <p>O questionário ainda segura o avanço do Roadmap. {quorum.label}.</p>
                                 ) : null}
                               </div>
                             </div>

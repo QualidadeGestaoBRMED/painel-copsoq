@@ -54,7 +54,7 @@ export type CompactPesquisa = {
   isLaudoEmElaboracao: boolean;
   quorumAtingido: boolean | null;
   tempoNaFaseAtualDias: number | null;
-  tmLaudoCopsoqDias: number | null;
+  tmLaudoQuestionarioDias: number | null;
   responsavelElaboracao: string | null;
   gestorConta: string | null;
   pipefyUrl: string;
@@ -162,7 +162,7 @@ function compactPesquisa(item: PesquisaSnapshotItem): CompactPesquisa {
     isLaudoEmElaboracao: item.isLaudoEmElaboracao,
     quorumAtingido: item.quorumAtingido,
     tempoNaFaseAtualDias: item.tempoNaFaseAtualDias,
-    tmLaudoCopsoqDias: item.tmLaudoCopsoqDias,
+    tmLaudoQuestionarioDias: item.tmLaudoCopsoqDias,
     responsavelElaboracao: item.responsavelElaboracao,
     gestorConta: item.gestorConta,
     pipefyUrl: pipefyUrl(item.id),
