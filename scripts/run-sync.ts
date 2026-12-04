@@ -3,6 +3,12 @@
 // sync de ~11 min). É o que o GitHub Actions executa; localmente dá pra rodar
 // com `npm run sync`.
 //
+// Modos:
+//   npm run sync              incremental: ARQUIVO revisado pelos IDs em cache
+//   npm run sync -- --full    repagina também a fase ARQUIVO
+//   npm run sync -- --fresh   --full + ignora o cache: rebusca detalhes e histórico de
+//                             todo card, mesmo com updated_at igual (lento, ~1h+)
+//
 // ⚠️  Grava no Neon de PRODUÇÃO (DATABASE_URL). Sobrescreve o snapshot atual.
 //
 // Precisa de: DATABASE_URL (ou POSTGRES_URL) e PIPEFY_TOKEN no ambiente.
@@ -19,6 +25,11 @@ import type {
 
 async function main() {
   const startedAt = Date.now();
+  // --full repagina também a fase ARQUIVO (lento) em vez de revisá-la só pelos IDs em cache.
+  // --fresh ignora o cache do snapshot anterior: todo card e todo histórico é rebuscado,
+  // mesmo sem mudança no updated_at. O snapshot atual segue no ar até o novo ser gravado.
+  const freshSync = process.argv.includes("--fresh");
+  const forceFullSync = freshSync || process.argv.includes("--full");
 
   // Local: carrega o .env (o Next faz isso sozinho, o tsx não). Em CI o arquivo
   // não existe e as variáveis chegam pelos secrets — por isso o erro é ignorado.
@@ -73,11 +84,12 @@ async function main() {
     onTiming: (key, ms) => {
       timings[key] = ms;
     },
-    previousSyncState: previousCache?.syncState ?? null,
+    previousSyncState: freshSync ? null : (previousCache?.syncState ?? null),
     // Único jeito de saber quais pesquisas COPSOQ ainda existem; sem isso, card
     // excluído nunca some do painel. Ver fix das pesquisas fantasma.
     useGlobalCopsoqScan: true,
-    knownRoadmapCardIds: previousCache?.syncState
+    forceArchiveSeed: forceFullSync,
+    knownRoadmapCardIds: freshSync || previousCache?.syncState
       ? []
       : Array.from(
           new Set(
@@ -99,6 +111,7 @@ async function main() {
     JSON.stringify({
       event: "run_sync_finished",
       ts: new Date().toISOString(),
+      mode: freshSync ? "fresh" : forceFullSync ? "full" : "incremental",
       tookMs: Date.now() - startedAt,
       timings,
       rows: rows.length,

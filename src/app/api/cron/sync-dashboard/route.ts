@@ -99,6 +99,8 @@ export async function GET(req: Request) {
       // O scan do pipe COPSOQ leva ~6s e é a única fonte que sabe quais pesquisas ainda existem.
       // Sem ele, a lista sai só de relações em cache e pesquisa excluída nunca some do painel.
       useGlobalCopsoqScan: true,
+      // ?full=1 repagina também a fase ARQUIVO em vez de revisá-la só pelos IDs em cache.
+      forceArchiveSeed: forceFullSync,
       knownRoadmapCardIds: previousCache?.syncState
         ? []
         : Array.from(

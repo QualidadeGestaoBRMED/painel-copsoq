@@ -457,7 +457,7 @@ export const CHAT_TOOLS = [
 
 CAMPOS demandas: id, empresa, grupoEmpresa, tier, squad, etiqueta, tipoDemanda (AEP/AET/RDT/MAPEAMENTO PSIC./OUTROS), servico, faseAtual, agingDias, leadTimeTotalDias, visitaObrigatoria, visitaRealizada, diaVisitaPlanejada, dataVisitaRealizada, quorumAtingido, laudoEmitido, dataSolicitacao, dataInicioFluxo, dataApresentacao, dataFinalizacaoCliente, entregaPrevistaAep, aepAtrasado, statusPrazo (No prazo/Atraso), situacao (SAUDAVEL/TRAVADO), statusSaude, responsavelElaboracao, gestorConta, pipefyUrl.
 
-CAMPOS pesquisas: id, empresa, grupoEmpresa, tier, squad, tipo (AEP/AET/PSICOSSOCIAL), faseAtual (Em Pesquisa/Checklist/Avaliação/Laudo/Finalizado), isColetaAtiva, isLaudoEmElaboracao, quorumAtingido, tempoNaFaseAtualDias, tmLaudoCopsoqDias, responsavelElaboracao, gestorConta, pipefyUrl.
+CAMPOS pesquisas: id, empresa, grupoEmpresa, tier, squad, tipo (AEP/AET/PSICOSSOCIAL), faseAtual (Em Pesquisa/Checklist/Avaliação/Laudo/Finalizado), isColetaAtiva, isLaudoEmElaboracao, quorumAtingido, tempoNaFaseAtualDias, tmLaudoQuestionarioDias, responsavelElaboracao, gestorConta, pipefyUrl.
 
 OPERADORES filtros: valor direto (igualdade case-insensitive sem acento) ou objeto $eq/$ne/$contains/$gt/$gte/$lt/$lte/$in/$nin/$exists/$regex.
 

@@ -2,7 +2,7 @@ import { Sparkles } from "lucide-react";
 
 const SUGGESTIONS = [
   "Quais empresas estão travadas há mais tempo?",
-  "Quantas pesquisas COPSOQ estão sem quórum?",
+  "Quantos questionários estão sem quórum?",
   "Em que datas foram abertos cards AEP no último mês?",
   "Quem é o responsável pelas demandas em controle de qualidade?",
 ];
