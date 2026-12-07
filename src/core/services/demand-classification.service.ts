@@ -17,6 +17,11 @@ const AET_FIELD_IDS = new Set([
 ]);
 
 const AEP_FIELD_IDS = new Set(["laudo_copsoq_aep", "confirmar_cria_o_de_card_aep"]);
+// Fields where the requester states the service outright. They win over the
+// AET-suffixed automation fields, which some forms fill even on AEP cards.
+const OBJETIVO_FIELD_ID = "objetivo_da_an_lise";
+const ETIQUETA_SERVICO_FIELD_ID = "etiqueta_de_servi_o";
+const SOMENTE_PSIC_FIELD_ID = "somente_mapeamento_psicossocial";
 const PSIC_SERVICE_FIELD_ID = "servi_o_solicitado_mapeamento_psicossocial_nr1";
 const RDT_FIELD_IDS = new Set(["servi_o_solicitado_rdt", "confirmar_cria_o_de_card_rdt"]);
 const PGR_FIELD_IDS = new Set(["servi_o_solicitado_pgr", "confirmar_cria_o_de_card_pgr"]);
@@ -105,7 +110,22 @@ function serviceLabel(demands: FlowDemandType[]) {
   return "Aguardando definição";
 }
 
+function classifyExplicitType(fields: FieldLike[]): PesquisaTipo | null {
+  const valueOf = (fieldId: string) => {
+    const item = fields.find((field) => normalizeClassText(field.field?.id) === fieldId);
+    return item && isFilled(item.report_value) ? normalizeClassText(String(item.report_value)) : "";
+  };
+  const etiqueta = valueOf(ETIQUETA_SERVICO_FIELD_ID);
+  if (valueOf(SOMENTE_PSIC_FIELD_ID) === "sim" || etiqueta.includes("mapeamento psicossocial")) return "PSICOSSOCIAL";
+  return classifyText(valueOf(OBJETIVO_FIELD_ID)) ?? classifyText(etiqueta);
+}
+
 function classifyFields(fields: FieldLike[]) {
+  if (!fields.some(isExplicitPsicServiceField)) {
+    const explicitType = classifyExplicitType(fields);
+    if (explicitType) return explicitType;
+  }
+
   let hasAet = false;
   let hasAep = false;
   let hasPsic = false;
