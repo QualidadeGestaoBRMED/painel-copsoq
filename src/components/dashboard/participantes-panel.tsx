@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   ChevronDown,
+  Download,
   History,
   IdCard,
   Loader2,
@@ -55,6 +56,7 @@ import {
   type ParticipanteFormValues,
 } from "@/src/core/services/participante-form.service";
 import { callApi } from "@/src/lib/painel-fetch";
+import { baixarParticipantesXlsx } from "@/src/lib/participantes-xlsx";
 import { cn } from "@/src/lib/utils";
 import type {
   Participante,
@@ -1454,27 +1456,56 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
     </>
   );
 
+  const [baixando, setBaixando] = useState(false);
+  const baixar = async () => {
+    if (!items) return;
+    setBaixando(true);
+    try {
+      await baixarParticipantesXlsx(items, cardId);
+    } catch {
+      setErro("Não foi possível gerar a planilha de participantes.");
+    } finally {
+      setBaixando(false);
+    }
+  };
+
+  const botaoDownload = items?.length ? (
+    <button
+      type="button"
+      onClick={() => void baixar()}
+      disabled={baixando}
+      title="Baixar participantes (.xlsx)"
+      aria-label="Baixar participantes em planilha"
+      className="mr-2 rounded p-1 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+    >
+      {baixando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+    </button>
+  ) : null;
+
   return (
     // `zoom` só neste painel (e nos modais, que nascem dentro dele): a lista foi
     // desenhada em text-xs/11px e fica pequena demais para trabalhar. Escala junto
     // o que está cravado em px, que um `font-size` não pegaria, e o layout reflui
     // — diferente de `transform: scale`, que borraria o texto.
     <div className={cn("rounded-md border border-border bg-card [zoom:1.25]", !alwaysOpen && "mt-3")}>
-      {alwaysOpen ? (
-        <div className="flex w-full items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {cabecalho}
-        </div>
-      ) : (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
-          className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-        >
-          {cabecalho}
-          <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
-        </button>
-      )}
+      <div className="flex items-center">
+        {alwaysOpen ? (
+          <div className="flex flex-1 items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {cabecalho}
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((current) => !current)}
+            className="flex flex-1 items-center gap-2 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          >
+            {cabecalho}
+            <ChevronDown className={cn("ml-auto h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
+          </button>
+        )}
+        {botaoDownload}
+      </div>
 
       {open ? (
         <div className="border-t border-border px-3 py-3">
