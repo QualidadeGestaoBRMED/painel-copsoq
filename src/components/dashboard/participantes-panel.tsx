@@ -1456,20 +1456,24 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
     </>
   );
 
+  // Erro próprio do download: o `erro` da listagem tem um "Tentar novamente" que
+  // recarrega a lista, e só aparece com o painel aberto — o botão fica no cabeçalho.
   const [baixando, setBaixando] = useState(false);
+  const [erroDownload, setErroDownload] = useState<string | null>(null);
   const baixar = async () => {
     if (!items) return;
     setBaixando(true);
+    setErroDownload(null);
     try {
       await baixarParticipantesXlsx(items, cardId);
     } catch {
-      setErro("Não foi possível gerar a planilha de participantes.");
+      setErroDownload("Não foi possível gerar a planilha de participantes.");
     } finally {
       setBaixando(false);
     }
   };
 
-  const botaoDownload = items?.length ? (
+  const botaoDownload = items?.some((item) => item.active) ? (
     <button
       type="button"
       onClick={() => void baixar()}
@@ -1506,6 +1510,22 @@ export function ParticipantesPanel({ cardId, alwaysOpen = false }: { cardId: str
         )}
         {botaoDownload}
       </div>
+
+      {erroDownload ? (
+        <div className="px-3 pb-2">
+          <Alert variant="destructive" className="text-xs">
+            {erroDownload}
+          </Alert>
+          <button
+            type="button"
+            onClick={() => void baixar()}
+            disabled={baixando}
+            className="mt-1.5 text-[11px] font-medium text-primary underline underline-offset-2 hover:no-underline disabled:opacity-50"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      ) : null}
 
       {open ? (
         <div className="border-t border-border px-3 py-3">
